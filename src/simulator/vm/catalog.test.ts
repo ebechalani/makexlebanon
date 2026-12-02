@@ -29,7 +29,7 @@ describe('block catalog', () => {
     for (const def of BLOCKS) {
       assert.ok(!seen.has(def.type), `duplicate block type ${def.type}`);
       seen.add(def.type);
-      assert.match(def.type, /^(mbot2|cyberpi|event|control|operator|sensing|data|gripper)_[a-z0-9_]+$/, def.type);
+      assert.match(def.type, /^(drone|mbot2|cyberpi|event|control|operator|sensing|data|gripper)_[a-z0-9_]+$/, def.type);
       assert.ok(categories.has(def.category), `${def.type}: unknown category ${def.category}`);
       assert.ok(def.tooltip.length > 0, `${def.type}: no tooltip`);
     }

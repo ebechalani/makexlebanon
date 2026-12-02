@@ -45,17 +45,24 @@
  *                 French only, and its French ones are Warehouse Sort's (./register.ts
  *                 frenchPaletteTooltip).
  *
+ *   Drone         the Drone simulator: no mBot2 at all. Its own category first (the drone
+ *                 blocks, with their own start hat), then Control, Operators, Variables and My
+ *                 Blocks - no Events (their hats are the CyberPi's), no Sensing, no CyberPi, no
+ *                 Chassis. Three Control blocks get hover texts of their own: a drone in the air
+ *                 hovers while a script waits and after "stop all", and its game is a run, not a
+ *                 match (PALETTE_TOOLTIPS below; English only, the page is English).
+ *
  * Plain data: no Blockly, no DOM.
  */
 import { GRIPPER_SHORTCUT, type CategoryId } from './catalog';
 
 /** The games that have a palette: the same words as Game.id. */
-export type PaletteId = 'fire-rescue' | 'fire-chief' | 'warehouse-sort' | 'locker-room' | 'fire-fighter' | 'logistique-intelligente';
+export type PaletteId = 'fire-rescue' | 'fire-chief' | 'warehouse-sort' | 'locker-room' | 'fire-fighter' | 'logistique-intelligente' | 'drone';
 
 /** The palette an editor gets when no game is named (and for a game that has no palette of its own). */
 export const DEFAULT_PALETTE: PaletteId = 'fire-rescue';
 
-/** What every game has: the CyberPi, the Scratch basics and the two drive motors. */
+/** What every mBot2 game has: the CyberPi, the Scratch basics and the two drive motors. */
 const COMMON: CategoryId[] = ['cyberpi', 'sensing', 'events', 'control', 'operators', 'variables', 'myblocks', 'chassis'];
 
 /** The categories of each game's palette, in the order they are shown (mBlock order). */
@@ -66,6 +73,8 @@ export const PALETTES: Record<PaletteId, readonly CategoryId[]> = {
   'locker-room': [...COMMON, 'servo', 'gripper', 'quadrgb', 'ultrasonic', 'colorsensor'],
   'fire-fighter': [...COMMON, 'servo', 'gripper', 'quadrgb', 'ultrasonic', 'colorsensor'],
   'logistique-intelligente': [...COMMON, 'servo', 'gripper', 'quadrgb', 'ultrasonic', 'colorsensor'],
+  // (catalog order: the Drone category comes first, as a device's blocks do)
+  drone: ['drone', 'control', 'operators', 'variables', 'myblocks'],
 };
 
 /**
@@ -75,6 +84,8 @@ export const PALETTES: Record<PaletteId, readonly CategoryId[]> = {
  *    warehouse-sort/robot.ts), so "the line" is the white line - the text of the catalog says
  *    "the dark line";
  *  - the gripper takes cubes - the texts of the catalog name Fire Rescue's buckets and persons.
+ * On the Drone the texts of the catalog speak of motors that keep running and of a match: a
+ * drone in the air hovers, and its game is a run.
  */
 export const PALETTE_TOOLTIPS: Partial<Record<PaletteId, Readonly<Record<string, string>>>> = {
   'warehouse-sort': {
@@ -92,6 +103,12 @@ export const PALETTE_TOOLTIPS: Partial<Record<PaletteId, Readonly<Record<string,
   'fire-fighter': {
     gripper_claw: `Opens or closes the claw and waits until it has finished. Closing on a cube grabs it. ${GRIPPER_SHORTCUT}`,
     sensing_claw_object_detected: 'True when there is a cube in (or just in front of) the claw.',
+  },
+  // (a drone in the air hovers while a script waits or after "stop all"; its game is a run, not a match)
+  drone: {
+    control_wait: 'Pauses this script. A drone in the air hovers where it is while it waits.',
+    control_forever: 'Runs the blocks inside again and again until the run ends.',
+    control_stop: '"all" ends the whole program: a drone in the air stops and hovers. "this script" ends only this stack of blocks.',
   },
 };
 

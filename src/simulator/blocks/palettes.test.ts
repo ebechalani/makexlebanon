@@ -19,7 +19,9 @@
  *  - Logistique intelligente (Robot en fête 2027, French only) has a palette of its own with the
  *    robot of Warehouse Sort: it is in the two lists of the games below; its French words and
  *    hover texts are tested in ./fr.test.ts.
- *  - The real Blockly library accepts both palettes (it is loaded with a pretend browser, jsdom).
+ *  - The Drone (no mBot2: no Game object either) shows its own category first, then Control,
+ *    Operators, Variables and My Blocks; three Control hover texts are its own (a drone hovers).
+ *  - The real Blockly library accepts the palettes (it is loaded with a pretend browser, jsdom).
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -37,7 +39,7 @@ import { BLOCKS, CATEGORIES, getBlockDef, getCategory, type CategoryId } from '.
 import { DC_MOTOR_MENU, DC_MOTOR_STOP_MENU, UNCONFIRMED_BLOCK_TEXTS, UNCONFIRMED_BLOCK_TYPES, UNCONFIRMED_CATEGORY_NAMES } from './mblock-wording';
 import { DEFAULT_PALETTE, isPaletteId, PALETTE_IDS, PALETTE_TOOLTIPS, paletteCategories, paletteOf, PALETTES, paletteTooltip } from './palettes';
 import { createEditor, type BlocklyApi } from './register';
-import { buildToolbox, paletteBlockTypes, paletteToolbox, TOOLBOX, toolboxBlockTypes, type ToolboxJson } from './toolbox';
+import { buildToolbox, GROUP_GAP, paletteBlockTypes, paletteToolbox, TOOLBOX, toolboxBlockTypes, type ToolboxJson } from './toolbox';
 
 const fingerprint = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -316,7 +318,7 @@ describe('the palette of Warehouse Sort', () => {
   });
 
   it('says in its own hover text that the line is the white line on the black mat; no other game changes', () => {
-    assert.deepEqual(Object.keys(PALETTE_TOOLTIPS), ['warehouse-sort', 'locker-room', 'fire-fighter']);
+    assert.deepEqual(Object.keys(PALETTE_TOOLTIPS), ['warehouse-sort', 'locker-room', 'fire-fighter', 'drone']);
     assert.deepEqual(Object.keys(PALETTE_TOOLTIPS['warehouse-sort'] ?? {}), ['sensing_quadrgb_probe_detects', 'gripper_claw', 'sensing_claw_object_detected']);
     assert.equal(
       paletteTooltip('sensing_quadrgb_probe_detects', 'warehouse-sort'),
@@ -405,16 +407,85 @@ describe('the palette of Fire Fighter', () => {
   });
 });
 
+describe('the palette of the Drone', () => {
+  const toolbox = paletteToolbox('drone');
+  const DRONE_BLOCKS = ['drone_when_start', 'drone_take_off', 'drone_land', 'drone_fly', 'drone_turn', 'drone_set_speed', 'drone_height', 'drone_flying'];
+  const number = (value: number) => ({ shadow: { type: 'math_number', fields: { NUM: value } } });
+
+  it('reads Drone, Control, Operators, Variables, My Blocks: no part of the mBot2, no Events; the four it shares are those of Fire Rescue', () => {
+    assert.equal(isPaletteId('drone'), true);
+    assert.equal(paletteOf('drone'), 'drone');
+    assert.deepEqual(
+      toolbox.contents.map((category) => category.name),
+      ['Drone', 'Control', 'Operators', 'Variables', 'My Blocks'],
+    );
+    // the category of the drone: the first of the catalog, in the colour of the site (brand-600)
+    assert.deepEqual(CATEGORIES[0], { id: 'drone', name: 'Drone', colour: '#0084C2' });
+    for (const category of toolbox.contents) {
+      const twin = TOOLBOX.contents.find((c) => c.toolboxitemid === category.toolboxitemid);
+      if (category.toolboxitemid === 'drone') assert.equal(twin, undefined, 'no mBot2 game shows it');
+      else assert.deepEqual(category, twin, category.name);
+    }
+    // what it offers: the eight drone blocks and the Scratch basics, nothing of a robot
+    assert.deepEqual(
+      paletteBlockTypes('drone').filter((type) => !/^(control|operator|data)_/.test(type)),
+      DRONE_BLOCKS,
+    );
+  });
+
+  it('lists the eight drone blocks in four groups, with their menus and white bubbles', () => {
+    assert.deepEqual(toolbox.contents[0].contents, [
+      { kind: 'block', type: 'drone_when_start' },
+      { kind: 'sep', gap: GROUP_GAP },
+      { kind: 'block', type: 'drone_take_off' },
+      { kind: 'block', type: 'drone_land' },
+      { kind: 'sep', gap: GROUP_GAP },
+      { kind: 'block', type: 'drone_fly', fields: { DIRECTION: 'forward' }, inputs: { DISTANCE: number(50) } },
+      { kind: 'block', type: 'drone_turn', fields: { DIRECTION: 'left' }, inputs: { ANGLE: number(90) } },
+      { kind: 'sep', gap: GROUP_GAP },
+      { kind: 'block', type: 'drone_set_speed', inputs: { SPEED: number(50) } },
+      { kind: 'sep', gap: GROUP_GAP },
+      { kind: 'block', type: 'drone_height' },
+      { kind: 'block', type: 'drone_flying' },
+    ]);
+    // the blocks are the first of the catalog, and none of them is in a palette of an mBot2 game
+    assert.deepEqual(BLOCKS.slice(0, 8).map((def) => def.type), DRONE_BLOCKS);
+    for (const id of PALETTE_IDS.filter((palette) => palette !== 'drone')) {
+      assert.deepEqual(paletteBlockTypes(id).filter((type) => type.startsWith('drone_')), [], id);
+    }
+  });
+
+  it('has three hover texts of its own - a drone hovers where a robot keeps its motors running, and its game is a run - and no other game changes', () => {
+    assert.deepEqual(PALETTE_TOOLTIPS.drone, {
+      control_wait: 'Pauses this script. A drone in the air hovers where it is while it waits.',
+      control_forever: 'Runs the blocks inside again and again until the run ends.',
+      control_stop: '"all" ends the whole program: a drone in the air stops and hovers. "this script" ends only this stack of blocks.',
+    });
+    for (const type of ['control_wait', 'control_forever', 'control_stop']) {
+      assert.notEqual(paletteTooltip(type, 'drone'), getBlockDef(type)?.tooltip, type);
+      for (const game of [...PALETTE_IDS.filter((id) => id !== 'drone'), 'fire-rescue-junior', 'robot-en-fete', undefined]) {
+        assert.equal(paletteTooltip(type, game), undefined, `${type} in ${String(game)}`);
+      }
+    }
+    // no hover text of its palette speaks of a match, of motors that keep running, or of a part of the mBot2
+    for (const type of paletteBlockTypes('drone')) {
+      const text = paletteTooltip(type, 'drone') ?? getBlockDef(type)?.tooltip ?? '';
+      assert.ok(!/\bmatch\b|keep running|CyberPi|mBot2|wheel|robot/i.test(text), `${type}: ${text}`);
+    }
+  });
+});
+
 describe('palettes and games', () => {
   it('there is one palette per game, named by the id of the game', () => {
-    assert.deepEqual([...PALETTE_IDS].sort(), [fireChiefGame.id, fireRescueGame.id, warehouseSortGame.id, lockerRoomGame.id, fireFighterGame.id, logistiqueGame.id].sort());
+    // (the Drone has no Game object: its id is written out)
+    assert.deepEqual([...PALETTE_IDS].sort(), [fireChiefGame.id, fireRescueGame.id, warehouseSortGame.id, lockerRoomGame.id, fireFighterGame.id, logistiqueGame.id, 'drone'].sort());
     for (const id of PALETTE_IDS) assert.ok(isPaletteId(id));
     assert.equal(isPaletteId('fire'), false);
     assert.equal(isPaletteId(undefined), false);
     assert.equal(isPaletteId('constructor'), false);
   });
 
-  it('every palette lists known categories once, in catalog order, and starts with the eight basics', () => {
+  it('every palette lists known categories once, in catalog order, and starts with the eight basics (the Drone: its own category and four of them)', () => {
     const order = CATEGORIES.map((c) => c.id);
     for (const id of PALETTE_IDS) {
       const categories = PALETTES[id];
@@ -425,12 +496,15 @@ describe('palettes and games', () => {
         order.filter((c) => categories.includes(c)),
         `${id} follows the order of the catalog`,
       );
-      assert.deepEqual(categories.slice(0, 8), ['cyberpi', 'sensing', 'events', 'control', 'operators', 'variables', 'myblocks', 'chassis']);
+      // (the drone is no mBot2: no CyberPi, no Sensing, no Events, no Chassis - below)
+      if (id !== 'drone') assert.deepEqual(categories.slice(0, 8), ['cyberpi', 'sensing', 'events', 'control', 'operators', 'variables', 'myblocks', 'chassis']);
       // no palette shows two categories of the same name (the catalog has two called "Colour
       // Sensor": the one at the claw of Fire Rescue and the one at the front of Fire Chief)
       const names = categories.map((category) => getCategory(category).name);
       assert.equal(new Set(names).size, names.length, `${id}: ${names.join(', ')}`);
     }
+    // the Drone: its own category first (catalog order), then Control, Operators, Variables and My Blocks
+    assert.deepEqual(PALETTES.drone, ['drone', 'control', 'operators', 'variables', 'myblocks']);
     assert.equal(getCategory('colorsensor').name, getCategory('frontcolorsensor').name);
     // paletteCategories hands out a copy: changing it does not change the palette
     paletteCategories('fire-chief').push('gripper');
@@ -459,7 +533,12 @@ describe('palettes and games', () => {
       'fire-fighter': fireFighterGame.robotConfig ?? DEFAULT_ROBOT_CONFIG,
       'logistique-intelligente': logistiqueGame.robotConfig ?? DEFAULT_ROBOT_CONFIG,
     };
+    // the drone has none of the mBot2's parts: no block of one in its palette (its robot is no mBot2, so it has no entry above)
+    for (const category of ['servo', 'gripper', 'colorsensor', 'frontcolorsensor', 'extensionport', 'chassis', 'cyberpi', 'sensing', 'events'] as const) {
+      assert.ok(!PALETTES.drone.includes(category), `drone: ${category}`);
+    }
     for (const id of PALETTE_IDS) {
+      if (id === 'drone') continue;
       const robot = robots[id];
       const has = (category: CategoryId): boolean => PALETTES[id].includes(category);
       assert.equal(has('gripper'), robot.gripper.enabled, `${id}: gripper`);
@@ -634,6 +713,48 @@ describe('the editor factory', () => {
     for (const type of ['gripper_claw', 'sensing_claw_object_detected']) assert.equal(tipOf(type), paletteTooltip(type, 'fire-fighter'), type);
     assert.equal(tipOf('sensing_quadrgb_probe_detects'), getBlockDef('sensing_quadrgb_probe_detects')?.tooltip);
     fighter.dispose();
+  });
+
+  test('the Drone: its five categories; Blockly draws every block of its palette with its words; three Control hover texts are its own, in its editor only', () => {
+    const drone = createEditor(Blockly, 'own', { sounds: false, palette: 'drone' });
+    assert.deepEqual(categoryNames(drone), ['Drone', 'Control', 'Operators', 'Variables', 'My Blocks']);
+    let count = 0;
+    for (const category of paletteToolbox('drone').contents) {
+      for (const item of category.contents ?? []) {
+        if (item.kind !== 'block') continue;
+        const { kind: _kind, ...state } = item;
+        const block = Blockly.serialization.blocks.append(state as never, drone);
+        assert.equal(block.type, item.type);
+        for (const name of Object.keys(item.inputs ?? {})) {
+          assert.ok(block.getInput(name)?.connection?.targetBlock()?.isShadow(), `${item.type}.${name} has no white bubble`);
+        }
+        count++;
+      }
+    }
+    assert.equal(count, 8 + 8 + 18, 'the eight drone blocks, the eight of Control and the eighteen of Operators');
+
+    // what a student reads on the drone blocks (menus show their first entry, bubbles their default)
+    const read = (type: string): string => drone.getBlocksByType(type)[0].toString();
+    assert.deepEqual(
+      ['drone_when_start', 'drone_take_off', 'drone_land', 'drone_fly', 'drone_turn', 'drone_set_speed', 'drone_height', 'drone_flying'].map(read),
+      ['when the run starts', 'take off', 'land', 'fly forward 50 cm', 'turn left 90 °', 'set speed to 50 cm/s', 'height (cm)', 'flying?'],
+    );
+
+    // the hover texts: the drone's three in its editor, the catalog's in the editor of another game
+    const rescue = createEditor(Blockly, 'rescue', { sounds: false, palette: fireRescueGame.id });
+    const tipOf = (type: string, workspace: ReturnType<typeof createEditor>): unknown =>
+      Blockly.Tooltip.getTooltipOfObject(Blockly.serialization.blocks.append({ type } as never, workspace));
+    for (const type of ['control_wait', 'control_forever', 'control_stop']) {
+      assert.equal(tipOf(type, drone), paletteTooltip(type, 'drone'), type);
+      assert.equal(tipOf(type, rescue), getBlockDef(type)?.tooltip, type);
+    }
+    assert.equal(tipOf('drone_fly', drone), getBlockDef('drone_fly')?.tooltip);
+    assert.equal(tipOf('control_repeat', drone), getBlockDef('control_repeat')?.tooltip);
+
+    // every block is known in every editor: a program of an mBot2 game loads into the drone's, and the other way round
+    assert.equal(Blockly.serialization.blocks.append({ type: 'mbot2_straight_cm', fields: { DIRECTION: 'backward' } } as never, drone).type, 'mbot2_straight_cm');
+    assert.equal(Blockly.serialization.blocks.append({ type: 'drone_fly', fields: { DIRECTION: 'up' } } as never, rescue).getFieldValue('DIRECTION'), 'up');
+    for (const workspace of [drone, rescue]) workspace.dispose();
   });
 
   test('Blockly accepts every entry of the Fire Chief palette, and draws the new blocks with their texts', () => {

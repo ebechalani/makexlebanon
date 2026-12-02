@@ -67,6 +67,37 @@ export const FR_GRIPPER_SHORTCUT =
   'Ce bloc est un raccourci que mBlock n’a pas : fais un clic droit dessus (sur un écran tactile, appuie longtemps) pour voir le vrai code mBlock.';
 
 export const FR_BLOCKS: Record<string, FrenchBlock> = {
+  // ------------------------------------------------------------------------------- Drone (the Drone simulator: its page is English; a drone program can be opened here)
+  // (the hat says « quand », Scratch's word: it is no hat of the CyberPi, whose hats say « lorsque »)
+  drone_when_start: {
+    message: 'quand la manche commence',
+    tooltip: 'Les blocs en dessous démarrent quand la manche commence. Après un nouveau départ, ils repartent du premier bloc.',
+  },
+  drone_take_off: {
+    message: 'décoller',
+    tooltip: 'Démarre les moteurs et monte tout droit jusqu’à 80 cm au-dessus du sol, puis reste sur place en l’air. Le bloc suivant attend que le drone soit stable.',
+  },
+  drone_land: {
+    message: 'atterrir',
+    tooltip: 'Descend tout droit et arrête les moteurs quand le drone est posé sur le sol (ou sur ce qui est en dessous). Le bloc suivant attend que les moteurs soient arrêtés.',
+  },
+  drone_fly: {
+    message: 'voler de %2 cm %1',
+    tooltip: `Vole en ligne droite sur ce nombre de cm, puis reste sur place. En avant, en arrière, à gauche et à droite se comptent depuis le drone${NB}: l’avant est son côté orange. Le bloc suivant attend que le drone soit arrivé (il abandonne après 1 seconde sans se rapprocher).`,
+    options: { DIRECTION: ['en avant', 'en arrière', 'à gauche', 'à droite', 'vers le haut', 'vers le bas'] },
+  },
+  drone_turn: {
+    message: `tourner %1 de %2${NB}°`,
+    tooltip: 'Tourne sur place de ce nombre de degrés, puis reste sur place. Le bloc suivant attend la fin du virage.',
+    options: { DIRECTION: ['à gauche', 'à droite'] },
+  },
+  drone_set_speed: {
+    message: 'régler la vitesse à %1 cm/s',
+    tooltip: `La vitesse des prochains blocs «${NB}voler${NB}»${NB}: de 10 à 100 cm/s (50 au début d’une manche). Les virages se font toujours à 60 degrés par seconde.`,
+  },
+  drone_height: { message: 'hauteur (cm)', tooltip: 'La hauteur du dessous du drone au-dessus du sol, en cm (0 quand il est posé sur le sol).' },
+  drone_flying: { message: `en vol${NB}?`, tooltip: `Vrai tant que les moteurs tournent${NB}: du décollage jusqu’à l’atterrissage.` },
+
   // ------------------------------------------------------------------------------- CyberPi
   cyberpi_led_color: { message: 'allumer %1 en %2', tooltip: 'Allume une des cinq LED du CyberPi (ou toutes) dans la couleur choisie.', options: { INDEX: LEDS } },
   cyberpi_led_rgb: {
@@ -361,6 +392,7 @@ export const FR_PALETTE_TOOLTIPS: Record<string, string> = {
 
 /** The names of the categories (catalog.ts CATEGORIES), by id. */
 export const FR_CATEGORY_NAMES: Record<string, string> = {
+  drone: 'Drone',
   cyberpi: 'CyberPi',
   sensing: 'Capteurs',
   events: 'Événements',

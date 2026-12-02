@@ -6,8 +6,9 @@
  *
  * How it works, in plain words:
  *
- *  - Every hat block ("when CyberPi starts up", "when button A pressed", "when I receive ...")
- *    with the blocks hanging below it is a SCRIPT. Several scripts can run at the same time.
+ *  - Every hat block ("when CyberPi starts up", "when the run starts", "when button A pressed",
+ *    "when I receive ...") with the blocks hanging below it is a SCRIPT. Several scripts can run
+ *    at the same time.
  *  - The simulation advances in small time steps ("ticks"). On every tick the engine calls
  *    vm.step() once, and every running script is given a turn: it runs block after block until it
  *    reaches something that takes time - a wait, a move "until done", a tone, "wait until" - or
@@ -129,7 +130,7 @@ for (const def of BLOCKS) {
 INFO.set('variables_set', { slots: [{ name: 'VALUE', fallback: 0 }], fieldDefaults: {} });
 INFO.set('math_change', { slots: [{ name: 'DELTA', fallback: 0 }], fieldDefaults: {} });
 
-const HAT_TYPES = ['event_cyberpi_start', 'event_button_pressed', 'event_joystick', 'event_whenbroadcastreceived'];
+const HAT_TYPES = ['event_cyberpi_start', 'event_button_pressed', 'event_joystick', 'event_whenbroadcastreceived', 'drone_when_start'];
 const DEFINITION_TYPES = ['procedures_defnoreturn', 'procedures_defreturn'];
 /** shadow / literal blocks evaluated directly */
 const LITERAL_TYPES = ['math_number', 'text'];
@@ -510,6 +511,7 @@ class Interpreter implements VM {
   private addScript(hat: BlockJson): void {
     switch (hat.type) {
       case 'event_cyberpi_start':
+      case 'drone_when_start':
         this.scripts.push({ hat, kind: 'start', thread: null });
         break;
       case 'event_button_pressed':
