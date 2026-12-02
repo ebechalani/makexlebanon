@@ -148,17 +148,20 @@ test("the blocks' defaults are the table's: fly 50 cm (FLY_DEFAULT), turn 90 deg
   assert.deepEqual([DRONE.FLY_DEFAULT, DRONE.TURN_DEFAULT, DRONE.MOVE_SPEED], [50, 90, 50]);
 });
 
-test('the hover texts name the numbers of the table: take off to 80 cm, fly gives up after 1 second, set speed 10 to 100 cm/s (50 at the start), turns at 60 degrees per second - in English and in French', () => {
-  assert.match(tooltip('drone_take_off'), new RegExp(`up to ${DRONE.TAKEOFF_HEIGHT} cm above the floor`));
+test('the hover texts name the numbers of the table: take off to 80 cm (from the top of a frame or the rail at least 20 cm higher), fly gives up after 1 second, set speed 10 to 100 cm/s (50 at the start; up and down at most 60), turns at 60 degrees per second - in English and in French', () => {
+  assert.match(tooltip('drone_take_off'), new RegExp(`up to ${DRONE.TAKEOFF_HEIGHT} cm above the floor \\(from the top of a frame or the rail: at least ${DRONE.TAKEOFF_MIN_CLIMB} cm higher\\)`));
   assert.match(tooltip('drone_fly'), new RegExp(`gives up after ${DRONE.GIVE_UP} second without getting closer`));
-  assert.match(tooltip('drone_set_speed'), new RegExp(`${DRONE.MIN_MOVE_SPEED} to ${DRONE.MAX_MOVE_SPEED} cm/s \\(${DRONE.MOVE_SPEED} at the start of a run\\)`));
+  assert.match(tooltip('drone_set_speed'), new RegExp(`${DRONE.MIN_MOVE_SPEED} to ${DRONE.MAX_MOVE_SPEED} cm/s \\(${DRONE.MOVE_SPEED} at the start of a run\\), up and down at most ${DRONE.MAX_CLIMB} cm/s`));
   assert.match(tooltip('drone_set_speed'), new RegExp(`${DRONE.TURN_RATE} degrees per second`));
-  assert.match(FR_BLOCKS.drone_take_off.tooltip ?? '', new RegExp(`jusqu’à ${DRONE.TAKEOFF_HEIGHT} cm au-dessus du sol`));
+  assert.match(FR_BLOCKS.drone_take_off.tooltip ?? '', new RegExp(`jusqu’à ${DRONE.TAKEOFF_HEIGHT} cm au-dessus du sol \\(depuis le haut d’un cadre ou du rail\u00a0: au moins ${DRONE.TAKEOFF_MIN_CLIMB} cm plus haut\\)`));
   assert.match(FR_BLOCKS.drone_fly.tooltip ?? '', new RegExp(`après ${DRONE.GIVE_UP} seconde sans se rapprocher`));
-  assert.match(FR_BLOCKS.drone_set_speed.tooltip ?? '', new RegExp(`de ${DRONE.MIN_MOVE_SPEED} à ${DRONE.MAX_MOVE_SPEED} cm/s \\(${DRONE.MOVE_SPEED} au début`));
+  assert.match(FR_BLOCKS.drone_set_speed.tooltip ?? '', new RegExp(`de ${DRONE.MIN_MOVE_SPEED} à ${DRONE.MAX_MOVE_SPEED} cm/s \\(${DRONE.MOVE_SPEED} au début d’une manche\\), au plus ${DRONE.MAX_CLIMB} cm/s vers le haut ou vers le bas`));
   assert.match(FR_BLOCKS.drone_set_speed.tooltip ?? '', new RegExp(`${DRONE.TURN_RATE} degrés par seconde`));
+  // (the speed of a fly block counts for the fly under way too, so not "the next" ones only)
+  assert.doesNotMatch(tooltip('drone_set_speed'), /next/);
+  assert.doesNotMatch(FR_BLOCKS.drone_set_speed.tooltip ?? '', /prochains/);
   // and no other number: every number of the sixteen texts is one of these (or the 0 of the height on the floor)
-  const allowed = new Set([0, DRONE.TAKEOFF_HEIGHT, DRONE.GIVE_UP, DRONE.MIN_MOVE_SPEED, DRONE.MAX_MOVE_SPEED, DRONE.MOVE_SPEED, DRONE.TURN_RATE]);
+  const allowed = new Set([0, DRONE.TAKEOFF_HEIGHT, DRONE.TAKEOFF_MIN_CLIMB, DRONE.GIVE_UP, DRONE.MIN_MOVE_SPEED, DRONE.MAX_MOVE_SPEED, DRONE.MOVE_SPEED, DRONE.MAX_CLIMB, DRONE.TURN_RATE]);
   for (const type of DRONE_BLOCKS) {
     for (const text of [tooltip(type), FR_BLOCKS[type]?.tooltip ?? '']) {
       assert.ok(text.length > 0, `${type} has a French hover text`);

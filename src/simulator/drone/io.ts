@@ -5,17 +5,25 @@
  * The drone blocks (vm/handlers.ts) talk to its `drone` member (core/io.ts, DroneIO):
  *
  *   takeOff()      landed: start the motors and climb (command 'take-off'); motors already running:
- *                  done at once, it says alreadyFlying
+ *                  nothing to do, it says alreadyFlying
  *   land()         taking off or flying: go down (command 'land'); already landing (a land block of
- *                  another script): wait with it until landed, no sentence; landed: done at once
+ *                  another script): a 'land' command again, done when landed, no sentence; landed:
+ *                  nothing to do
  *   move(), turn() flying: a new 'move' command to a target (./flight.ts moveTarget; it starts from
- *                  the last target the drone arrived at, else from where it is); landed: done at
- *                  once, it says onGround; taking off or landing: done at once, it says busy
- *   moveDone()     the last take-off, land, move or turn asked has finished, was done at once, was
- *                  replaced by another or cancelled (hover), or gave up
- *   setSpeed()     the cm/s of the next moves, kept within 10..100 (outside: speedClamped)
+ *                  the last target the drone arrived at, else from where it is); landed: nothing to
+ *                  do, it says onGround; taking off or landing: nothing to do, it says busy
+ *   moveDone()     the last command given has finished, was replaced by another or cancelled
+ *                  (hover), or gave up
+ *   setSpeed()     the cm/s of the moves from now on, the one under way too, kept within 10..100
+ *                  (outside: speedClamped; up and down at most MAX_CLIMB, ./flight.ts)
  *   hover()        cancel the command: the drone brakes and stays where it stops
  *   heightCm(), flying()
+ *
+ * The four commands answer true for a new command (its block takes the drive and waits for it),
+ * false when there was nothing to do: then the command under way, and the wait of the block that
+ * gave it, stay as they were (a second script's block must not end the first one's wait). What
+ * the drone says about a request goes to the console with the id of the block that asked; a
+ * command keeps that id, for the line of a give-up.
  *
  * The rest of RobotIO is the mBot2's: a drone program may hold mBot2 blocks (every block is known in
  * every game). They do nothing here and give a neutral value; the first one of a run says once
@@ -76,7 +84,7 @@ export function createDroneIO(host: DroneIOHost): DroneRobotIO {
   let timerStart = 0;
   const rng = makeRng(1);
   let foreignSaid = false;
-  /** the command the program asked last; null when that request was done at once (or nothing was asked yet) */
+  /** the last command given (null: none yet); a request with nothing to do leaves it as it is */
   let asked: Command | null = null;
 
   /** An mBot2 member: nothing to do on a drone. The first one of a run says so, once. */
@@ -89,16 +97,20 @@ export function createDroneIO(host: DroneIOHost): DroneRobotIO {
   }
 
   /** The program's new command replaces the one under way (that block's wait ends through claimDrive). */
-  function issue(command: Command): void {
+  function issue(command: Command): true {
     host.world.command = command;
     asked = command;
+    return true;
   }
 
-  /** A request with nothing to do: done at once (the flight goes on as it was). */
-  function doneAtOnce(sentence: string | null, level: 'info' | 'warn' = 'warn'): void {
-    asked = null;
-    if (sentence !== null) host.log(level, sentence);
+  /** A request with nothing to do: the drone says why (with the block), and the flight and its command go on as they were. */
+  function nothingToDo(sentence: string | null, blockId: string | undefined, level: 'info' | 'warn' = 'warn'): false {
+    if (sentence !== null) host.log(level, sentence, blockId);
+    return false;
   }
+
+  /** The id of the block on a command, when there is one. */
+  const by = (blockId: string | undefined): { blockId?: string } => (blockId === undefined ? {} : { blockId });
 
   /** Where the next move starts: the target of the hold the drone keeps after an arrival (no error adds up), else where it is. */
   function moveStart(): Target {
@@ -108,46 +120,42 @@ export function createDroneIO(host: DroneIOHost): DroneRobotIO {
   }
 
   /** A fly or a turn: only while flying; on the ground and while taking off or landing it is skipped. */
-  function startMove(target: (from: Target) => Target, turn: number): void {
+  function startMove(target: (from: Target) => Target, turn: number, blockId: string | undefined): boolean {
     const mode = host.world.drone.mode;
     if (mode === 'flying') {
-      issue({ kind: 'move', target: target(moveStart()), turnLeft: turn, still: 0, last: Infinity, settle: 0, done: false, gaveUp: false });
-    } else if (mode === 'landed') {
-      doneAtOnce(IO_WORDS.onGround);
-    } else {
-      doneAtOnce(IO_WORDS.busy);
+      return issue({ kind: 'move', target: target(moveStart()), turnLeft: turn, still: 0, last: Infinity, settle: 0, done: false, gaveUp: false, ...by(blockId) });
     }
+    return nothingToDo(mode === 'landed' ? IO_WORDS.onGround : IO_WORDS.busy, blockId);
   }
 
   const drone: DroneIO = {
-    takeOff() {
-      if (startTakeOff(host.world.drone)) issue({ kind: 'take-off', settle: 0, done: false });
-      else doneAtOnce(IO_WORDS.alreadyFlying, 'info');
+    takeOff(blockId?: string) {
+      if (startTakeOff(host.world.drone)) return issue({ kind: 'take-off', settle: 0, done: false, ...by(blockId) });
+      return nothingToDo(IO_WORDS.alreadyFlying, blockId, 'info');
     },
-    land() {
+    land(blockId?: string) {
       const d = host.world.drone;
-      if (startLanding(d)) issue({ kind: 'land', done: false });
       // (already on its way down: this block waits until it has landed too)
-      else if (d.mode === 'landing') issue({ kind: 'land', done: false });
-      else doneAtOnce(null);
+      if (startLanding(d) || d.mode === 'landing') return issue({ kind: 'land', done: false, ...by(blockId) });
+      return nothingToDo(null, blockId);
     },
-    move(direction: DroneDirection, cm: number) {
+    move(direction: DroneDirection, cm: number, blockId?: string) {
       const n = Number.isFinite(cm) ? cm : 0;
-      startMove((from) => moveTarget(from, direction, n), 0);
+      return startMove((from) => moveTarget(from, direction, n), 0, blockId);
     },
-    turn(degreesClockwise: number) {
+    turn(degreesClockwise: number, blockId?: string) {
       const n = Number.isFinite(degreesClockwise) ? degreesClockwise : 0;
       // (signed: a turn of 270 to the right turns 270 to the right, not 90 to the left)
-      startMove((from) => ({ ...from, yaw: (((from.yaw + n) % 360) + 360) % 360 }), n);
+      return startMove((from) => ({ ...from, yaw: (((from.yaw + n) % 360) + 360) % 360 }), n, blockId);
     },
     moveDone() {
       return asked === null || asked.kind === 'hold' || asked.done || host.world.command !== asked;
     },
-    setSpeed(cmPerSecond: number) {
+    setSpeed(cmPerSecond: number, blockId?: string) {
       if (Number.isNaN(cmPerSecond)) return;
       const used = Math.min(DRONE.MAX_MOVE_SPEED, Math.max(DRONE.MIN_MOVE_SPEED, cmPerSecond));
       host.world.speed = used;
-      if (used !== cmPerSecond) host.log('warn', IO_WORDS.speedClamped(cmPerSecond, used));
+      if (used !== cmPerSecond) host.log('warn', IO_WORDS.speedClamped(cmPerSecond, used), blockId);
     },
     hover() {
       host.world.command = { kind: 'hold', target: null };

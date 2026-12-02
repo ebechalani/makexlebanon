@@ -6,10 +6,11 @@
  *  - On a robot that has no drone (every mBot2 page: every block is known in every game) a drone
  *    block says once that it is for the drone and does nothing: the next block runs in the same
  *    tick, its values are 0 and false, and the robot's own motors are left alone.
- *  - With a drone: take off, land, fly and turn ask the drone once, with the values of the block,
- *    and wait until it is done (also when it gave up) - never in the tick of the command - or until
- *    another block takes the drive; set speed does not wait; height and flying? give what the drone
- *    says, the height to 0.1 cm.
+ *  - With a drone: take off, land, fly and turn ask the drone once, with the values of the block
+ *    and the block's id, and wait until it is done (also when it gave up) - never in the tick of the
+ *    command - or until another block takes the drive; a request the drone has nothing to do with
+ *    (it answers false) waits one tick and leaves the drive alone; set speed does not wait; height
+ *    and flying? give what the drone says, the height to 0.1 cm.
  *  - "stop all" (and vm.stopAll()) calls stopWheel('all'), which the drone's robot reads as hover.
  *  - The hat "when the run starts" starts its script at every start(), as "when CyberPi starts up".
  *
@@ -43,16 +44,19 @@ const GIVE_UP_TICKS = 100;
 
 /**
  * A pretend drone. It writes down every call ("move left 30", "turn -90") with the tick it came
- * in, and carries a command out in simulated time: a take-off climbs to 80 cm, a landing goes down
- * to the floor, a fly goes its distance and a turn its angle - all at the speed set (50 per second
- * at first: cm, or degrees for a turn; with ticks of 0.01 s every step is exact). A command for
- * which there is nothing to do (a take-off with the motors running, a landing or a fly on the
- * ground) is done at once, as the real drone's. A new command replaces the one in progress; hover()
- * cancels it. In front of a wall (`blocked`) a command makes no progress and gives up after 1 second.
+ * in and the block that asked, and carries a command out in simulated time: a take-off climbs to
+ * 80 cm, a landing goes down to the floor, a fly goes its distance and a turn its angle - all at
+ * the speed set (50 per second at first: cm, or degrees for a turn; with ticks of 0.01 s every step
+ * is exact). A request with nothing to do (a take-off with the motors running, a landing or a fly
+ * on the ground) changes nothing and answers false, as the real drone's; a new command answers
+ * true and replaces the one in progress; hover() cancels it. In front of a wall (`blocked`) a
+ * command makes no progress and gives up after 1 second.
  */
 class PretendDrone implements DroneIO {
   /** what the blocks asked, in order, each with the tick it was asked in */
   readonly asked: Array<{ tick: number; call: string }> = [];
+  /** the block that asked each call, in the same order */
+  readonly askedBy: Array<string | undefined> = [];
   /** the underside above the floor, cm (heightCm), and whether the motors run (flying) */
   height = 0;
   motors = false;
@@ -71,43 +75,47 @@ class PretendDrone implements DroneIO {
     return this.asked.map((entry) => entry.call);
   }
 
-  takeOff(): void {
-    this.ask('takeOff');
-    if (this.motors) return;
+  takeOff(blockId?: string): boolean {
+    this.ask('takeOff', blockId);
+    if (this.motors) return false;
     this.motors = true;
     this.begin('takeOff', 80 - this.height, () => (this.height = 80));
+    return true;
   }
 
-  land(): void {
-    this.ask('land');
-    if (!this.motors) return;
+  land(blockId?: string): boolean {
+    this.ask('land', blockId);
+    if (!this.motors) return false;
     this.begin('land', this.height, () => {
       this.height = 0;
       this.motors = false;
     });
+    return true;
   }
 
-  move(direction: DroneDirection, cm: number): void {
+  move(direction: DroneDirection, cm: number, blockId?: string): boolean {
     const call = `move ${direction} ${cm}`;
-    this.ask(call);
-    if (!this.motors) return;
+    this.ask(call, blockId);
+    if (!this.motors) return false;
     const climb = direction === 'up' ? cm : direction === 'down' ? -cm : 0;
     this.begin(call, cm, () => (this.height += climb));
+    return true;
   }
 
-  turn(degreesClockwise: number): void {
+  turn(degreesClockwise: number, blockId?: string): boolean {
     const call = `turn ${degreesClockwise}`;
-    this.ask(call);
-    if (!this.motors) return;
+    this.ask(call, blockId);
+    if (!this.motors) return false;
     this.begin(call, degreesClockwise, () => undefined);
+    return true;
   }
 
   moveDone(): boolean {
     return this.command === null;
   }
 
-  setSpeed(cmPerSecond: number): void {
-    this.ask(`setSpeed ${cmPerSecond}`);
+  setSpeed(cmPerSecond: number, blockId?: string): void {
+    this.ask(`setSpeed ${cmPerSecond}`, blockId);
     this.speed = Math.min(100, Math.max(10, cmPerSecond));
   }
 
@@ -142,8 +150,9 @@ class PretendDrone implements DroneIO {
     }
   }
 
-  private ask(call: string): void {
+  private ask(call: string, blockId?: string): void {
     this.asked.push({ tick: this.io.tick, call });
+    this.askedBy.push(blockId);
   }
 
   private begin(call: string, amount: number, end: () => void): void {
@@ -529,6 +538,44 @@ describe('drone blocks with a drone', () => {
       { tick: 201, line: 'first goes on' },
       { tick: 380, line: 'second done' },
     ]);
+  });
+
+  it('a drone block with nothing to do (here a take off while the motors run) leaves the drive alone: it lets the next block run at the next tick, and the block of another script that waits for the drone goes on waiting', () => {
+    const { io, vm, drone } = boot(
+      B.program([
+        B.script(B.whenRunStarts(), [B.droneTakeOff(), B.droneFly('forward', 100), B.print('there')]),
+        B.script(B.whenRunStarts(), [B.wait(2), B.droneTakeOff(), B.print('nothing to do')]),
+      ]),
+    );
+    const printed = play(vm, io, drone, 5000, true);
+    assert.deepEqual(drone.asked, [
+      { tick: 0, call: 'takeOff' },
+      { tick: 160, call: 'move forward 100' },
+      { tick: 200, call: 'takeOff' },
+    ]);
+    // the fly's 100 cm take 200 ticks: it ends at tick 360, as if the second take off had not been asked
+    assert.deepEqual(printed, [
+      { tick: 201, line: 'nothing to do' },
+      { tick: 360, line: 'there' },
+    ]);
+  });
+
+  it('tells the drone which block asks (what the drone says about a block in the console names it)', () => {
+    const { io, vm, drone } = boot(
+      B.program([
+        B.script(B.whenRunStarts(), [
+          B.withId(B.droneTakeOff(), 'up'),
+          B.withId(B.droneSpeed(30), 'speed'),
+          B.withId(B.droneFly('left', 10), 'fly'),
+          B.withId(B.droneTurn('right', 10), 'turn'),
+          B.withId(B.droneLand(), 'down'),
+          B.withId(B.droneFly('up', 10), 'on the ground'),
+        ]),
+      ]),
+    );
+    play(vm, io, drone, 5000, true);
+    assert.deepEqual(drone.calls, ['takeOff', 'setSpeed 30', 'move left 10', 'turn 10', 'land', 'move up 10']);
+    assert.deepEqual(drone.askedBy, ['up', 'speed', 'fly', 'turn', 'down', 'on the ground']);
   });
 
   it('"stop all" ends every script and calls stopWheel(\'all\'), which the drone\'s robot reads as hover; vm.stopAll() does the same', () => {

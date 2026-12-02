@@ -128,6 +128,8 @@ describe('what the referee says', () => {
     );
     assert.equal(w.pilotLand, 'Land pressed: the program has stopped and the drone lands. The run is still doubled.');
     assert.equal(w.pilotStop, 'Stop pressed: the program has stopped and the drone hovers. The run is still doubled.');
+    assert.equal(w.pilotStopLanding, 'Stop pressed: the program has stopped and the drone goes on landing. The run is still doubled.');
+    assert.equal(w.pilotStopGround, 'Stop pressed: the program has stopped and the drone stays on the ground. The run is still doubled.');
     assert.equal(w.programEnded, 'Your program has ended. The run goes on until the time is up or you press Finished.');
     assert.equal(w.bonus, 'All three missions are complete: 20 bonus points.');
     assert.equal(w.endTime, 'The 3 minutes are over: the run has ended.');

@@ -12,8 +12,8 @@
  * shared interpreter, ../vm, through the drone's robot, ./io.ts) and the score is doubled - until
  * somebody steers: any stick, or a take-off by the team (T while the drone is on the ground), stops
  * the program for good (a TAKEOVER) and the run goes on as a manual run, not doubled. Land and Stop
- * are always allowed: they stop the program and keep the doubling; a Restart starts the program
- * again from its first block.
+ * are always allowed: they stop the program and keep the doubling (each says so once, in words
+ * true of what the drone does then); a Restart starts the program again from its first block.
  *
  * ONE TICK (design 4.2), in this order:
  *   1. pilot actions given since the last tick have already been applied (act() changes the world
@@ -22,9 +22,10 @@
  *      writes the command, the speed, and starts a take-off or a landing;
  *   3. the wanted velocity: from the sticks (pilot) or from the command (program);
  *   4. the flight model moves the drone (flight.ts stepFlight), then the command is checked
- *      (updateCommand: a give-up is said in the console);
+ *      (updateCommand: a give-up is said in the console, with the block that gave the command);
  *   5. the clock counts the tick;
- *   6. the referee watches: its sentences become 'say' events, each new contact a console line;
+ *   6. each new contact becomes a console line; then the referee watches, and its sentences become
+ *      'say' events (so a bump comes before the landing on the bar it bumped into);
  *   7. the end: the landing scored this tick ('landed'), or the time is up ('time', at 180 s).
  *      An end stops the program; the drone stays where it is.
  *
@@ -149,11 +150,12 @@ export function createDroneSim(options: DroneSimOptions): DroneSim {
     if (vm && world.control === 'program') vm.step();
     const wanted = world.control === 'pilot' ? wantedFromSticks(d, world.sticks) : wantedForCommand(d, world.command, world.speed);
     const flightEvents = stepFlight(world, wanted);
-    if (updateCommand(world) === 'gave-up') log('warn', IO_WORDS.gaveUp);
+    const command = world.command;
+    if (updateCommand(world) === 'gave-up') log('warn', IO_WORDS.gaveUp, command.kind === 'hold' ? undefined : command.blockId);
     world.tick++;
     const now = time();
-    for (const text of referee.observe(world, flightEvents, now)) say(text);
     for (const event of flightEvents) if (event.type === 'bump') log('event', REFEREE_WORDS.bump(obstacleWords(event.what)));
+    for (const text of referee.observe(world, flightEvents, now)) say(text);
     if (referee.landingTime !== null) {
       end('landed');
     } else if (now >= RUN_SECONDS - 1e-9) {
@@ -235,24 +237,27 @@ export function createDroneSim(options: DroneSimOptions): DroneSim {
           if (world.control === 'program') takeover();
           startTakeOff(d);
           return true;
-        case 'land':
+        case 'land': {
           if (d.mode === 'landed') return false;
-          if (world.control === 'program') {
+          const stops = world.control === 'program' && !programStopped;
+          if (stops) {
             vm?.stopAll();
             programStopped = true;
-            say(REFEREE_WORDS.pilotLand);
           }
-          // (a drone already landing goes on landing)
-          startLanding(d);
+          // (a drone already landing goes on landing: then, with the program already stopped, nothing is new to say)
+          const lands = startLanding(d);
+          if (world.control === 'program' && (stops || lands)) say(REFEREE_WORDS.pilotLand);
           return true;
+        }
         case 'stop':
-          if (world.control === 'program') {
+          if (world.control === 'pilot') {
+            world.sticks = NO_STICKS;
+          } else if (!programStopped) {
             vm?.stopAll();
             programStopped = true;
             world.command = { kind: 'hold', target: null };
-            say(REFEREE_WORDS.pilotStop);
-          } else {
-            world.sticks = NO_STICKS;
+            // (a take-off ends at its height and then hovers; a landing goes on; on the ground the drone stays there)
+            say(d.mode === 'landing' ? REFEREE_WORDS.pilotStopLanding : d.mode === 'landed' ? REFEREE_WORDS.pilotStopGround : REFEREE_WORDS.pilotStop);
           }
           return true;
         case 'restart': {

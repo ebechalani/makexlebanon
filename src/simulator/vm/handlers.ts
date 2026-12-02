@@ -216,13 +216,18 @@ function droneOf(ctx: BlockContext): DroneIO | undefined {
   return drone;
 }
 
-/** A drone command that takes time: take the drive, give the command, wait until it is done or another block took over. */
-function droneCommand(ctx: BlockContext, command: (drone: DroneIO) => void): Wait | void {
+/**
+ * A drone command that takes time: give the command; a new one takes the drive and waits until it
+ * is done or another block took over. A request with nothing to do (the drone on the ground, busy,
+ * its motors already running: it says why) lets the next block run at the next tick and leaves the
+ * drive alone, so the block of another script that waits for the drone goes on waiting.
+ */
+function droneCommand(ctx: BlockContext, command: (drone: DroneIO) => boolean): Wait | void {
   const drone = droneOf(ctx);
   if (!drone) return;
-  const token = ctx.claimDrive();
-  command(drone);
   let polls = 0;
+  if (!command(drone)) return () => polls++ > 0;
+  const token = ctx.claimDrive();
   return () => !ctx.ownsDrive(token) || (polls++ > 0 && drone.moveDone());
 }
 
@@ -233,16 +238,16 @@ function droneCommand(ctx: BlockContext, command: (drone: DroneIO) => void): Wai
 export const STATEMENTS: Record<string, StatementHandler> = {
   // ------------------------------------------------------------------ drone
   // (take off, land, fly and turn wait "until done"; a negative distance or angle goes the other way)
-  drone_take_off: (ctx) => droneCommand(ctx, (d) => d.takeOff()),
-  drone_land: (ctx) => droneCommand(ctx, (d) => d.land()),
+  drone_take_off: (ctx) => droneCommand(ctx, (d) => d.takeOff(ctx.blockId)),
+  drone_land: (ctx) => droneCommand(ctx, (d) => d.land(ctx.blockId)),
   drone_fly(ctx) {
     const field = ctx.field('DIRECTION') as DroneDirection;
     const direction = DRONE_DIRECTIONS.includes(field) ? field : 'forward';
-    return droneCommand(ctx, (d) => d.move(direction, ctx.finite('DISTANCE')));
+    return droneCommand(ctx, (d) => d.move(direction, ctx.finite('DISTANCE'), ctx.blockId));
   },
-  drone_turn: (ctx) => droneCommand(ctx, (d) => d.turn((ctx.field('DIRECTION') === 'left' ? -1 : 1) * ctx.finite('ANGLE'))),
+  drone_turn: (ctx) => droneCommand(ctx, (d) => d.turn((ctx.field('DIRECTION') === 'left' ? -1 : 1) * ctx.finite('ANGLE'), ctx.blockId)),
   drone_set_speed(ctx) {
-    droneOf(ctx)?.setSpeed(ctx.finite('SPEED'));
+    droneOf(ctx)?.setSpeed(ctx.finite('SPEED'), ctx.blockId);
   },
 
   // ------------------------------------------------------------------ mBot2 chassis

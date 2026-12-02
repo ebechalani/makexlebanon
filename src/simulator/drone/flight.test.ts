@@ -4,11 +4,14 @@
  *   - take-off and landing: the spin-up, the height, a take-off from a bar, a take-off under a bar
  *     that gives up, landings on the floor, on a bar, on the rail and on a holder (556 of them), a
  *     landing that cannot get lower;
- *   - collisions: the net on its six sides, the bounce, and no way through a bar (5440 flights);
+ *   - collisions: the net on its six sides, the bounce, no way through a bar (5440 flights), and a
+ *     landed drone that keeps what it touched (no new bump at its take-off);
  *   - the balls: touch, and the air of the propellers;
  *   - the block follower, through the drone's robot (./io.ts) as a block uses it: how long a fly
- *     and a turn take, a turn of 270 degrees, ten short moves, a move into a frame that gives up;
- *   - the same inputs give the same flight, and a 3-minute run costs a few milliseconds.
+ *     and a turn take, a turn of 270 degrees, ten short moves, a move into a frame that gives up,
+ *     flies aimed beyond the net that give up instead of sliding along it;
+ *   - the same inputs give the same flight, and a 3-minute run costs a few milliseconds of
+ *     processor time.
  * The numbers pinned here were measured on this model; the design's prototype gave nearly the same
  * (the take-off here waits exactly 50 ticks before it climbs, one more than the prototype).
  */
@@ -512,6 +515,32 @@ describe('collisions', () => {
     assert.deepEqual([...world.touching], ['w1-right']);
     assert.ok(Math.abs(world.drone.y - (DRONE.WINDOW_ROW_Y - DRONE.FRAME_BAR / 2 - DRONE.DRONE_RADIUS)) < 1e-9, 'held in front of the bar');
   });
+
+  test('a landed drone keeps what it touched: landed on the bottom bar of window 2 against its left side (a bump of each), it takes off again along that side without a new bump', () => {
+    // (the round body overlaps the side post by 0.19 cm: pushed off it at once)
+    const world = airborneWorld({ x: 200, y: 239.5, height: 60 });
+    startLanding(world.drone);
+    const events = fly(world, HOLD, 100);
+    assert.equal(world.drone.restOn, 'w2-bottom');
+    assert.deepEqual(
+      events.filter((e) => e.type === 'bump'),
+      [
+        { type: 'bump', what: 'w2-left' },
+        { type: 'bump', what: 'w2-bottom' },
+      ],
+    );
+    fly(world, HOLD, 50);
+    assert.deepEqual([...world.touching].sort(), ['w2-bottom', 'w2-left'], 'resting on the bar, against the side');
+    assert.ok(startTakeOff(world.drone));
+    const after = fly(world, HOLD, 300);
+    assert.equal(world.drone.mode, 'flying');
+    assert.deepEqual(
+      after.filter((e) => e.type === 'bump'),
+      [],
+      'the take-off is no new contact (a drone that forgot it would say "Bumped into the frame of window 2" again)',
+    );
+    assert.equal(world.bumps, 2);
+  });
 });
 
 // =============================================================================================
@@ -713,6 +742,51 @@ describe('the block follower (coded runs), through the drone\'s robot', () => {
     assert.deepEqual(untilDone(world, drone).gaveUp, []);
     assert.ok(Math.hypot(d.x - (from.x + 20), d.y - from.y) < 0.01);
   });
+
+  test('a fly whose target lies beyond the net gives up 1 s after the drone presses on the net, instead of sliding along it: turn left 60 over the start pad, then forward 400 - at the left net after 2.46 s (y 158.5), given up 1.14 s later, 27.0 cm further along it (sliding was progress before: 13.46 s and 133 cm)', () => {
+    const world = airborneWorld({ yaw: 300 });
+    const { drone } = droneOf(world);
+    drone.move('forward', 400);
+    let pressed: { tick: number; y: number } | null = null;
+    const { ticks, gaveUp } = untilDone(world, drone, (w) => {
+      if (pressed === null && w.touching.has('net')) pressed = { tick: w.tick, y: w.drone.y };
+    });
+    assert.ok(pressed !== null);
+    const first: { tick: number; y: number } = pressed;
+    assert.deepEqual(gaveUp, [ticks]);
+    assert.equal((first.tick * DT).toFixed(2), '2.46');
+    assert.equal(first.y.toFixed(1), '158.5');
+    assert.equal(((ticks - first.tick) * DT).toFixed(2), '1.14');
+    assert.equal((world.drone.y - first.y).toFixed(1), '27.0');
+    assert.equal(world.drone.x, DRONE.DRONE_RADIUS, 'held against the net');
+  });
+
+  test('32 flies aimed beyond the net at a slant, at 10 to 100 cm/s: each gives up 0.99 to 1.38 s after its first touch of the net (sliding was progress before: up to 53.7 s later and 155 cm along the net)', () => {
+    let shortest = Infinity;
+    let longest = 0;
+    let count = 0;
+    for (const speed of [10, 25, 50, 100]) {
+      for (const [tx, ty] of [[-200, 250], [-100, 130], [-50, 300], [-300, 390], [900, 30], [500, 700], [40, -300], [650, 395]]) {
+        const world = airborneWorld({ x: 300, y: 200, height: 80 });
+        world.speed = speed;
+        world.command = { kind: 'move', target: { x: tx, y: ty, z: world.drone.z, yaw: 0 }, turnLeft: 0, still: 0, last: Infinity, settle: 0, done: false, gaveUp: false };
+        let touched = -1;
+        let state: ReturnType<typeof updateCommand> = 'running';
+        while (state === 'running') {
+          state = commandTick(world);
+          if (touched < 0 && world.touching.has('net')) touched = world.tick;
+          assert.ok(world.tick < 60000, `(${tx}, ${ty}) at ${speed} cm/s never ends`);
+        }
+        assert.equal(state, 'gave-up', `(${tx}, ${ty}) at ${speed} cm/s`);
+        assert.ok(touched > 0, `(${tx}, ${ty}) at ${speed} cm/s reached the net`);
+        shortest = Math.min(shortest, (world.tick - touched) * DT);
+        longest = Math.max(longest, (world.tick - touched) * DT);
+        count++;
+      }
+    }
+    assert.equal(count, 32);
+    assert.deepEqual([shortest.toFixed(2), longest.toFixed(2)], ['0.99', '1.38']);
+  });
 });
 
 // =============================================================================================
@@ -738,12 +812,15 @@ describe('the model as a whole', () => {
     assert.equal(snapshot(a), snapshot(b));
   });
 
-  test('18,000 ticks (a 3-minute run) take less than 100 ms', () => {
+  test('18,000 ticks (a 3-minute run) take less than 100 ms of processor time', () => {
+    // (processor time, not the clock on the wall: the suite runs files side by side, and a busy
+    // machine would make the clock time of this test long without the flight being any slower)
     let best = Infinity;
     for (let round = 0; round < 3; round++) {
-      const started = performance.now();
+      const started = process.cpuUsage();
       busyFlight(18000);
-      best = Math.min(best, performance.now() - started);
+      const used = process.cpuUsage(started);
+      best = Math.min(best, (used.user + used.system) / 1000);
     }
     assert.ok(best < 100, `${best.toFixed(1)} ms`);
   });

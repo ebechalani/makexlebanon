@@ -655,7 +655,7 @@ export const droneLand = (): BlockNode => b('drone_land');
 /** seen from the drone; a negative distance flies the other way */
 export const droneFly = (direction: DroneDirection, cm: Value): BlockNode => b('drone_fly', { fields: { DIRECTION: direction }, inputs: { DISTANCE: cm } });
 export const droneTurn = (direction: 'left' | 'right', degrees: Value): BlockNode => b('drone_turn', { fields: { DIRECTION: direction }, inputs: { ANGLE: degrees } });
-/** cm/s of the next fly blocks (the drone keeps it within 10..100) */
+/** cm/s of the fly blocks from now on (the drone keeps it within 10..100; up and down at most 60) */
 export const droneSpeed = (cmPerSecond: Value): BlockNode => b('drone_set_speed', { inputs: { SPEED: cmPerSecond } });
 /** the height of the drone's underside above the floor, cm */
 export const droneHeight = (): BlockNode => b('drone_height');

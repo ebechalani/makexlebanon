@@ -42,7 +42,8 @@ export function airborneWorld(at: Partial<{ x: number; y: number; height: number
  *                              when the drone flies, a landing when it has landed, the others at once).
  *                              An action that act() refuses throws: a test error, never a silent skip.
  *   { to: { x, y, height }, slow? }   fly there with the keys' share of the sticks (KEY_SHARE; FINE_SHARE
- *                              when slow, as with Shift); the step ends there, the drone (nearly) still
+ *                              when slow, as with Shift); the step ends there, the drone (nearly) still.
+ *                              A point to fly to while the drone is landed throws: it would wait for ever.
  *   { hover: seconds }         the sticks released for that long
  */
 export type PilotStep = { action: PilotAction } | { to: { x: number; y: number; height: number }; slow?: boolean } | { hover: number };
@@ -85,7 +86,8 @@ export function waypointPilot(steps: PilotStep[]): PilotFn {
       }
       return { sticks: NO_STICKS };
     }
-    // a point: wait while the drone takes off or lands
+    // a point: wait while the drone takes off or lands (landed, it would wait until 3:00: a mistake of the test)
+    if (d.mode === 'landed') throw new Error(`waypointPilot: step ${k + 1} flies to a point, but the drone is landed (at ${sim.time.toFixed(2)} s): take off first`);
     if (d.mode !== 'flying') return { sticks: NO_STICKS };
     const share = step.slow ? DRONE.FINE_SHARE : DRONE.KEY_SHARE;
     const tz = step.to.height + DRONE.DRONE_HEIGHT / 2;

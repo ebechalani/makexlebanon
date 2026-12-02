@@ -93,6 +93,10 @@ export const REFEREE_WORDS = {
     `You flew the drone yourself at ${clock(t)}: the program has stopped, and the run goes on as a manual run. It is not doubled.`,
   pilotLand: 'Land pressed: the program has stopped and the drone lands. The run is still doubled.',
   pilotStop: 'Stop pressed: the program has stopped and the drone hovers. The run is still doubled.',
+  /** (Stop while the drone lands: the landing goes on) */
+  pilotStopLanding: 'Stop pressed: the program has stopped and the drone goes on landing. The run is still doubled.',
+  /** (Stop while the drone stands with its motors stopped: the safety stop before a take-off) */
+  pilotStopGround: 'Stop pressed: the program has stopped and the drone stays on the ground. The run is still doubled.',
   programEnded: 'Your program has ended. The run goes on until the time is up or you press Finished.',
   bonus: `All three missions are complete: ${P.bonus} bonus points.`,
   endTime: `The ${RUN_MINUTES} minutes are over: the run has ended.`,

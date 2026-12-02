@@ -33,20 +33,27 @@ export type DroneDirection = 'forward' | 'back' | 'left' | 'right' | 'up' | 'dow
 /**
  * A drone (the Drone simulator): what its blocks ask of it. Nothing here blocks; "until done" polls
  * moveDone(). (Its robot reads stopWheel('all') - what "stop all" and vm.stopAll() call - as hover().)
+ *
+ * takeOff, land, move and turn answer true when they gave the drone a new command (it replaces the
+ * one under way: the block takes the drive and waits until moveDone()), false when there was
+ * nothing to do - on the ground, busy taking off or landing, the motors already running: the drone
+ * says why, and the block lets the next one run without touching the command under way (nor the
+ * wait of the block that gave it). `blockId` is the block that asks: what the drone says about a
+ * request goes to the console with it.
  */
 export interface DroneIO {
   /** start the motors and climb to the take-off height (nothing when the motors already run) */
-  takeOff(): void;
+  takeOff(blockId?: string): boolean;
   /** go straight down and stop the motors once it rests on the floor or on something (nothing when it stands with its motors stopped) */
-  land(): void;
+  land(blockId?: string): boolean;
   /** fly `cm` in a straight line, seen from the drone; a negative `cm` flies the other way */
-  move(direction: DroneDirection, cm: number): void;
+  move(direction: DroneDirection, cm: number, blockId?: string): boolean;
   /** turn on the spot; positive = clockwise, to the right */
-  turn(degreesClockwise: number): void;
-  /** the last take-off, land, move or turn has finished, was replaced or cancelled, or gave up */
+  turn(degreesClockwise: number, blockId?: string): boolean;
+  /** the last command given (take-off, land, move or turn) has finished, was replaced or cancelled, or gave up */
   moveDone(): boolean;
-  /** speed of the next moves, cm/s (the drone keeps it within 10..100) */
-  setSpeed(cmPerSecond: number): void;
+  /** speed of the moves from now on (the one under way too), cm/s (the drone keeps it within 10..100; up and down at most 60) */
+  setSpeed(cmPerSecond: number, blockId?: string): void;
   /** cancel the current command and hover where it is */
   hover(): void;
   /** height of the drone's underside above the floor, cm */

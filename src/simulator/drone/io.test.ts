@@ -1,9 +1,11 @@
 /**
  * The drone's robot (./io.ts, design 4.6): what each member does - the drone blocks' DroneIO
  * (take off, land, fly, turn, the "until done", set speed, hover, height, flying?) and the rest of
- * the RobotIO an mBot2 program may call on the drone's page - with every sentence it says. The
- * robot is asked directly here, as the blocks ask it; the flight model moves the drone in between
- * (one tick: the command's velocity, the step, the command checked, as ./sim.ts does).
+ * the RobotIO an mBot2 program may call on the drone's page - with every sentence it says, and the
+ * block it says it about. A request answers true for a new command, false when there was nothing
+ * to do (the command under way goes on). The robot is asked directly here, as the blocks ask it;
+ * the flight model moves the drone in between (one tick: the command's velocity, the step, the
+ * command checked, as ./sim.ts does).
  */
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -55,10 +57,10 @@ function untilDone(r: Rig, limit = 3000): number {
 const pose = (world: DroneWorld): number[] => [world.drone.x, world.drone.y, world.drone.z, world.drone.yaw];
 
 describe('the drone blocks\' DroneIO', () => {
-  test('take off on the ground starts the motors at once; the block\'s wait ends 0.3 s after the drone hovers at 80 cm (2.99 s); it then holds that hover point', () => {
+  test('take off on the ground starts the motors at once (a new command: true); the block\'s wait ends 0.3 s after the drone hovers at 80 cm (2.99 s); it then holds that hover point', () => {
     const r = rig();
     assert.ok(r.drone.moveDone(), 'nothing asked yet');
-    r.drone.takeOff();
+    assert.equal(r.drone.takeOff(), true);
     assert.equal(r.world.drone.mode, 'taking-off');
     assert.equal(r.world.command.kind, 'take-off');
     assert.ok(!r.drone.moveDone());
@@ -70,71 +72,72 @@ describe('the drone blocks\' DroneIO', () => {
     assert.deepEqual(r.logs, []);
   });
 
-  test('take off while the motors run - taking off (even still on the floor, spinning up), flying, landing - does nothing and is done at once: "The motors are already running" (info)', () => {
+  test('take off while the motors run - taking off (even still on the floor, spinning up), flying, landing - does nothing: "The motors are already running" (info); it answers false (nothing new: its block does not wait), and the command under way goes on, its own block still waiting for it', () => {
     const r = rig();
-    r.drone.takeOff();
+    assert.equal(r.drone.takeOff(), true);
     tick(r);
     assert.equal(heightOf(r.world.drone), 0, 'still on the floor, spinning up');
     const command = r.world.command;
-    r.drone.takeOff();
-    assert.ok(r.drone.moveDone(), 'done at once');
+    assert.equal(r.drone.takeOff(), false);
     assert.equal(r.world.command, command, 'the take-off under way goes on');
+    assert.ok(!r.drone.moveDone(), 'the block of the take-off under way still waits for it');
     assert.deepEqual(r.logs, [`info: ${IO_WORDS.alreadyFlying}`]);
     const flying = rig(airborneWorld());
-    flying.drone.takeOff();
+    assert.equal(flying.drone.takeOff(), false);
     assert.ok(flying.drone.moveDone());
     startLanding(flying.world.drone);
-    flying.drone.takeOff();
+    assert.equal(flying.drone.takeOff(), false);
     assert.equal(flying.world.drone.mode, 'landing', 'a landing goes on');
     assert.deepEqual(flying.logs, [`info: ${IO_WORDS.alreadyFlying}`, `info: ${IO_WORDS.alreadyFlying}`]);
   });
 
-  test('land in the air goes down and the wait ends when the motors have stopped; land while landing waits with it, silently; land on the ground is done at once, silently', () => {
+  test('land in the air goes down and the wait ends when the motors have stopped; land while landing waits with it, silently (a land command again); land on the ground is done at once, silently (nothing new)', () => {
     const r = rig(airborneWorld({ x: 300, y: 50, height: 50 }));
-    r.drone.land();
+    assert.equal(r.drone.land(), true);
     assert.equal(r.world.drone.mode, 'landing');
     assert.equal(r.world.command.kind, 'land');
     tick(r);
-    // another script's land block (or Land pressed, then a land block): it waits with it
-    r.drone.land();
+    // another script's land block: it waits with it
+    assert.equal(r.drone.land(), true);
     assert.ok(!r.drone.moveDone());
     assert.equal(untilDone(r), 137);
     assert.equal(r.world.drone.mode, 'landed');
     assert.ok(!r.drone.flying());
-    r.drone.land();
+    assert.equal(r.drone.land(), false);
     assert.ok(r.drone.moveDone());
     assert.deepEqual(r.logs, []);
   });
 
-  test('fly and turn while flying go to their target; on the ground they are skipped ("take off first", warn), while taking off or landing too ("this block was skipped"), and the drone does not move', () => {
+  test('fly and turn while flying go to their target (true); on the ground they are skipped ("take off first", warn), while taking off or landing too ("this block was skipped"): false, the drone does not move, and the command under way goes on', () => {
     const r = rig(airborneWorld({ x: 300, y: 50 }));
-    r.drone.move('right', 40);
+    assert.equal(r.drone.move('right', 40), true);
     assert.equal(r.world.command.kind, 'move');
     assert.ok(!r.drone.moveDone());
     untilDone(r);
     assert.ok(Math.hypot(r.world.drone.x - 340, r.world.drone.y - 50) < 0.5);
     const ground = rig();
     const before = pose(ground.world);
-    ground.drone.move('forward', 50);
+    assert.equal(ground.drone.move('forward', 50), false);
     assert.ok(ground.drone.moveDone());
-    ground.drone.turn(90);
+    assert.equal(ground.drone.turn(90), false);
     assert.ok(ground.drone.moveDone());
     for (let i = 0; i < 10; i++) tick(ground);
     assert.deepEqual(pose(ground.world), before);
     assert.deepEqual(ground.logs, [`warn: ${IO_WORDS.onGround}`, `warn: ${IO_WORDS.onGround}`]);
     const busy = rig();
     busy.drone.takeOff();
-    busy.drone.move('up', 20);
-    assert.ok(busy.drone.moveDone());
+    assert.equal(busy.drone.move('up', 20), false);
+    assert.ok(!busy.drone.moveDone(), 'the take-off is still under way');
     assert.equal(busy.world.command.kind, 'take-off', 'the take-off goes on');
     const landing = rig(airborneWorld());
     landing.drone.land();
-    landing.drone.turn(-45);
+    assert.equal(landing.drone.turn(-45), false);
     assert.equal(landing.world.command.kind, 'land');
+    assert.ok(!landing.drone.moveDone(), 'the landing is still under way');
     assert.deepEqual([...busy.logs, ...landing.logs], [`warn: ${IO_WORDS.busy}`, `warn: ${IO_WORDS.busy}`]);
   });
 
-  test('moveDone: false while the command is under way; true once it is done, replaced by another, cancelled (hover), or when it was done at once', () => {
+  test('moveDone: false while the last command given is under way; true once it is done, replaced by another, cancelled (hover); a request with nothing to do changes nothing', () => {
     const r = rig(airborneWorld({ x: 300, y: 50 }));
     r.drone.move('forward', 100);
     tick(r);
@@ -146,8 +149,32 @@ describe('the drone blocks\' DroneIO', () => {
     r.drone.turn(30);
     assert.ok(!r.drone.moveDone());
     const asked = r.world.command;
+    // (a take off while flying: nothing new, the turn goes on)
+    assert.equal(r.drone.takeOff(), false);
+    assert.equal(r.world.command, asked);
+    assert.ok(!r.drone.moveDone());
     untilDone(r);
     assert.ok(asked.kind === 'move' && asked.done && !asked.gaveUp);
+  });
+
+  test('what the drone says about a block goes to the console with the id of that block: a fly on the ground, a take off with the motors running, a speed out of range', () => {
+    const r = rig();
+    assert.equal(r.drone.move('forward', 50, 'b9'), false);
+    assert.equal(r.drone.turn(90, 'b10'), false);
+    assert.equal(r.drone.land('b11'), false);
+    r.drone.setSpeed(150, 'b12');
+    r.drone.takeOff('b13');
+    assert.equal(r.drone.takeOff('b14'), false);
+    assert.equal(r.drone.move('left', 10, 'b15'), false);
+    assert.deepEqual(r.logs, [
+      `warn: ${IO_WORDS.onGround} [b9]`,
+      `warn: ${IO_WORDS.onGround} [b10]`,
+      `warn: ${IO_WORDS.speedClamped(150, 100)} [b12]`,
+      `info: ${IO_WORDS.alreadyFlying} [b14]`,
+      `warn: ${IO_WORDS.busy} [b15]`,
+    ]);
+    // the command keeps the id of its block, for the line of a give-up (./sim.ts)
+    assert.equal(r.world.command.kind === 'take-off' ? r.world.command.blockId : null, 'b13');
   });
 
   test('where the next fly starts: from the target of the one before when it arrived (no error adds up), from where the drone stopped after a hover', () => {
@@ -184,7 +211,7 @@ describe('the drone blocks\' DroneIO', () => {
     assert.deepEqual(r.logs, []);
   });
 
-  test('set speed: the next fly blocks go at it, 10 to 100 cm/s; outside, the drone flies at the nearest and says so (warn); turns stay at 60 degrees per second', () => {
+  test('set speed: the fly blocks go at it from now on, 10 to 100 cm/s; outside, the drone flies at the nearest and says so (warn); turns stay at 60 degrees per second', () => {
     const r = rig(airborneWorld({ x: 300, y: 50 }));
     assert.equal(r.world.speed, 50);
     r.drone.setSpeed(80);

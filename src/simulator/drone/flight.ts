@@ -35,8 +35,9 @@
  * of approach(): at most the block speed, braking in time, and never less than APPROACH_FLOOR, so it
  * arrives. updateCommand() watches it: arrived (ARRIVED_*) and then SETTLE s of hover make it done,
  * and the drone holds its target; GIVE_UP s without getting closer make it give up, and the drone
- * holds where it is. The next move starts from the target of an arrived command, so errors never
- * add up; after a give-up, a cancelled command or a Stop, from where the drone is.
+ * holds where it is (sliding along the net towards a target beyond it is not getting closer). The
+ * next move starts from the target of an arrived command, so errors never add up; after a give-up,
+ * a cancelled command or a Stop, from where the drone is.
  *
  * Height = the height of the drone's UNDERSIDE above the floor (heightOf); the model keeps the
  * centre z. Plain TypeScript, no DOM.
@@ -125,12 +126,13 @@ export interface Target {
  * What the program asked (coded runs). A command that is done becomes a 'hold': at its target when
  * it arrived (or at the take-off's hover point), where the drone is after a give-up, or - target
  * null - nowhere in particular: the drone brakes and stays where it stops (hover(), Stop).
+ * `blockId`: the block that gave the command (the console line of a give-up names it).
  */
 export type Command =
   | { kind: 'hold'; target: Target | null }
-  | { kind: 'take-off'; settle: number; done: boolean }
-  | { kind: 'land'; done: boolean }
-  | { kind: 'move'; target: Target; turnLeft: number; still: number; last: number; settle: number; done: boolean; gaveUp: boolean };
+  | { kind: 'take-off'; settle: number; done: boolean; blockId?: string }
+  | { kind: 'land'; done: boolean; blockId?: string }
+  | { kind: 'move'; target: Target; turnLeft: number; still: number; last: number; settle: number; done: boolean; gaveUp: boolean; blockId?: string };
 
 export interface DroneWorld {
   tick: number;
@@ -144,8 +146,12 @@ export interface DroneWorld {
   /** the pilot's sticks (used when control is 'pilot') */
   sticks: Sticks;
   control: 'pilot' | 'program';
-  /** boxes ('net' too) touched in the last tick (a bump is said once per contact) */
-  touching: Set<string>;
+  /**
+   * boxes ('net' too) touched in the last tick the drone flew: a bump is said once per contact. A
+   * landed drone keeps them (its motors are stopped, nothing moves), so a take-off from a bar it
+   * rests against is no new contact; a restart empties it.
+   */
+  touching: Set<BoxName | 'net'>;
   /** contacts started so far (tests) */
   bumps: number;
   /** deepest overlap before a push-out (tests) */
@@ -163,9 +169,9 @@ export type FlightEvent =
 // =============================================================================================
 
 // Every number of the table that a tick uses is read from it once, here: the step reads plain
-// constants, never a property of DRONE. (Read in the step, under Node the table's rarely-run reads
-// - the net, after the drone had rested on a bar - made the JavaScript engine throw its fast code
-// away again and again: 18,000 ticks took 150 ms instead of about 25.)
+// constants, never a property of DRONE. (Read in the step, the table's rarely-run reads made the
+// JavaScript engine under tsx throw its fast code for the collisions away again and again: the
+// 5,440 flights at the bars of flight.test.ts took 19 s instead of 3.)
 const {
   DT,
   MAX_SPEED,
@@ -204,6 +210,8 @@ const R = DRONE.DRONE_RADIUS;
 const H = DRONE.DRONE_HEIGHT / 2;
 /** the inside of the net: x 0..NET_X, y 0..NET_Y, z 0..NET_Z */
 const { x: NET_X, y: NET_Y, z: NET_Z } = DRONE.NET;
+/** A target the drone's centre cannot reach: beyond the net (its walls and its roof) by more than the body. */
+const beyondTheNet = (t: Target): boolean => t.x < R || t.x > NET_X - R || t.y < R || t.y > NET_Y - R || t.z > NET_Z - H;
 const RAD = Math.PI / 180;
 /**
  * Times are added up tick by tick (0.01 is not exact in binary), so a time is compared with a
@@ -443,7 +451,7 @@ function bounce(d: DroneState, nx: number, ny: number, nz: number): void {
 /** Push the drone out of every box it overlaps (two passes), then keep it inside the net and above the floor. */
 function collide(world: DroneWorld, events: FlightEvent[]): void {
   const d = world.drone;
-  const now = new Set<string>();
+  const now = new Set<BoxName | 'net'>();
   for (let pass = 0; pass < 2; pass++) {
     for (const box of OBSTACLES) {
       const oz = Math.min(d.z + H - box.z0, box.z1 - (d.z - H));
@@ -517,7 +525,7 @@ function collide(world: DroneWorld, events: FlightEvent[]): void {
   for (const what of now) {
     if (world.touching.has(what)) continue;
     world.bumps++;
-    events.push({ type: 'bump', what: what as BoxName | 'net' });
+    events.push({ type: 'bump', what });
   }
   world.touching = now;
 }
@@ -676,7 +684,10 @@ export function updateCommand(world: DroneWorld): 'running' | 'done' | 'gave-up'
       // (settle > 0: it has arrived and hovers before the next block)
       if (c.settle === 0) {
         const remaining = dist + Math.abs(c.turnLeft);
-        c.still = remaining < c.last - PROGRESS_EPS ? 0 : c.still + DT;
+        // pressed against the net with its target beyond it, the drone slides along the net and gets
+        // a little closer for a long time: that is no progress - the net blocks the straight line (D4)
+        const blocked = world.touching.has('net') && beyondTheNet(t);
+        c.still = remaining < c.last - PROGRESS_EPS && !blocked ? 0 : c.still + DT;
         c.last = remaining;
         const arrived =
           dist < ARRIVED_CM &&

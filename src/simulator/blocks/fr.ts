@@ -75,7 +75,7 @@ export const FR_BLOCKS: Record<string, FrenchBlock> = {
   },
   drone_take_off: {
     message: 'décoller',
-    tooltip: 'Démarre les moteurs et monte tout droit jusqu’à 80 cm au-dessus du sol, puis reste sur place en l’air. Le bloc suivant attend que le drone soit stable.',
+    tooltip: `Démarre les moteurs et monte tout droit jusqu’à 80 cm au-dessus du sol (depuis le haut d’un cadre ou du rail${NB}: au moins 20 cm plus haut), puis reste sur place en l’air. Le bloc suivant attend que le drone soit stable.`,
   },
   drone_land: {
     message: 'atterrir',
@@ -93,7 +93,7 @@ export const FR_BLOCKS: Record<string, FrenchBlock> = {
   },
   drone_set_speed: {
     message: 'régler la vitesse à %1 cm/s',
-    tooltip: `La vitesse des prochains blocs «${NB}voler${NB}»${NB}: de 10 à 100 cm/s (50 au début d’une manche). Les virages se font toujours à 60 degrés par seconde.`,
+    tooltip: `La vitesse des blocs «${NB}voler${NB}» à partir de maintenant${NB}: de 10 à 100 cm/s (50 au début d’une manche), au plus 60 cm/s vers le haut ou vers le bas. Les virages se font toujours à 60 degrés par seconde.`,
   },
   drone_height: { message: 'hauteur (cm)', tooltip: 'La hauteur du dessous du drone au-dessus du sol, en cm (0 quand il est posé sur le sol).' },
   drone_flying: { message: `en vol${NB}?`, tooltip: `Vrai tant que les moteurs tournent${NB}: du décollage jusqu’à l’atterrissage.` },

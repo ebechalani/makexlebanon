@@ -284,7 +284,8 @@ export const BLOCKS: BlockDef[] = [
     shape: 'statement',
     message: 'take off',
     args: [],
-    tooltip: 'Starts the motors and climbs straight up to 80 cm above the floor, then hovers. The next block waits until the drone hovers.',
+    tooltip:
+      'Starts the motors and climbs straight up to 80 cm above the floor (from the top of a frame or the rail: at least 20 cm higher), then hovers. The next block waits until the drone hovers.',
     gapBefore: true,
   },
   {
@@ -321,7 +322,7 @@ export const BLOCKS: BlockDef[] = [
     shape: 'statement',
     message: 'set speed to %1 cm/s',
     args: [num('SPEED', 50)],
-    tooltip: 'How fast the next fly blocks go: 10 to 100 cm/s (50 at the start of a run). Turns always go at 60 degrees per second.',
+    tooltip: 'How fast the fly blocks go from now on: 10 to 100 cm/s (50 at the start of a run), up and down at most 60 cm/s. Turns always go at 60 degrees per second.',
     gapBefore: true,
   },
   {

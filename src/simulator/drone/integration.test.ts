@@ -278,8 +278,10 @@ describe('whole manual runs', () => {
     for (const r of [half, bar, rail]) assert.equal(r.score.lines.find((l) => l.id === 'landing')?.points, 0);
   });
 
-  test('a refused action is a mistake of the test, never skipped silently: the waypoint pilot throws (a restart while flying)', () => {
+  test('a mistake of the test is never skipped silently: the waypoint pilot throws for a refused action (a restart while flying) and for a point to fly to while the drone is landed', () => {
     assert.throws(() => playPilot(waypointPilot([T, { action: 'restart' }])), /restart/);
+    assert.throws(() => playPilot(waypointPilot([to(110, 300, 60)])), /step 1 flies to a point, but the drone is landed/);
+    assert.throws(() => playPilot(waypointPilot([T, to(110, 200, 60), L, to(110, 300, 60)])), /step 4 flies to a point, but the drone is landed/);
   });
 });
 
@@ -329,14 +331,16 @@ describe('the same inputs, the same run', () => {
     assert.equal(manual(), manual());
   });
 
-  test('a 3-minute run costs a few milliseconds: the full course and a whole 3-minute run headless in under 1 s together', () => {
-    const started = performance.now();
+  test('a 3-minute run costs a few milliseconds: the full course and a whole 3-minute run headless in under 1 s of processor time together', () => {
+    // (processor time, not the clock on the wall, which a busy machine stretches)
+    const started = process.cpuUsage();
     playProgram(FULL_COURSE);
     const sim: DroneSim = createDroneSim({ kind: 'manual' });
     sim.go();
     sim.act('take-off');
     sim.step(DRONE.RUN_SECONDS / DRONE.DT);
     assert.equal(sim.endReason, 'time');
-    assert.ok(performance.now() - started < 1000);
+    const used = process.cpuUsage(started);
+    assert.ok((used.user + used.system) / 1000 < 1000, `${((used.user + used.system) / 1000).toFixed(0)} ms`);
   });
 });

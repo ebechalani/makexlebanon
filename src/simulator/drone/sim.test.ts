@@ -1,7 +1,8 @@
 /**
  * One run of the Drone simulator (./sim.ts, design 4.2 and 4.7): the order of a tick, manual and
  * coded runs, the takeover (any stick, a take-off by the team), the pilot's Land, Stop, Restart and
- * Finished, refused actions, the three ends, "the program has ended", and the console lines.
+ * Finished and what they say, refused actions, the three ends, "the program has ended", the
+ * console lines with their blocks, and two scripts that fly the drone at once.
  */
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -238,6 +239,41 @@ describe('Land, Stop, Restart and Finished', () => {
     assert.ok(Math.abs(heightOf(rising.world.drone) - 80) < 1, 'the take-off ended at its height, the fly never began');
   });
 
+  test('Stop and Land say what is true, and only when it is new: Stop on the ground before the take-off ("the drone stays on the ground"), Stop during the program\'s landing ("the drone goes on landing"); pressed again, or Stop after Land, they say nothing', () => {
+    // the safety stop before a take-off: the program waits on the ground
+    const ground = coded(prog(B.wait(3), B.droneTakeOff()));
+    ground.step(10);
+    said(ground);
+    assert.ok(ground.act('stop'));
+    assert.deepEqual(said(ground), [REFEREE_WORDS.pilotStopGround]);
+    assert.ok(ground.act('stop'), 'Stop is always allowed');
+    assert.deepEqual(said(ground), [], 'pressed again: nothing new');
+    ground.step(500);
+    assert.deepEqual([ground.world.drone.mode, ground.programStopped, ground.programRunning, ground.doubled], ['landed', true, false, true]);
+    // the program's own land block: the landing goes on
+    const landing = coded(prog(B.droneTakeOff(), B.droneLand()));
+    tickUntil(landing, (s) => s.world.drone.mode === 'landing', 10);
+    said(landing);
+    assert.ok(landing.act('stop'));
+    assert.deepEqual(said(landing), [REFEREE_WORDS.pilotStopLanding]);
+    tickUntil(landing, (s) => s.world.drone.mode === 'landed', 5);
+    assert.deepEqual(said(landing), [REFEREE_WORDS.landedFloor]);
+    // Land, Land again while it lands, then Stop: one sentence
+    const air = codedInTheAir();
+    assert.ok(air.act('land'));
+    air.step(10);
+    assert.ok(air.act('land'), 'still landing: accepted, nothing new');
+    assert.ok(air.act('stop'));
+    assert.deepEqual(said(air), [REFEREE_WORDS.pilotLand]);
+    // Stop, Stop again, then Land: the drone does something new at the first Stop and at Land
+    const hover = codedInTheAir();
+    assert.ok(hover.act('stop'));
+    assert.ok(hover.act('stop'));
+    assert.ok(hover.act('land'));
+    assert.deepEqual(said(hover), [REFEREE_WORDS.pilotStop, REFEREE_WORDS.pilotLand]);
+    assert.equal(hover.world.drone.mode, 'landing');
+  });
+
   test('Stop in a manual run releases the sticks; it never ends a run', () => {
     const sim = manual();
     sim.act('take-off');
@@ -339,26 +375,50 @@ describe('the end of a run', () => {
 });
 
 describe('what the console gets', () => {
-  test('the interpreter\'s warnings reach the events with their block id (a gripper block on the drone), the drone\'s sentences without one; bumps are grey "event" lines', () => {
+  test('the interpreter\'s warnings (a gripper block on the drone) and the drone\'s sentences reach the events with the id of their block - a give-up names the fly that gave up; bumps are grey "event" lines without one', () => {
     // (right 43.25 cm: in front of the middle of the right side of window 1, then forward into it)
-    const sim = coded(prog(B.withId(B.gripper('close'), 'claw'), B.droneTakeOff(), B.droneFly('right', 43.25), B.droneFly('forward', 160)));
+    const sim = coded(prog(B.withId(B.gripper('close'), 'claw'), B.droneTakeOff(), B.droneFly('right', 43.25), B.withId(B.droneFly('forward', 160), 'into the frame')));
     tickUntil(sim, (s) => s.programEnded, 15);
     const logs = sim.drainEvents().flatMap((e) => (e.type === 'log' ? [e] : []));
     assert.deepEqual(logs[0], { type: 'log', time: 0, level: 'warn', text: 'This robot has no gripper fitted, so this block does nothing.', blockId: 'claw' });
     assert.ok(logs.some((e) => e.level === 'event' && e.text === REFEREE_WORDS.bump('the frame of window 1') && e.blockId === undefined));
-    assert.ok(logs.some((e) => e.level === 'warn' && e.text === IO_WORDS.gaveUp));
+    assert.deepEqual(
+      logs.filter((e) => e.level === 'warn' && e.text === IO_WORDS.gaveUp).map((e) => e.blockId),
+      ['into the frame'],
+    );
   });
 
   test('a block done at once costs one tick: a fly on the ground is skipped (its sentence at 0:00.0) and the take-off below it begins in the second tick', () => {
-    const sim = coded(prog(B.droneFly('forward', 50), B.droneTakeOff()));
+    const sim = coded(prog(B.withId(B.droneFly('forward', 50), 'fly'), B.droneTakeOff()));
     sim.step(1);
     assert.equal(sim.world.drone.mode, 'landed');
     assert.deepEqual(
       sim.drainEvents().filter((e) => e.type === 'log'),
-      [{ type: 'log', time: 0, level: 'warn', text: IO_WORDS.onGround }],
+      [{ type: 'log', time: 0, level: 'warn', text: IO_WORDS.onGround, blockId: 'fly' }],
     );
     sim.step(1);
     assert.equal(sim.world.drone.mode, 'taking-off');
+  });
+
+  test('in one tick, a contact comes before what the referee says about it: landing on the bottom bar of window 2, "Bumped into the frame of window 2." and then "The drone landed on the frame of window 2 ...", at the same time', () => {
+    const sim = manual();
+    const pilot = waypointPilot([{ action: 'take-off' }, { to: { x: 230, y: 250, height: 60 } }, { action: 'land' }]);
+    const events: DroneEvent[] = [];
+    for (let input = pilot(sim); input !== null && sim.status === 'running'; input = pilot(sim)) {
+      sim.setSticks(input.sticks ?? NO_STICKS);
+      sim.step(1);
+      events.push(...sim.drainEvents());
+    }
+    const bar = 'the frame of window 2';
+    const last = events.slice(-2);
+    assert.deepEqual(
+      last.map((e) => [e.type, e.text]),
+      [
+        ['log', REFEREE_WORDS.bump(bar)],
+        ['say', REFEREE_WORDS.landedOnObstacle(bar)],
+      ],
+    );
+    assert.equal(last[0].time, last[1].time);
   });
 
   test('nothing happens before Go: no tick, no action; Go twice is one Go; drainEvents gives each event once, oldest first', () => {
@@ -388,5 +448,80 @@ describe('what the console gets', () => {
     const first = fly();
     assert.equal(fly(), first);
     assert.match(first, /Window 1 passed/);
+  });
+});
+
+describe('two scripts that fly the drone', () => {
+  /** The modes of the drone as they change, with the run time ("0.01 taking-off"), until `done`. */
+  function modesUntil(sim: DroneSim, done: (sim: DroneSim) => boolean, maxSeconds: number): string[] {
+    const modes: string[] = [];
+    tickUntil(
+      sim,
+      (s) => {
+        const mode = `${s.time.toFixed(2)} ${s.world.drone.mode}`;
+        if (modes.length === 0 || !modes[modes.length - 1].endsWith(` ${s.world.drone.mode}`)) modes.push(mode);
+        return done(s);
+      },
+      maxSeconds,
+    );
+    return modes;
+  }
+
+  /** The console lines of the drone and the program: [level, text, block id, time]. */
+  const consoleLines = (events: DroneEvent[]): Array<[string, string, string | undefined, string]> =>
+    events.flatMap((e) => (e.type === 'log' ? [[e.level, e.text, e.blockId, e.time.toFixed(2)] as [string, string, string | undefined, string]] : []));
+
+  test('a block with nothing to do leaves the drive to the block that has it: A takes off and flies forward 200; B lands the drone at 1 s, then takes off - A\'s fly, asked while the drone lands, is skipped; B\'s land waits until the drone has landed (2.09 s), and B\'s take off takes off again', () => {
+    const sim = coded(
+      B.program([
+        B.script(B.whenRunStarts(), [B.droneTakeOff(), B.withId(B.droneFly('forward', 200), 'A-fly')]),
+        B.script(B.whenRunStarts(), [B.wait(1), B.withId(B.droneLand(), 'B-land'), B.withId(B.droneTakeOff(), 'B-take-off')]),
+      ]),
+    );
+    const modes = modesUntil(sim, (s) => s.programEnded, 10);
+    assert.deepEqual(modes, ['0.00 landed', '0.01 taking-off', '1.01 landing', '2.09 landed', '2.10 taking-off', '4.79 flying']);
+    const events = sim.drainEvents();
+    assert.deepEqual(consoleLines(events), [['warn', IO_WORDS.busy, 'A-fly', '1.01']]);
+    assert.deepEqual(
+      events.flatMap((e) => (e.type === 'say' ? [e.text] : [])),
+      [REFEREE_WORDS.go('coded'), REFEREE_WORDS.takeOff(0.62), REFEREE_WORDS.landedFloor, REFEREE_WORDS.programEnded],
+    );
+    // (B's take-off block, the last one, ended 0.3 s after the drone hovered)
+    assert.equal(sim.time.toFixed(2), '5.09');
+    assert.ok(Math.abs(heightOf(sim.world.drone) - 80) < 0.5, 'B\'s take-off: hovering at 80 cm');
+  });
+
+  test('a fly of another script during the take-off is skipped and leaves the take-off alone: A takes off, flies forward 200 (through window 1) and lands; B waits until "flying?" (true from the spin-up), sets the speed to 100 and flies right 20 - skipped, once', () => {
+    const sim = coded(
+      B.program([
+        B.script(B.whenRunStarts(), [B.droneTakeOff(), B.droneFly('forward', 200), B.droneLand()]),
+        B.script(B.whenRunStarts(), [B.waitUntil(B.droneFlying()), B.droneSpeed(100), B.withId(B.droneFly('right', 20), 'B-fly')]),
+      ]),
+    );
+    tickUntil(sim, (s) => s.programEnded, 15);
+    const events = sim.drainEvents();
+    assert.deepEqual(consoleLines(events), [['warn', IO_WORDS.busy, 'B-fly', '0.00']]);
+    assert.deepEqual(sim.score().lines.filter((l) => l.ok && l.id.startsWith('window-')).map((l) => [l.id, l.time?.toFixed(2)]), [['window-1', '4.86']]);
+    const d = sim.world.drone;
+    assert.equal(d.mode, 'landed');
+    assert.ok(Math.hypot(d.x - 110, d.y - 300) < 0.01, `${d.x} ${d.y}`);
+    assert.ok(events.some((e) => e.type === 'say' && e.text === REFEREE_WORDS.landedFloor));
+    assert.equal(sim.time.toFixed(2), '8.27');
+  });
+
+  test('two scripts that both begin with "take off": the second take off has nothing to do (the motors run) and the second script\'s turn comes during the take-off - both are skipped, and the first script flies on as written', () => {
+    const sim = coded(
+      B.program([
+        B.script(B.whenRunStarts(), [B.droneTakeOff(), B.droneFly('forward', 100)]),
+        B.script(B.whenRunStarts(), [B.withId(B.droneTakeOff(), 'B-take-off'), B.withId(B.droneTurn('right', 90), 'B-turn')]),
+      ]),
+    );
+    tickUntil(sim, (s) => s.programEnded, 15);
+    assert.deepEqual(consoleLines(sim.drainEvents()), [
+      ['info', IO_WORDS.alreadyFlying, 'B-take-off', '0.00'],
+      ['warn', IO_WORDS.busy, 'B-turn', '0.01'],
+    ]);
+    const d = sim.world.drone;
+    assert.ok(Math.hypot(d.x - 110, d.y - 200) < 0.01 && Math.abs(d.yaw) < 0.01, `${d.x} ${d.y} ${d.yaw}`);
   });
 });
