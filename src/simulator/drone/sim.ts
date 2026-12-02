@@ -38,6 +38,8 @@ import { IO_WORDS, createDroneIO } from './io';
 import { DRONE } from './numbers';
 import { REFEREE_WORDS, createReferee, obstacleWords, type WindowLook } from './referee';
 
+const { DT, RUN_SECONDS } = DRONE;
+
 export type RunKind = 'manual' | 'coded';
 export type RunStatus = 'ready' | 'running' | 'finished';
 /** How a run ended: the landing on the helipad scored, the 3 minutes were over, or the team said Finished. */
@@ -111,7 +113,7 @@ export function createDroneSim(options: DroneSimOptions): DroneSim {
   /** the program has ended since it last started (said once per start) */
   let programEndedSeen = false;
 
-  const time = (): number => world.tick * DRONE.DT;
+  const time = (): number => world.tick * DT;
   const say = (text: string): void => {
     events.push({ type: 'say', time: time(), text });
   };
@@ -147,15 +149,14 @@ export function createDroneSim(options: DroneSimOptions): DroneSim {
     if (vm && world.control === 'program') vm.step();
     const wanted = world.control === 'pilot' ? wantedFromSticks(d, world.sticks) : wantedForCommand(d, world.command, world.speed);
     const flightEvents = stepFlight(world, wanted);
-    const gaveUp = updateCommand(world) === 'gave-up';
+    if (updateCommand(world) === 'gave-up') log('warn', IO_WORDS.gaveUp);
     world.tick++;
     const now = time();
-    if (gaveUp) log('warn', IO_WORDS.gaveUp);
     for (const text of referee.observe(world, flightEvents, now)) say(text);
     for (const event of flightEvents) if (event.type === 'bump') log('event', REFEREE_WORDS.bump(obstacleWords(event.what)));
     if (referee.landingTime !== null) {
       end('landed');
-    } else if (now >= DRONE.RUN_SECONDS - 1e-9) {
+    } else if (now >= RUN_SECONDS - 1e-9) {
       end('time');
     } else if (vm && world.control === 'program' && !programStopped && !programEndedSeen && !vm.running) {
       // (D9: the run goes on - until the time is up or the team says Finished)
@@ -174,7 +175,7 @@ export function createDroneSim(options: DroneSimOptions): DroneSim {
       return time();
     },
     get timeLeft() {
-      return Math.max(0, DRONE.RUN_SECONDS - time());
+      return Math.max(0, RUN_SECONDS - time());
     },
     get control() {
       return world.control;

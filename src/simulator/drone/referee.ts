@@ -42,9 +42,10 @@ export type WindowLook = 'idle' | 'inside' | 'scored' | 'closed';
 const R = DRONE.DRONE_RADIUS;
 const H = DRONE.DRONE_HEIGHT / 2;
 const P = DRONE.POINTS;
+const { WINDOW_ROW_Y, FRAME_BAR } = DRONE;
 /** the frames' thickness: y from SLAB0 to SLAB1 */
-const SLAB0 = DRONE.WINDOW_ROW_Y - DRONE.FRAME_BAR / 2;
-const SLAB1 = DRONE.WINDOW_ROW_Y + DRONE.FRAME_BAR / 2;
+const SLAB0 = WINDOW_ROW_Y - FRAME_BAR / 2;
+const SLAB1 = WINDOW_ROW_Y + FRAME_BAR / 2;
 const RED_BALLS = BALLS.filter((ball) => ball.colour === 'red').length;
 const BLUE_BALLS = BALLS.length - RED_BALLS;
 const RUN_MINUTES = DRONE.RUN_SECONDS / 60;
@@ -133,7 +134,7 @@ interface WindowState {
 /** In the band (any part of the drone in the frames' thickness), or in front of it, or behind it. */
 function sideOf(y: number): Side {
   if (y + R > SLAB0 && y - R < SLAB1) return 0;
-  return y < DRONE.WINDOW_ROW_Y ? -1 : 1;
+  return y < WINDOW_ROW_Y ? -1 : 1;
 }
 
 /** The slice of the drone inside the frame's thickness is inside the opening (call it in the band). */
@@ -231,7 +232,7 @@ export function createReferee(kind: RunKind): Referee {
             state.near = false;
           }
           if (!(flying && whole(spec, d))) state.clean = false;
-          if (Math.abs(d.x - spec.x) < spec.opening / 2 + DRONE.FRAME_BAR + R) state.near = true;
+          if (Math.abs(d.x - spec.x) < spec.opening / 2 + FRAME_BAR + R) state.near = true;
         } else if (state.side === 0 && side !== state.from) {
           // it left the band on the other side
           if (state.clean) said.push(pass(spec, state, time));

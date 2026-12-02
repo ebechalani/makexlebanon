@@ -162,18 +162,57 @@ export type FlightEvent =
 // Numbers used on every tick
 // =============================================================================================
 
-const DT = DRONE.DT;
+// Every number of the table that a tick uses is read from it once, here: the step reads plain
+// constants, never a property of DRONE. (Read in the step, under Node the table's rarely-run reads
+// - the net, after the drone had rested on a bar - made the JavaScript engine throw its fast code
+// away again and again: 18,000 ticks took 150 ms instead of about 25.)
+const {
+  DT,
+  MAX_SPEED,
+  MAX_CLIMB,
+  MAX_YAW_RATE,
+  ACCEL,
+  ACCEL_Z,
+  ACCEL_YAW,
+  BOUNCE,
+  DEAD_ZONE,
+  CURVE_LINEAR,
+  SPIN_UP,
+  TAKEOFF_HEIGHT,
+  TAKEOFF_MIN_CLIMB,
+  TAKEOFF_SPEED,
+  LANDING_SPEED,
+  LIFT_OFF,
+  MOVE_SPEED,
+  TURN_RATE,
+  FOLLOW_GAIN,
+  APPROACH_FLOOR,
+  BRAKE_SHARE,
+  ARRIVED_CM,
+  ARRIVED_SPEED,
+  ARRIVED_DEG,
+  ARRIVED_YAW_RATE,
+  SETTLE,
+  GIVE_UP,
+  PROGRESS_EPS,
+  WASH_RADIUS,
+  WASH_HEIGHT,
+  WASH_DWELL,
+} = DRONE;
 const R = DRONE.DRONE_RADIUS;
 /** half the height of the body: the centre is this far above the underside */
 const H = DRONE.DRONE_HEIGHT / 2;
+/** the inside of the net: x 0..NET_X, y 0..NET_Y, z 0..NET_Z */
+const { x: NET_X, y: NET_Y, z: NET_Z } = DRONE.NET;
 const RAD = Math.PI / 180;
 /**
  * Times are added up tick by tick (0.01 is not exact in binary), so a time is compared with a
  * little room: SPIN_UP is exactly 50 ticks, SETTLE 30, GIVE_UP and WASH_DWELL 100 and 30.
  */
 const TIME_EPS = 1e-9;
-/** the top of a ball */
-const BALL_TOP = DRONE.HOLDER_TOP + DRONE.BALL_SEAT + DRONE.BALL_DIAMETER / 2;
+/** the radius of a ball, and its top */
+const BALL_RADIUS = DRONE.BALL_DIAMETER / 2;
+const BALL_TOP = DRONE.HOLDER_TOP + DRONE.BALL_SEAT + BALL_RADIUS;
 
 // =============================================================================================
 // The world, the sticks and the follower
@@ -205,7 +244,7 @@ export function createWorld(): DroneWorld {
     },
     balls: BALLS.map((): BallState => ({ fallen: false, time: null, why: null, wash: 0 })),
     command: { kind: 'hold', target: null },
-    speed: DRONE.MOVE_SPEED,
+    speed: MOVE_SPEED,
     sticks: NO_STICKS,
     control: 'pilot',
     touching: new Set(),
@@ -218,8 +257,8 @@ export function createWorld(): DroneWorld {
 export function stickCurve(s: number): number {
   const a = Math.abs(s);
   // (a NaN is no stick either)
-  if (!(a >= DRONE.DEAD_ZONE)) return 0;
-  return s * (DRONE.CURVE_LINEAR + (1 - DRONE.CURVE_LINEAR) * a);
+  if (!(a >= DEAD_ZONE)) return 0;
+  return s * (CURVE_LINEAR + (1 - CURVE_LINEAR) * a);
 }
 
 /**
@@ -228,7 +267,7 @@ export function stickCurve(s: number): number {
  */
 export function shapeTouchSticks(raw: Sticks): Sticks {
   const m = Math.hypot(raw.pitch, raw.roll);
-  const k = m >= DRONE.DEAD_ZONE && Number.isFinite(m) ? stickCurve(m) / m : 0;
+  const k = m >= DEAD_ZONE && Number.isFinite(m) ? stickCurve(m) / m : 0;
   return {
     throttle: stickCurve(raw.throttle),
     yaw: stickCurve(raw.yaw),
@@ -249,10 +288,10 @@ export function wantedFromSticks(d: DroneState, s: Sticks): Wanted {
   const sin = Math.sin(d.yaw * RAD);
   const cos = Math.cos(d.yaw * RAD);
   return {
-    vx: (p * sin + r * cos) * DRONE.MAX_SPEED,
-    vy: (p * cos - r * sin) * DRONE.MAX_SPEED,
-    vz: s.throttle * DRONE.MAX_CLIMB,
-    yawRate: s.yaw * DRONE.MAX_YAW_RATE,
+    vx: (p * sin + r * cos) * MAX_SPEED,
+    vy: (p * cos - r * sin) * MAX_SPEED,
+    vz: s.throttle * MAX_CLIMB,
+    yawRate: s.yaw * MAX_YAW_RATE,
   };
 }
 
@@ -283,7 +322,7 @@ export function moveTarget(from: Target, direction: DroneDirection, cm: number):
  */
 export function approach(rem: number, vmax: number, acc: number): number {
   const a = Math.abs(rem);
-  return Math.sign(rem) * Math.min(vmax, Math.sqrt(2 * DRONE.BRAKE_SHARE * acc * a), DRONE.FOLLOW_GAIN * a + DRONE.APPROACH_FLOOR);
+  return Math.sign(rem) * Math.min(vmax, Math.sqrt(2 * BRAKE_SHARE * acc * a), FOLLOW_GAIN * a + APPROACH_FLOOR);
 }
 
 /** The shorter way from one yaw to another, -180..180 degrees (+ = clockwise). */
@@ -296,8 +335,8 @@ function follow(d: DroneState, t: Target, speed: number, yawRate: number): Wante
   const rx = t.x - d.x;
   const ry = t.y - d.y;
   const rem = Math.hypot(rx, ry);
-  const s = rem > 1e-9 ? Math.abs(approach(rem, speed, DRONE.ACCEL)) / rem : 0;
-  return { vx: rx * s, vy: ry * s, vz: approach(t.z - d.z, Math.min(speed, DRONE.MAX_CLIMB), DRONE.ACCEL_Z), yawRate };
+  const s = rem > 1e-9 ? Math.abs(approach(rem, speed, ACCEL)) / rem : 0;
+  return { vx: rx * s, vy: ry * s, vz: approach(t.z - d.z, Math.min(speed, MAX_CLIMB), ACCEL_Z), yawRate };
 }
 
 /**
@@ -312,9 +351,9 @@ export function wantedForCommand(d: DroneState, c: Command, speed: number): Want
     case 'land':
       return HOLD;
     case 'hold':
-      return c.target === null ? HOLD : follow(d, c.target, speed, approach(yawDiff(c.target.yaw, d.yaw), DRONE.TURN_RATE, DRONE.ACCEL_YAW));
+      return c.target === null ? HOLD : follow(d, c.target, speed, approach(yawDiff(c.target.yaw, d.yaw), TURN_RATE, ACCEL_YAW));
     case 'move':
-      return follow(d, c.target, speed, approach(c.turnLeft, DRONE.TURN_RATE, DRONE.ACCEL_YAW));
+      return follow(d, c.target, speed, approach(c.turnLeft, TURN_RATE, ACCEL_YAW));
   }
 }
 
@@ -351,7 +390,7 @@ export function startTakeOff(d: DroneState): boolean {
   d.takeOffGaveUp = false;
   d.stillTime = 0;
   d.lastZ = d.z;
-  d.climbTo = Math.min(Math.max(DRONE.TAKEOFF_HEIGHT, d.restHeight + DRONE.TAKEOFF_MIN_CLIMB) + H, DRONE.NET.z - H);
+  d.climbTo = Math.min(Math.max(TAKEOFF_HEIGHT, d.restHeight + TAKEOFF_MIN_CLIMB) + H, NET_Z - H);
   return true;
 }
 
@@ -394,7 +433,7 @@ const toward = (v: number, target: number, maxStep: number): number => (Math.abs
 function bounce(d: DroneState, nx: number, ny: number, nz: number): void {
   const vn = d.vx * nx + d.vy * ny + d.vz * nz;
   if (vn < 0) {
-    const j = (1 + DRONE.BOUNCE) * vn;
+    const j = (1 + BOUNCE) * vn;
     d.vx -= j * nx;
     d.vy -= j * ny;
     d.vz -= j * nz;
@@ -449,13 +488,12 @@ function collide(world: DroneWorld, events: FlightEvent[]): void {
     }
   }
   // the net: closed on all six sides (D9) - the walls and the roof bounce, the floor does not
-  const net = DRONE.NET;
   if (d.x < R) {
     d.x = R;
     bounce(d, 1, 0, 0);
     now.add('net');
-  } else if (d.x > net.x - R) {
-    d.x = net.x - R;
+  } else if (d.x > NET_X - R) {
+    d.x = NET_X - R;
     bounce(d, -1, 0, 0);
     now.add('net');
   }
@@ -463,16 +501,16 @@ function collide(world: DroneWorld, events: FlightEvent[]): void {
     d.y = R;
     bounce(d, 0, 1, 0);
     now.add('net');
-  } else if (d.y > net.y - R) {
-    d.y = net.y - R;
+  } else if (d.y > NET_Y - R) {
+    d.y = NET_Y - R;
     bounce(d, 0, -1, 0);
     now.add('net');
   }
   if (d.z < H) {
     d.z = H;
     if (d.vz < 0) d.vz = 0;
-  } else if (d.z > net.z - H) {
-    d.z = net.z - H;
+  } else if (d.z > NET_Z - H) {
+    d.z = NET_Z - H;
     bounce(d, 0, 0, -1);
     now.add('net');
   }
@@ -493,14 +531,14 @@ function blowBalls(world: DroneWorld, events: FlightEvent[]): void {
     if (ball.fallen) continue;
     const dxy = Math.hypot(d.x - spec.x, d.y - spec.y);
     // touch: the nearest point of the body (a flat cylinder) is nearer to the middle of the ball than its radius
-    const touch = Math.hypot(Math.max(0, dxy - R), Math.max(0, Math.abs(d.z - spec.z) - H)) < DRONE.BALL_DIAMETER / 2;
+    const touch = Math.hypot(Math.max(0, dxy - R), Math.max(0, Math.abs(d.z - spec.z) - H)) < BALL_RADIUS;
     let why: 'touch' | 'air' | null = touch ? 'touch' : null;
     if (!touch) {
       // air: right over the ball, its underside 0 to WASH_HEIGHT above the top of the ball, without a break
       const gap = height - BALL_TOP;
-      if (dxy <= DRONE.WASH_RADIUS && gap >= 0 && gap <= DRONE.WASH_HEIGHT) {
+      if (dxy <= WASH_RADIUS && gap >= 0 && gap <= WASH_HEIGHT) {
         ball.wash += DT;
-        if (ball.wash >= DRONE.WASH_DWELL - TIME_EPS) why = 'air';
+        if (ball.wash >= WASH_DWELL - TIME_EPS) why = 'air';
       } else {
         ball.wash = 0;
       }
@@ -527,31 +565,30 @@ export function stepFlight(world: DroneWorld, wanted: Wanted): FlightEvent[] {
     d.vy = 0;
     d.vz = 0;
     d.yawRate = 0;
-    // the motors are stopped: no air blows on a ball (a landing is a break of the air rule), and nothing is touched
+    // the motors are stopped: no air blows on a ball (a landing is a break of the air rule)
     for (const ball of world.balls) ball.wash = 0;
-    if (world.touching.size > 0) world.touching = new Set();
     return [];
   }
   const events: FlightEvent[] = [];
   d.modeTime += DT;
-  const spunUp = d.mode === 'taking-off' && d.modeTime > DRONE.SPIN_UP + TIME_EPS;
+  const spunUp = d.mode === 'taking-off' && d.modeTime > SPIN_UP + TIME_EPS;
 
   // what is wanted, by mode
   let want: Wanted;
-  if (d.mode === 'taking-off') want = spunUp ? { vx: 0, vy: 0, vz: approach(d.climbTo - d.z, DRONE.TAKEOFF_SPEED, DRONE.ACCEL_Z), yawRate: 0 } : HOLD;
-  else if (d.mode === 'landing') want = { vx: 0, vy: 0, vz: -DRONE.LANDING_SPEED, yawRate: 0 };
+  if (d.mode === 'taking-off') want = spunUp ? { vx: 0, vy: 0, vz: approach(d.climbTo - d.z, TAKEOFF_SPEED, ACCEL_Z), yawRate: 0 } : HOLD;
+  else if (d.mode === 'landing') want = { vx: 0, vy: 0, vz: -LANDING_SPEED, yawRate: 0 };
   else want = wanted;
 
   // the velocities follow, no faster than the accelerations allow (horizontally as one vector)
   const dvx = want.vx - d.vx;
   const dvy = want.vy - d.vy;
   const dv = Math.hypot(dvx, dvy);
-  const maxDv = DRONE.ACCEL * DT;
+  const maxDv = ACCEL * DT;
   const k = dv > maxDv ? maxDv / dv : 1;
   d.vx += dvx * k;
   d.vy += dvy * k;
-  d.vz = toward(d.vz, want.vz, DRONE.ACCEL_Z * DT);
-  d.yawRate = toward(d.yawRate, want.yawRate, DRONE.ACCEL_YAW * DT);
+  d.vz = toward(d.vz, want.vz, ACCEL_Z * DT);
+  d.yawRate = toward(d.yawRate, want.yawRate, ACCEL_YAW * DT);
   d.x += d.vx * DT;
   d.y += d.vy * DT;
   d.z += d.vz * DT;
@@ -561,27 +598,27 @@ export function stepFlight(world: DroneWorld, wanted: Wanted): FlightEvent[] {
 
   if (d.mode === 'landing') {
     // progress: lower than the tick before
-    if (d.z < d.lastZ - DRONE.PROGRESS_EPS) d.stillTime = 0;
+    if (d.z < d.lastZ - PROGRESS_EPS) d.stillTime = 0;
     else d.stillTime += DT;
     d.lastZ = d.z;
     let on: 'floor' | BoxName | null = d.z - H <= 1e-9 ? 'floor' : supportingBox(d);
     // the give-up (D4, a safety net): it stopped getting lower without resting on anything - it stops there
-    if (on === null && d.stillTime > DRONE.GIVE_UP - TIME_EPS) on = 'floor';
+    if (on === null && d.stillTime > GIVE_UP - TIME_EPS) on = 'floor';
     if (on !== null) landOn(d, on, events);
   } else if (d.mode === 'taking-off') {
-    if (!d.liftedOff && heightOf(d) >= d.restHeight + DRONE.LIFT_OFF) {
+    if (!d.liftedOff && heightOf(d) >= d.restHeight + LIFT_OFF) {
       d.liftedOff = true;
       events.push({ type: 'lift-off', from: d.takeOffFrom ?? 'floor' });
     }
     if (spunUp) {
       // progress: higher than the tick before
-      if (d.z > d.lastZ + DRONE.PROGRESS_EPS) d.stillTime = 0;
+      if (d.z > d.lastZ + PROGRESS_EPS) d.stillTime = 0;
       else d.stillTime += DT;
       d.lastZ = d.z;
     }
-    if (d.z >= d.climbTo - DRONE.ARRIVED_CM) {
+    if (d.z >= d.climbTo - ARRIVED_CM) {
       toMode(d, 'flying');
-    } else if (spunUp && d.stillTime > DRONE.GIVE_UP - TIME_EPS) {
+    } else if (spunUp && d.stillTime > GIVE_UP - TIME_EPS) {
       // the give-up (D4): something holds it down (a bar above it) - it flies on from where it is
       toMode(d, 'flying');
       d.climbTo = d.z;
@@ -589,7 +626,8 @@ export function stepFlight(world: DroneWorld, wanted: Wanted): FlightEvent[] {
     }
   }
 
-  if (d.mode !== 'landed') blowBalls(world, events);
+  // (a drone that has just landed blows on no ball: its motors have stopped)
+  if (isFlying(d)) blowBalls(world, events);
   return events;
 }
 
@@ -619,7 +657,7 @@ export function updateCommand(world: DroneWorld): 'running' | 'done' | 'gave-up'
       }
       if (d.mode !== 'flying') return 'running';
       c.settle += DT;
-      if (c.settle < DRONE.SETTLE - TIME_EPS) return 'running';
+      if (c.settle < SETTLE - TIME_EPS) return 'running';
       c.done = true;
       // the hover point (after a give-up its climbTo is where it stopped rising)
       world.command = { kind: 'hold', target: { x: d.x, y: d.y, z: d.climbTo, yaw: d.yaw } };
@@ -638,15 +676,15 @@ export function updateCommand(world: DroneWorld): 'running' | 'done' | 'gave-up'
       // (settle > 0: it has arrived and hovers before the next block)
       if (c.settle === 0) {
         const remaining = dist + Math.abs(c.turnLeft);
-        c.still = remaining < c.last - DRONE.PROGRESS_EPS ? 0 : c.still + DT;
+        c.still = remaining < c.last - PROGRESS_EPS ? 0 : c.still + DT;
         c.last = remaining;
         const arrived =
-          dist < DRONE.ARRIVED_CM &&
-          Math.hypot(d.vx, d.vy, d.vz) < DRONE.ARRIVED_SPEED &&
-          Math.abs(c.turnLeft) < DRONE.ARRIVED_DEG &&
-          Math.abs(d.yawRate) < DRONE.ARRIVED_YAW_RATE;
+          dist < ARRIVED_CM &&
+          Math.hypot(d.vx, d.vy, d.vz) < ARRIVED_SPEED &&
+          Math.abs(c.turnLeft) < ARRIVED_DEG &&
+          Math.abs(d.yawRate) < ARRIVED_YAW_RATE;
         if (!arrived) {
-          if (c.still <= DRONE.GIVE_UP - TIME_EPS) return 'running';
+          if (c.still <= GIVE_UP - TIME_EPS) return 'running';
           // the give-up (D4): no closer for GIVE_UP s - it holds where it is, and the next move starts from there
           c.gaveUp = true;
           c.done = true;
@@ -655,7 +693,7 @@ export function updateCommand(world: DroneWorld): 'running' | 'done' | 'gave-up'
         }
       }
       c.settle += DT;
-      if (c.settle < DRONE.SETTLE - TIME_EPS) return 'running';
+      if (c.settle < SETTLE - TIME_EPS) return 'running';
       c.done = true;
       world.command = { kind: 'hold', target: t };
       return 'done';
