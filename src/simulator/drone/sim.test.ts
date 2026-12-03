@@ -203,7 +203,7 @@ describe('Land, Stop, Restart and Finished', () => {
     tickUntil(sim, (s) => s.world.drone.mode === 'landed', 5);
     assert.equal(sim.act('land'), false);
     sim.step(200);
-    assert.deepEqual(said(sim), [REFEREE_WORDS.landedFloor], 'and no "program has ended": the pilot stopped it');
+    assert.deepEqual(said(sim), [REFEREE_WORDS.landedFloor(true)], 'and no "program has ended": the pilot stopped it');
     assert.ok(!sim.programEnded);
     assert.ok(sim.doubled);
     // a restart starts the program stopped by Land again, from its first block
@@ -218,6 +218,22 @@ describe('Land, Stop, Restart and Finished', () => {
     assert.deepEqual(waiting.drainEvents(), []);
     assert.ok(waiting.programRunning);
     tickUntil(waiting, (s) => s.world.drone.mode === 'taking-off', 6);
+  });
+
+  test('a doubled run is never told to take off again (T on the ground would end the doubling): Land, then the landing sentence; T is a takeover, and from then on it is', () => {
+    const sim = codedInTheAir();
+    assert.ok(sim.act('land'));
+    tickUntil(sim, (s) => s.world.drone.mode === 'landed', 5);
+    const landed = said(sim);
+    assert.deepEqual(landed, [REFEREE_WORDS.pilotLand, REFEREE_WORDS.landedFloor(true)]);
+    for (const sentence of landed) assert.doesNotMatch(sentence, /take off/i);
+    assert.ok(sim.act('take-off'));
+    assert.deepEqual([sim.control, sim.doubled], ['pilot', false]);
+    tickUntil(sim, (s) => s.world.drone.mode === 'flying', 5);
+    assert.ok(sim.act('land'));
+    tickUntil(sim, (s) => s.world.drone.mode === 'landed', 5);
+    assert.deepEqual(said(sim).slice(-1), [REFEREE_WORDS.landedFloor(false)]);
+    assert.match(REFEREE_WORDS.landedFloor(false), /Take off again from here, or restart\.$/);
   });
 
   test('Stop in a coded run stops the program; the drone brakes and hovers where it is; the run goes on and stays doubled - a take-off or a landing under way goes on', () => {
@@ -257,7 +273,7 @@ describe('Land, Stop, Restart and Finished', () => {
     assert.ok(landing.act('stop'));
     assert.deepEqual(said(landing), [REFEREE_WORDS.pilotStopLanding]);
     tickUntil(landing, (s) => s.world.drone.mode === 'landed', 5);
-    assert.deepEqual(said(landing), [REFEREE_WORDS.landedFloor]);
+    assert.deepEqual(said(landing), [REFEREE_WORDS.landedFloor(true)]);
     // Land, Land again while it lands, then Stop: one sentence
     const air = codedInTheAir();
     assert.ok(air.act('land'));
@@ -309,7 +325,7 @@ describe('Land, Stop, Restart and Finished', () => {
     sim.step(1);
     assert.equal(sim.world.drone.mode, 'taking-off', 'the program from its first block');
     tickUntil(sim, (s) => s.programEnded, 10);
-    assert.deepEqual(said(sim), [REFEREE_WORDS.landedFloor, REFEREE_WORDS.programEnded], 'no second take-off points');
+    assert.deepEqual(said(sim), [REFEREE_WORDS.landedFloor(true), REFEREE_WORDS.programEnded], 'no second take-off points');
     assert.equal(sim.score().total, (10 - 5) * 2);
   });
 
@@ -361,13 +377,13 @@ describe('the end of a run', () => {
   test('the program ending does not end the run: "Your program has ended" is said once per start of the program, and the run goes on until the time is up', () => {
     const sim = coded(prog(B.droneTakeOff(), B.droneLand()));
     tickUntil(sim, (s) => s.programEnded, 10);
-    assert.deepEqual(said(sim), [REFEREE_WORDS.go('coded'), REFEREE_WORDS.takeOff(0.62), REFEREE_WORDS.landedFloor, REFEREE_WORDS.programEnded]);
+    assert.deepEqual(said(sim), [REFEREE_WORDS.go('coded'), REFEREE_WORDS.takeOff(0.62), REFEREE_WORDS.landedFloor(true), REFEREE_WORDS.programEnded]);
     sim.step(1000);
     assert.deepEqual(said(sim), []);
     assert.deepEqual([sim.status, sim.programEnded, sim.programRunning], ['running', true, false]);
     sim.act('restart');
     tickUntil(sim, (s) => s.programEnded, 10);
-    assert.deepEqual(said(sim), [REFEREE_WORDS.restart(1), REFEREE_WORDS.landedFloor, REFEREE_WORDS.programEnded]);
+    assert.deepEqual(said(sim), [REFEREE_WORDS.restart(1), REFEREE_WORDS.landedFloor(true), REFEREE_WORDS.programEnded]);
     sim.step(20000);
     assert.equal(sim.endReason, 'time');
     assert.equal(sim.endText, `${REFEREE_WORDS.endTime} ${REFEREE_WORDS.doubledTotal(5, 10)}`);
@@ -415,7 +431,7 @@ describe('what the console gets', () => {
       last.map((e) => [e.type, e.text]),
       [
         ['log', REFEREE_WORDS.bump(bar)],
-        ['say', REFEREE_WORDS.landedOnObstacle(bar)],
+        ['say', REFEREE_WORDS.landedOnObstacle(bar, false)],
       ],
     );
     assert.equal(last[0].time, last[1].time);
@@ -484,7 +500,7 @@ describe('two scripts that fly the drone', () => {
     assert.deepEqual(consoleLines(events), [['warn', IO_WORDS.busy, 'A-fly', '1.01']]);
     assert.deepEqual(
       events.flatMap((e) => (e.type === 'say' ? [e.text] : [])),
-      [REFEREE_WORDS.go('coded'), REFEREE_WORDS.takeOff(0.62), REFEREE_WORDS.landedFloor, REFEREE_WORDS.programEnded],
+      [REFEREE_WORDS.go('coded'), REFEREE_WORDS.takeOff(0.62), REFEREE_WORDS.landedFloor(true), REFEREE_WORDS.programEnded],
     );
     // (B's take-off block, the last one, ended 0.3 s after the drone hovered)
     assert.equal(sim.time.toFixed(2), '5.09');
@@ -505,7 +521,7 @@ describe('two scripts that fly the drone', () => {
     const d = sim.world.drone;
     assert.equal(d.mode, 'landed');
     assert.ok(Math.hypot(d.x - 110, d.y - 300) < 0.01, `${d.x} ${d.y}`);
-    assert.ok(events.some((e) => e.type === 'say' && e.text === REFEREE_WORDS.landedFloor));
+    assert.ok(events.some((e) => e.type === 'say' && e.text === REFEREE_WORDS.landedFloor(true)));
     assert.equal(sim.time.toFixed(2), '8.27');
   });
 

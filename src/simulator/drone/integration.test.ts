@@ -151,7 +151,7 @@ describe('the worked examples of the rules, as whole runs', () => {
       REFEREE_WORDS.windowPassed(1, 10),
       REFEREE_WORDS.windowPassed(2, 15),
       REFEREE_WORDS.windowPassed(3, 20),
-      REFEREE_WORDS.landedFloor,
+      REFEREE_WORDS.landedFloor(false),
       REFEREE_WORDS.restart(1),
       REFEREE_WORDS.redFell(1),
       REFEREE_WORDS.blueFell(1),
@@ -269,12 +269,12 @@ describe('whole manual runs', () => {
   test('landings that score nothing: half on the helipad ("not completely"), on the bottom bar of window 2, on the ball rail - the run goes on (here Finished 0.5 s later)', () => {
     const half = playPilot(waypointPilot([T, to(280, 100, 80), L]), { finishAfterProgram: 0.5 });
     assert.deepEqual([half.endReason, half.score.total, half.landedOnHelipad], ['finished', 10, false]);
-    assert.ok(half.said.includes(REFEREE_WORDS.landedBeside));
+    assert.ok(half.said.includes(REFEREE_WORDS.landedBeside(false)));
     const bar = playPilot(waypointPilot([T, to(230, 250, 60), L]), { finishAfterProgram: 0.5 });
-    assert.ok(bar.said.includes(REFEREE_WORDS.landedOnObstacle('the frame of window 2')));
+    assert.ok(bar.said.includes(REFEREE_WORDS.landedOnObstacle('the frame of window 2', false)));
     assert.deepEqual(bar.logs, [`event: ${REFEREE_WORDS.bump('the frame of window 2')}`]);
     const rail = playPilot(waypointPilot([T, to(425, 100, 100), to(425, 150, 100), L]), { finishAfterProgram: 0.5 });
-    assert.ok(rail.said.includes(REFEREE_WORDS.landedOnObstacle('the ball rail')));
+    assert.ok(rail.said.includes(REFEREE_WORDS.landedOnObstacle('the ball rail', false)));
     for (const r of [half, bar, rail]) assert.equal(r.score.lines.find((l) => l.id === 'landing')?.points, 0);
   });
 

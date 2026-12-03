@@ -83,14 +83,18 @@ export const REFEREE_WORDS = {
   blueFell: (count: number): string =>
     `A blue ball has fallen (${count} of ${BLUE_BALLS}): ${signed(P.blueBall)} points. Blue balls must stay on their holders.`,
   landedHelipad: (t: number): string => `Landed on the helipad at ${clock(t)}: ${P.landing} points. The run is over.`,
-  landedBeside: 'Landed, but not completely on the helipad: no landing points. Take off again, or restart.',
-  landedFloor: 'Landed on the floor. Take off again from here, or restart.',
-  landedOnObstacle: (what: string): string => `The drone landed on ${what}: no landing points. Take off again, or restart.`,
+  // (the next three: "Take off again" only when the run is not doubled - in a doubled run T on the ground would be a
+  // takeover, which ends the doubling; lead decisions D9: "the pilot may take off again (manual) or restart")
+  landedBeside: (doubled: boolean): string =>
+    `Landed, but not completely on the helipad: no landing points.${doubled ? '' : ' Take off again, or restart.'}`,
+  landedFloor: (doubled: boolean): string =>
+    doubled ? 'Landed on the floor: no landing points.' : 'Landed on the floor. Take off again from here, or restart.',
+  landedOnObstacle: (what: string, doubled: boolean): string =>
+    `The drone landed on ${what}: no landing points.${doubled ? '' : ' Take off again, or restart.'}`,
   /** (a console line of the sim, once per contact) */
   bump: (what: string): string => `Bumped into ${what}.`,
   restart: (n: number): string => `Restart ${n}: the drone is back on the start pad, ${signed(P.restart)} points. The clock keeps running.`,
-  takeover: (t: number): string =>
-    `You flew the drone yourself at ${clock(t)}: the program has stopped, and the run goes on as a manual run. It is not doubled.`,
+  takeover: (t: number): string => `You flew the drone yourself at ${clock(t)}: the program has stopped. The run is now a manual run, not doubled.`,
   pilotLand: 'Land pressed: the program has stopped and the drone lands. The run is still doubled.',
   pilotStop: 'Stop pressed: the program has stopped and the drone hovers. The run is still doubled.',
   /** (Stop while the drone lands: the landing goes on) */
@@ -193,9 +197,9 @@ export function createReferee(kind: RunKind): Referee {
       if (landingTime === null) landingTime = time;
       return REFEREE_WORDS.landedHelipad(time);
     }
-    if (on === 'floor' && overlapsPad(DRONE.HELIPAD, d.x, d.y)) return REFEREE_WORDS.landedBeside;
-    if (on === 'floor') return REFEREE_WORDS.landedFloor;
-    return REFEREE_WORDS.landedOnObstacle(obstacleWords(on));
+    if (on === 'floor' && overlapsPad(DRONE.HELIPAD, d.x, d.y)) return REFEREE_WORDS.landedBeside(doubled);
+    if (on === 'floor') return REFEREE_WORDS.landedFloor(doubled);
+    return REFEREE_WORDS.landedOnObstacle(obstacleWords(on), doubled);
   }
 
   function pass(spec: WindowSpec, state: WindowState, time: number): string {
@@ -311,7 +315,7 @@ export function createReferee(kind: RunKind): Referee {
         points: P.redBall * red,
         max: P.redBall * RED_BALLS,
         ok: red === RED_BALLS,
-        detail: `${red} of ${RED_BALLS} have fallen.`,
+        detail: `${red} of ${RED_BALLS} ${red === 1 ? 'has' : 'have'} fallen.`,
       });
       lines.push({
         id: 'landing',

@@ -117,14 +117,18 @@ describe('what the referee says', () => {
     assert.equal(w.redFell(2), 'A red ball has fallen: 2 of 3.');
     assert.equal(w.blueFell(1), 'A blue ball has fallen (1 of 3): −10 points. Blue balls must stay on their holders.');
     assert.equal(w.landedHelipad(43.7), 'Landed on the helipad at 0:43.7: 20 points. The run is over.');
-    assert.equal(w.landedBeside, 'Landed, but not completely on the helipad: no landing points. Take off again, or restart.');
-    assert.equal(w.landedFloor, 'Landed on the floor. Take off again from here, or restart.');
-    assert.equal(w.landedOnObstacle('the ball rail'), 'The drone landed on the ball rail: no landing points. Take off again, or restart.');
+    assert.equal(w.landedBeside(false), 'Landed, but not completely on the helipad: no landing points. Take off again, or restart.');
+    assert.equal(w.landedFloor(false), 'Landed on the floor. Take off again from here, or restart.');
+    assert.equal(w.landedOnObstacle('the ball rail', false), 'The drone landed on the ball rail: no landing points. Take off again, or restart.');
+    // in a run still doubled: no "Take off again" (T on the ground would be a takeover and end the doubling)
+    assert.equal(w.landedBeside(true), 'Landed, but not completely on the helipad: no landing points.');
+    assert.equal(w.landedFloor(true), 'Landed on the floor: no landing points.');
+    assert.equal(w.landedOnObstacle('the ball rail', true), 'The drone landed on the ball rail: no landing points.');
     assert.equal(w.bump('the net'), 'Bumped into the net.');
     assert.equal(w.restart(2), 'Restart 2: the drone is back on the start pad, −5 points. The clock keeps running.');
     assert.equal(
       w.takeover(12.34),
-      'You flew the drone yourself at 0:12.3: the program has stopped, and the run goes on as a manual run. It is not doubled.',
+      'You flew the drone yourself at 0:12.3: the program has stopped. The run is now a manual run, not doubled.',
     );
     assert.equal(w.pilotLand, 'Land pressed: the program has stopped and the drone lands. The run is still doubled.');
     assert.equal(w.pilotStop, 'Stop pressed: the program has stopped and the drone hovers. The run is still doubled.');
@@ -353,7 +357,7 @@ describe('the windows with the flight model (design 10.2, the reviewers\' window
     flyWatched(rest, 300, () => HOLD);
     flyWatched(rest, 200, () => ({ vx: 0, vy: 60, vz: 0, yawRate: 0 }));
     assert.ok(rest.world.drone.y > 300);
-    cases.push(['a take-off from the bottom bar of window 2', rest, [REFEREE_WORDS.landedOnObstacle('the frame of window 2'), REFEREE_WORDS.windowMissed(2)]]);
+    cases.push(['a take-off from the bottom bar of window 2', rest, [REFEREE_WORDS.landedOnObstacle('the frame of window 2', false), REFEREE_WORDS.windowMissed(2)]]);
     for (const [name, r, said] of cases) {
       assert.deepEqual(r.referee.windowsScored, [], name);
       assert.deepEqual(r.said, said, name);
@@ -390,13 +394,13 @@ describe('take-off, landing and balls', () => {
     const cases: Array<[number, number, 'floor' | BoxName, string, boolean]> = [
       [250, 100, 'floor', REFEREE_WORDS.landedHelipad(DT), true],
       [276, 74, 'floor', REFEREE_WORDS.landedHelipad(DT), true],
-      [280, 100, 'floor', REFEREE_WORDS.landedBeside, false],
-      [250, 140, 'floor', REFEREE_WORDS.landedBeside, false],
-      [295, 100, 'floor', REFEREE_WORDS.landedFloor, false],
-      [110, 100, 'floor', REFEREE_WORDS.landedFloor, false],
-      [230, 250, 'w2-bottom', REFEREE_WORDS.landedOnObstacle('the frame of window 2'), false],
-      [425, 150, 'rail-strip', REFEREE_WORDS.landedOnObstacle('the ball rail'), false],
-      [380, 150, 'holder-2', REFEREE_WORDS.landedOnObstacle('a ball holder'), false],
+      [280, 100, 'floor', REFEREE_WORDS.landedBeside(false), false],
+      [250, 140, 'floor', REFEREE_WORDS.landedBeside(false), false],
+      [295, 100, 'floor', REFEREE_WORDS.landedFloor(false), false],
+      [110, 100, 'floor', REFEREE_WORDS.landedFloor(false), false],
+      [230, 250, 'w2-bottom', REFEREE_WORDS.landedOnObstacle('the frame of window 2', false), false],
+      [425, 150, 'rail-strip', REFEREE_WORDS.landedOnObstacle('the ball rail', false), false],
+      [380, 150, 'holder-2', REFEREE_WORDS.landedOnObstacle('a ball holder', false), false],
     ];
     for (const [x, y, on, sentence, scores] of cases) {
       const r = rig();
@@ -407,9 +411,32 @@ describe('take-off, landing and balls', () => {
     }
   });
 
+  test('a coded run still doubled is never told to take off again (T on the ground would end the doubling); after a takeover it is', () => {
+    const places: Array<[number, number, 'floor' | BoxName]> = [
+      [280, 100, 'floor'],
+      [295, 100, 'floor'],
+      [230, 250, 'w2-bottom'],
+      [425, 150, 'rail-strip'],
+      [380, 150, 'holder-2'],
+    ];
+    for (const [x, y, on] of places) {
+      const doubled = rig('coded');
+      const said = land(doubled, x, y, on);
+      assert.equal(doubled.referee.doubled, true);
+      assert.equal(said.length, 1);
+      assert.match(said[0], /: no landing points\.$/, `(${x}, ${y}) ${on}`);
+      assert.doesNotMatch(said[0], /take off/i, `(${x}, ${y}) ${on}`);
+      const taken = rig('coded');
+      taken.referee.takeover(1);
+      assert.equal(taken.referee.doubled, false);
+      assert.match(land(taken, x, y, on)[0], /Take off again( from here)?, or restart\.$/, `(${x}, ${y}) ${on}, after a takeover`);
+    }
+  });
+
   test('each fallen ball is said with the count of its colour: red +10 each, blue -10 each', () => {
     const r = rig();
     assert.deepEqual(observe(r, [ball(0), ball(1)]), [REFEREE_WORDS.redFell(1), REFEREE_WORDS.blueFell(1)]);
+    assert.equal(line(r, 'red-balls').detail, '1 of 3 has fallen.');
     assert.deepEqual(observe(r, [ball(4)]), [REFEREE_WORDS.redFell(2)]);
     assert.deepEqual(line(r, 'red-balls'), { id: 'red-balls', label: 'Red balls fallen (10 each)', points: 20, max: 30, ok: false, detail: '2 of 3 have fallen.' });
     assert.deepEqual(line(r, 'blue-balls'), { id: 'blue-balls', label: 'Blue balls fallen (−10 each)', points: -10, max: 0, ok: false, detail: '1 has fallen.' });
@@ -598,7 +625,7 @@ describe('the worked examples of the rules (§11), on hand-built worlds', () => 
     through(r, 2, 'back');
     walk(r, [350, 200, 115]);
     through(r, 3);
-    assert.deepEqual(land(r, 350, 300), [REFEREE_WORDS.landedFloor]);
+    assert.deepEqual(land(r, 350, 300), [REFEREE_WORDS.landedFloor(false)]);
     Object.assign(r.world.drone, { x: 110, y: 100, z: H });
     r.referee.restart(r.world, r.world.tick * DT);
     r.world.drone.mode = 'flying';

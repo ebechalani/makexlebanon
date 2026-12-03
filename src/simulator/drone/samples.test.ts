@@ -261,7 +261,7 @@ const RESULTS: Record<string, Expected> = {
     said: [
       at('0.00', C.go('coded')),
       at('0.62', C.takeOff(0.62)),
-      at('11.96', C.landedFloor),
+      at('11.96', C.landedFloor(true)),
       at('11.97', C.programEnded),
       at('12.97', C.endFinished(12.97)),
       at('12.97', C.doubledTotal(10, 20)),
@@ -617,7 +617,12 @@ describe('the descriptions', () => {
       C.windowAgain(1),
       C.windowMissed(1),
       C.windowSkipped(1, 2),
-      C.landedOnObstacle('the ball rail'),
+      C.landedBeside(false),
+      C.landedBeside(true),
+      C.landedFloor(false),
+      C.landedFloor(true),
+      C.landedOnObstacle('the ball rail', false),
+      C.landedOnObstacle('the ball rail', true),
       C.takeover(1),
       C.restart(1),
       C.endFinished(1),
@@ -684,7 +689,7 @@ describe('the tries of the descriptions', () => {
     ]) {
       const r = run(tried);
       assert.equal(r.score.total, 20);
-      assert.ok(r.said.includes(C.landedFloor));
+      assert.ok(r.said.includes(C.landedFloor(true)));
       assert.deepEqual(r.logs, []);
     }
     // (the wait is a block of the drone's palette too)
@@ -709,7 +714,7 @@ describe('the tries of the descriptions', () => {
     const partly = run(withDistance(100));
     assert.equal(partly.score.total, 20);
     assert.equal(partly.endReason, 'finished', 'the run goes on');
-    assert.ok(partly.said.includes(C.landedBeside));
+    assert.ok(partly.said.includes(C.landedBeside(true)));
     // (completely on it from 114 to 165 cm: the drone's middle within 26 cm of the helipad's)
     assert.equal(run(withDistance(114)).score.total, 60);
     assert.equal(run(withDistance(165)).score.total, 60);
@@ -720,7 +725,7 @@ describe('the tries of the descriptions', () => {
   test('drone-window-one: a landing right after the flight through window 1 comes down on the floor behind the window - 20 points, doubled 40', () => {
     const r = run(prog(B.droneTakeOff(), B.droneFly('forward', Samples.THROUGH_THE_ROW_CM), B.droneLand()));
     assert.deepEqual([r.score.total, r.endReason, windowsOf(r)], [40, 'finished', ['1 at 6.36']]);
-    assert.ok(r.said.includes(C.landedFloor));
+    assert.ok(r.said.includes(C.landedFloor(true)));
     assert.deepEqual(r.logs, []);
   });
 
