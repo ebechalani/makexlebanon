@@ -1,12 +1,12 @@
 /**
- * Codes for the examples of the simulators - for all eight games, Fire Rescue, Fire Chief,
- * Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt (Robot en fête 2027) and
- * Logistique intelligente (Robot en fête 2027).
+ * Codes for the examples of the simulators - for all nine games, Fire Rescue, Fire Chief,
+ * Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt (Robot en fête 2027),
+ * Logistique intelligente (Robot en fête 2027) and Drone.
  *
  * Each game has an Examples window with ready-made programs: seven in Fire Rescue, six in
  * Fire Chief, six in Warehouse Sort, six in Locker Room, six in Fire Cadet, six in Fire Fighter,
- * six in Tri d’entrepôt, six in Logistique intelligente. This file decides who gets which of them.
- * The examples are in three groups, and there are two kinds of codes:
+ * six in Tri d’entrepôt, six in Logistique intelligente, six in Drone. This file decides who gets
+ * which of them. The examples are in three groups, and there are two kinds of codes:
  *
  *   GROUP                         WHO SEES THE CARD            WHO CAN OPEN IT
  *   open to everyone              everybody                    everybody, without a code
@@ -19,12 +19,12 @@
  * code, do not see its card, its title or the heading above it - nothing tells them that it
  * exists.
  *
- * ONE SET OF CODES FOR ALL EIGHT GAMES. There is no code "for Fire Rescue", "for Fire Chief",
+ * ONE SET OF CODES FOR ALL NINE GAMES. There is no code "for Fire Rescue", "for Fire Chief",
  * "for Warehouse Sort", "for Locker Room", "for Fire Cadet", "for Fire Fighter", "for Tri
- * d’entrepôt" or "for Logistique intelligente": a member code opens the examples for members in
- * every game, an advanced code opens every example in every game. Somebody who has typed a code
- * in one game does not have to type it again in another. Cancelling a code cancels it in all
- * eight.
+ * d’entrepôt", "for Logistique intelligente" or "for Drone": a member code opens the examples for
+ * members in every game, an advanced code opens every example in every game. Somebody who has
+ * typed a code in one game does not have to type it again in another. Cancelling a code cancels
+ * it in all nine.
  *
  * The four things you decide here, in this order:
  *
@@ -34,10 +34,11 @@
  *   4. which advanced codes work                             (at the very end of the file)
  *
  * An example that is on neither list 1 nor list 2 is "for members". Lists 1 and 2 hold the
- * examples of all eight games together: an example is named by its id, every id of Fire Chief
+ * examples of all nine games together: an example is named by its id, every id of Fire Chief
  * begins with "chief-", every id of Warehouse Sort with "sort-", every id of Locker Room with
  * "locker-", every id of Fire Cadet with "cadet-", every id of Fire Fighter with "fighter-", every
- * id of Tri d’entrepôt with "fete-" and every id of Logistique intelligente with "logi-".
+ * id of Tri d’entrepôt with "fete-", every id of Logistique intelligente with "logi-" and every id
+ * of Drone with "drone-".
  *
  * Tri d’entrepôt (Robot en fête 2027) is the Warehouse Sort mission in French: the same six
  * programs, with French titles and texts, on a page of its own. Its examples have ids of their
@@ -134,6 +135,15 @@
  *     'logi-empiler-e6'      Empiler deux cubes dans l’entrepôt E6         (intermediate)
  *     'logi-toute-mission'   Toute la mission : 500 points                 (advanced)
  *
+ *   Drone (six)
+ *
+ *     'drone-first-hop'      First hop off the start pad                 (starter)
+ *     'drone-hop-helipad'    Hop over to the helipad                     (starter)
+ *     'drone-window-one'     Through window 1 and back                   (starter)
+ *     'drone-two-windows'    Two windows and a landing                   (intermediate)
+ *     'drone-red-hover'      Hover over each red ball                    (intermediate)
+ *     'drone-every-window'   Every window, every red ball                (advanced)
+ *
  * Mind the two that look alike: 'full-mission' is the one of Fire Rescue, 'chief-full-mission'
  * the one of Fire Chief.
  *
@@ -186,6 +196,10 @@ export const examplesOpenToEveryone: string[] = [
   'logi-ligne-croix',
   'logi-cube-dessus',
   'logi-un-cube-e8',
+  // Drone: the three starter examples
+  'drone-first-hop',
+  'drone-hop-helipad',
+  'drone-window-one',
 ];
 
 // =====================================================================================
@@ -197,7 +211,7 @@ export const examplesOpenToEveryone: string[] = [
  * and a member with an ordinary member code - does not get to see that these examples exist:
  * no card, no title, no "Advanced" heading.
  *
- * The ids are the same forty-nine as above. To hide an example from everybody but the holders of
+ * The ids are the same fifty-five as above. To hide an example from everybody but the holders of
  * an advanced code, write its id here. To show it to all members again (with a lock for
  * visitors), take its line out.
  *
@@ -225,6 +239,8 @@ export const examplesForAdvancedCodesOnly: string[] = [
   'fete-all-cubes',
   // Logistique intelligente (Robot en fête 2027): the advanced example
   'logi-toute-mission',
+  // Drone: the advanced example
+  'drone-every-window',
 ];
 
 // =====================================================================================

@@ -7,7 +7,7 @@
  *     a request that is too large, a cancelled code, examples that are open to everyone
  *   - who sees what: a visitor, a member code and an advanced code - and that an example kept
  *     for advanced codes only is in no answer but the one to an advanced code
- *   - eight games behind one address: each game's examples for each kind of visitor, nothing of
+ *   - nine games behind one address: each game's examples for each kind of visitor, nothing of
  *     another game in an answer, a request that names no game, one that names an unknown
  *     one, and the count of wrong codes across the games
  *   - the courtesy limit on wrong codes
@@ -34,6 +34,9 @@ import {
 } from '../../../content/simulator-codes';
 import { addToListFile, emptyListFile, freshListFile, main as generateCodes, makeCodes, readListFile } from '../../../scripts/generate-simulator-codes.mjs';
 import { GET as routeGet, POST as routePost } from '../../app/api/simulator/unlock/route';
+import { DRONE_GAME_ID } from '../drone/numbers';
+import { EXAMPLE_LEVELS as DRONE_LEVELS, SAMPLE_CATALOG as DRONE_CATALOG } from '../drone/sample-catalog';
+import { SAMPLE_PROGRAMS as DRONE_PROGRAMS } from '../drone/samples';
 import { readCards, rowProblem } from '../fire-cadet/cards';
 import { fireCadetGame } from '../fire-cadet/game';
 import { EXAMPLE_LEVELS as CADET_LEVELS, SAMPLE_CATALOG as CADET_CATALOG } from '../fire-cadet/sample-catalog';
@@ -61,7 +64,7 @@ import { EXAMPLES_GAMES } from '../ui/member-unlock';
 import { warehouseSortGame } from '../warehouse-sort/game';
 import { EXAMPLE_LEVELS as SORT_LEVELS, SAMPLE_CATALOG as SORT_CATALOG } from '../warehouse-sort/sample-catalog';
 import { SAMPLE_PROGRAMS as SORT_PROGRAMS } from '../warehouse-sort/samples';
-import { ALL_GAMES, FIRE_CADET, FIRE_CHIEF, FIRE_FIGHTER, FIRE_RESCUE, LOCKER_ROOM, LOGISTIQUE_INTELLIGENTE, ROBOT_EN_FETE, WAREHOUSE_SORT } from './all-examples';
+import { ALL_GAMES, DRONE, FIRE_CADET, FIRE_CHIEF, FIRE_FIGHTER, FIRE_RESCUE, LOCKER_ROOM, LOGISTIQUE_INTELLIGENTE, ROBOT_EN_FETE, WAREHOUSE_SORT } from './all-examples';
 import { FINGERPRINT_BYTES, FINGERPRINT_PATTERN, FINGERPRINT_ROUNDS, FINGERPRINT_SALT, fingerprintOf } from './code-fingerprint.mjs';
 import { CODE_ALPHABET, CODE_EXAMPLE, CODE_LENGTH, CODE_PREFIX, formatCode, maskCode, normalizeCode } from './code-format.mjs';
 import {
@@ -86,7 +89,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
  * Most tests of this file were written while Fire Rescue was the only game, and they still try
  * every rule on its seven examples: ALL_EXAMPLES, ALL_LEVELS, MENU_ORDER, ALL_CARDS and
  * ALL_HEADINGS are Fire Rescue's, and a setup made with rescueOnly() knows no other game.
- * What more games change is tried in "eight games behind one address", further down, and in
+ * What more games change is tried in "nine games behind one address", further down, and in
  * the tests of the owner's file and of the website's address, which go through every game.
  */
 const ALL_EXAMPLES = FIRE_RESCUE.examples;
@@ -267,11 +270,11 @@ describe('the list of examples', () => {
     assert.match(FULL_MISSION_SAMPLE.description, /180 ONLY on the default combination/);
   });
 
-  test('the server holds the examples of eight games, each under the name of its game', () => {
-    assert.deepEqual(ALL_GAMES, [FIRE_RESCUE, FIRE_CHIEF, WAREHOUSE_SORT, LOCKER_ROOM, FIRE_CADET, FIRE_FIGHTER, ROBOT_EN_FETE, LOGISTIQUE_INTELLIGENTE]);
+  test('the server holds the examples of nine games, each under the name of its game', () => {
+    assert.deepEqual(ALL_GAMES, [FIRE_RESCUE, FIRE_CHIEF, WAREHOUSE_SORT, LOCKER_ROOM, FIRE_CADET, FIRE_FIGHTER, ROBOT_EN_FETE, LOGISTIQUE_INTELLIGENTE, DRONE]);
     assert.deepEqual(
       ALL_GAMES.map((game) => game.game),
-      ['fire-rescue', 'fire-chief', 'warehouse-sort', 'locker-room', 'fire-cadet', 'fire-fighter', 'robot-en-fete', 'logistique-intelligente'],
+      ['fire-rescue', 'fire-chief', 'warehouse-sort', 'locker-room', 'fire-cadet', 'fire-fighter', 'robot-en-fete', 'logistique-intelligente', 'drone'],
     );
     // the name in a request is the id of the game (what its page is built around)
     assert.equal(FIRE_RESCUE.game, fireRescueGame.id);
@@ -282,8 +285,10 @@ describe('the list of examples', () => {
     assert.equal(FIRE_FIGHTER.game, fireFighterGame.id);
     assert.equal(ROBOT_EN_FETE.game, robotEnFeteGame.id);
     assert.equal(LOGISTIQUE_INTELLIGENTE.game, logistiqueGame.id);
+    // (the Drone has no game.ts: its id is DRONE_GAME_ID, the name of its palette, its examples and its storage keys)
+    assert.equal(DRONE.game, DRONE_GAME_ID);
     // the names a page of the website can ask with are exactly these
-    assert.deepEqual([...EXAMPLES_GAMES], ['fire-rescue', 'fire-chief', 'warehouse-sort', 'locker-room', 'fire-cadet', 'fire-fighter', 'robot-en-fete', 'logistique-intelligente']);
+    assert.deepEqual([...EXAMPLES_GAMES], ['fire-rescue', 'fire-chief', 'warehouse-sort', 'locker-room', 'fire-cadet', 'fire-fighter', 'robot-en-fete', 'logistique-intelligente', 'drone']);
     // a request that names no game is about Fire Rescue: pages loaded before there was a second game ask like that
     assert.equal(GAME_WHEN_NONE_IS_NAMED, 'fire-rescue');
     assert.ok(ALL_GAMES.some((game) => game.game === GAME_WHEN_NONE_IS_NAMED));
@@ -533,6 +538,46 @@ describe('the list of examples', () => {
     }
   });
 
+  test('the Drone: its six examples in the order of its catalog, each a block program with its description, under headings of its own', () => {
+    assert.deepEqual(
+      DRONE.examples.map((example) => `${example.id} ${example.level}`),
+      [
+        'drone-first-hop starter',
+        'drone-hop-helipad starter',
+        'drone-window-one starter',
+        'drone-two-windows intermediate',
+        'drone-red-hover intermediate',
+        'drone-every-window advanced',
+      ],
+    );
+    assert.deepEqual(new Set(DRONE.examples), new Set(DRONE_PROGRAMS), 'the six programs of samples.ts, nothing else');
+    DRONE.examples.forEach((example, i) => {
+      assert.equal(example.id, DRONE_CATALOG[i].id);
+      assert.equal(example.title, DRONE_CATALOG[i].title);
+      assert.equal(example.level, DRONE_CATALOG[i].level);
+      assert.ok(example.description.length > 40, example.id);
+      // a program of blocks under the drone's own hat, "when the run starts"
+      const program = example.program as { blocks?: { blocks?: Array<{ type: string }> }; format?: unknown };
+      assert.deepEqual(program.blocks?.blocks?.map((block) => block.type), ['drone_when_start'], `${example.id}: one script`);
+      assert.equal(program.format, undefined, `${example.id}: not a row of cards`);
+    });
+    // its headings are the English words of every English game, with words after them of its own
+    assert.equal(DRONE.levels, DRONE_LEVELS, 'the server hands out the headings of the Drone');
+    assert.deepEqual(
+      DRONE_LEVELS.map((level) => [level.id, level.title]),
+      FIGHTER_LEVELS.map((level) => [level.id, level.title]),
+    );
+    for (const level of DRONE_LEVELS) {
+      assert.deepEqual(Object.keys(level).sort(), ['about', 'id', 'title'], level.id);
+      assert.ok(!ALL_GAMES.some((game) => game !== DRONE && game.levels.some((other) => other.about === level.about)), `${level.id}: the words after the heading are its own`);
+    }
+    for (const card of DRONE_CATALOG) {
+      assert.deepEqual(Object.keys(card).sort(), ['id', 'level', 'title'], `${card.id}: nothing but id, title and level`);
+      assert.ok(DRONE_LEVELS.some((level) => level.id === card.level), `${card.id} stands under a heading`);
+      assert.match(card.id, /^drone-/, 'every id of the Drone begins with "drone-"');
+    }
+  });
+
   test('no id and no title is used twice across the games: the owner\'s lists name an example by its id alone', () => {
     const seen = new Map<string, string>();
     for (const { game, examples } of ALL_GAMES) {
@@ -543,7 +588,7 @@ describe('the list of examples', () => {
         }
       }
     }
-    assert.equal(seen.size, 2 * (7 + 6 + 6 + 6 + 6 + 6 + 6 + 6));
+    assert.equal(seen.size, 2 * (7 + 6 + 6 + 6 + 6 + 6 + 6 + 6 + 6));
     // (the website is not built with such a double either: see mistakesInSetup)
     assert.deepEqual(mistakesInSetup({ games: ALL_GAMES, advancedOnly: [] }), []);
   });
@@ -1091,10 +1136,10 @@ describe('who sees what: a visitor, a member code and an advanced code', () => {
 });
 
 // =============================================================================================
-// Eight games behind one address
+// Nine games behind one address
 // =============================================================================================
 
-describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt (robot-en-fete) and Logistique intelligente', () => {
+describe('nine games behind one address: Fire Rescue, Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt (robot-en-fete), Logistique intelligente and the Drone', () => {
   /**
    * The rule, the same in every game: the starter examples are open to everyone, the
    * intermediate ones open with a member code or an advanced code, and the advanced ones are
@@ -1149,6 +1194,12 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       starters: ['logi-ligne-croix', 'logi-cube-dessus', 'logi-un-cube-e8'],
       forMembers: ['logi-ligne-croix', 'logi-cube-dessus', 'logi-un-cube-e8', 'logi-pile-e7', 'logi-empiler-e6'],
       all: ['logi-ligne-croix', 'logi-cube-dessus', 'logi-un-cube-e8', 'logi-pile-e7', 'logi-empiler-e6', 'logi-toute-mission'],
+    },
+    {
+      game: DRONE,
+      starters: ['drone-first-hop', 'drone-hop-helipad', 'drone-window-one'],
+      forMembers: ['drone-first-hop', 'drone-hop-helipad', 'drone-window-one', 'drone-two-windows', 'drone-red-hover'],
+      all: ['drone-first-hop', 'drone-hop-helipad', 'drone-window-one', 'drone-two-windows', 'drone-red-hover', 'drone-every-window'],
     },
   ] as const;
 
@@ -1277,9 +1328,11 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       }
     }
     // (nor the name of another game: an answer is about the game that was asked for, and does not say which others there are.
-    //  Its own game it names once at most - the name the request gave, said back in "game" - and nowhere else.)
+    //  Its own game it names once at most - the name the request gave, said back in "game" - and nowhere else. The name of
+    //  the Drone is also a word of its own examples - "the drone" of its texts, its blocks drone_..., its ids drone-... - so
+    //  in an answer about the Drone its name is looked for as "game" writes it: "drone", with its quotes.)
     for (const other of ALL_GAMES) {
-      const times = text.split(other.game).length - 1;
+      const times = text.split(other === game && other === DRONE ? JSON.stringify(other.game) : other.game).length - 1;
       if (other !== game) assert.equal(times, 0, `${who}, ${game.game}: the answer does not name the game "${other.game}"`);
       else {
         const named = response.body.ok && response.body.game !== undefined;
@@ -1448,7 +1501,39 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
     check({ ...good, body: { ...good.body, extra: [FIRE_CADET.examples[0], { cards: ['forward', 'x2'] }] } } as unknown as UnlockResponse);
   });
 
-  test('the numbers: Fire Rescue 5 cards / 3 open, 5 / 5, 7 / 7 - Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt and Logistique intelligente 5 / 3, 5 / 5, 6 / 6', async () => {
+  test('... and in the Drone, whose name is a word of its own examples: "the drone" of a text is no leak, the name of the game said a second time is', async () => {
+    const good = await ask('drone', null);
+    const check = (response: UnlockResponse): void => assertOnlyTheirs(response, DRONE, RULE[8].forMembers, RULE[8].starters, 'a visitor');
+    check(good);
+    // (its open examples say "drone" in their texts, their blocks and their ids, many times over)
+    assert.ok(JSON.stringify(good).split('drone').length - 1 > 20);
+    const hidden = DRONE.examples[5];
+    const locked = DRONE.examples[3];
+    assert.deepEqual([hidden.id, locked.id], ['drone-every-window', 'drone-two-windows']);
+    const sentence = (example: UnlockedExample, n: number): string => example.description.split(/(?<=[.?!])\s+/).filter((one) => one.length >= 30)[n];
+    const leaks: Array<[string, unknown]> = [
+      ['the id of the example for advanced codes only', { id: hidden.id }],
+      ['its title', hidden.title],
+      ['one sentence of its description', sentence(hidden, 1)],
+      ['its program', hidden.program],
+      ['one note of its program', textsIn(hidden.program).filter((text) => text.includes(' '))[2]],
+      ['a sentence of the description of a card this visitor may not open', sentence(locked, 2)],
+      ['the program of a card this visitor may not open', locked.program],
+      ['the name of the game, said again', { game: 'drone' }],
+      ['the heading nobody else sees', 'Advanced'],
+      ['the words after it', DRONE.levels[2].about],
+      ['the name of another game', 'fire-fighter'],
+    ];
+    for (const [what, extra] of leaks) {
+      assert.ok(extra !== undefined, what);
+      const leaking = { ...good, body: { ...good.body, extra } } as unknown as UnlockResponse;
+      assert.throws(() => check(leaking), assert.AssertionError, `an answer that also holds ${what} does not pass`);
+    }
+    // what is theirs does not trip it: an open example said twice, a card of theirs, the word "drone" in a text
+    check({ ...good, body: { ...good.body, extra: [DRONE.examples[0], { id: locked.id, title: locked.title }, 'the drone, drones, drone_fly'] } } as unknown as UnlockResponse);
+  });
+
+  test('the numbers: Fire Rescue 5 cards / 3 open, 5 / 5, 7 / 7 - Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt, Logistique intelligente and the Drone 5 / 3, 5 / 5, 6 / 6', async () => {
     const counts = async (game: string, code: string | null): Promise<string> => {
       const body = yes(await ask(game, code));
       return `${body.cards.length} / ${body.examples.length}`;
@@ -1461,6 +1546,7 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
     assert.deepEqual([await counts('fire-fighter', null), await counts('fire-fighter', CODE_A), await counts('fire-fighter', CODE_ADVANCED)], ['5 / 3', '5 / 5', '6 / 6']);
     assert.deepEqual([await counts('robot-en-fete', null), await counts('robot-en-fete', CODE_A), await counts('robot-en-fete', CODE_ADVANCED)], ['5 / 3', '5 / 5', '6 / 6']);
     assert.deepEqual([await counts('logistique-intelligente', null), await counts('logistique-intelligente', CODE_A), await counts('logistique-intelligente', CODE_ADVANCED)], ['5 / 3', '5 / 5', '6 / 6']);
+    assert.deepEqual([await counts('drone', null), await counts('drone', CODE_A), await counts('drone', CODE_ADVANCED)], ['5 / 3', '5 / 5', '6 / 6']);
   });
 
   test('a request that names no game is about Fire Rescue - as every request was before there was a second game', async () => {
@@ -1490,6 +1576,7 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       if (unnamed.body.ok) assert.notDeepEqual(unnamed, await ask('fire-fighter', code), `${who}: and not the answer about Fire Fighter`);
       if (unnamed.body.ok) assert.notDeepEqual(unnamed, await ask('robot-en-fete', code), `${who}: and not the answer about Robot en fête 2027`);
       if (unnamed.body.ok) assert.notDeepEqual(unnamed, await ask('logistique-intelligente', code), `${who}: and not the answer about Logistique intelligente`);
+      if (unnamed.body.ok) assert.notDeepEqual(unnamed, await ask('drone', code), `${who}: and not the answer about the Drone`);
     }
     // the requests an open page of the live site sends, as its browser writes them - and an empty one
     const visitor = yes(withoutGame(await ask('fire-rescue', null)));
@@ -1504,7 +1591,7 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
     assertOnlyTheirs(await ask(undefined, CODE_ADVANCED), FIRE_RESCUE, RULE[0].all, RULE[0].all, 'an advanced code that names no game');
   });
 
-  test('a game that is not one of the eight: 400 "unknown-game" - one and the same answer, with no list of the games there are', async () => {
+  test('a game that is not one of the nine: 400 "unknown-game" - one and the same answer, with no list of the games there are', async () => {
     const unknown: unknown[] = [
       'fire',
       'chief',
@@ -1573,6 +1660,16 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       'logistique-intelligente-2027',
       'logistique-intelligente,robot-en-fete',
       'smart-logistics',
+      'Drone', // capitals
+      'DRONE',
+      'drones',
+      'drone ',
+      ' drone',
+      'drone-2027',
+      'drone,fire-rescue',
+      'drone-simulator',
+      'drone-first-hop', // an example is no game
+      'quadcopter',
       'Fire-Chief', // capitals
       'FIRE-RESCUE',
       ' fire-chief', // blanks
@@ -1669,6 +1766,14 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
         assert.equal(JSON.stringify(await ask(game, code)), JSON.stringify(await ask(game, code, beforeLogi)), `${game} with ${code}: the same answer, letter for letter, as without an eighth game`);
       }
     }
+    // ... and a server from before the Drone (the eight games of before) does not know it - and answers the other eight as before
+    const beforeDrone: Partial<UnlockSetup> = { games: [FIRE_RESCUE, FIRE_CHIEF, WAREHOUSE_SORT, LOCKER_ROOM, FIRE_CADET, FIRE_FIGHTER, ROBOT_EN_FETE, LOGISTIQUE_INTELLIGENTE] };
+    assert.deepEqual((await ask('drone', null, beforeDrone)).body, { ok: false, reason: 'unknown-game' });
+    for (const game of [undefined, 'fire-rescue', 'fire-chief', 'warehouse-sort', 'locker-room', 'fire-cadet', 'fire-fighter', 'robot-en-fete', 'logistique-intelligente']) {
+      for (const code of [null, CODE_A, CODE_B, CODE_ADVANCED, CODE_ADVANCED_2, CODE_NOT_LISTED, 'not a code']) {
+        assert.equal(JSON.stringify(await ask(game, code)), JSON.stringify(await ask(game, code, beforeDrone)), `${game} with ${code}: the same answer, letter for letter, as without a ninth game`);
+      }
+    }
 
     // what is not such a request at all is still "bad-request", whatever game it names
     for (const body of ['{"game":"fire-chief","code":123}', '{"game":"nonsense","code":["FIRE-AAAA-2222"]}', '["fire-chief"]', '"fire-chief"', 'fire-chief']) {
@@ -1744,7 +1849,7 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       assert.deepEqual(ids(yes(await ask(rule.game.game, CODE_A, lockerMoved)).cards), rule.all, `${rule.game.game}: nothing hidden there`);
     }
     // the advanced example of Locker Room is hidden by its own line: hiding the advanced examples of the other games hides nothing here
-    const othersHidden: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'cadet-all-four', 'fighter-whole-mission', 'fete-all-cubes', 'logi-toute-mission'] };
+    const othersHidden: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'cadet-all-four', 'fighter-whole-mission', 'fete-all-cubes', 'logi-toute-mission', 'drone-every-window'] };
     assert.deepEqual(ids(yes(await ask('locker-room', CODE_A, othersHidden)).cards), RULE[3].all);
     assert.deepEqual(ids(yes(await ask('locker-room', null, othersHidden)).cards), RULE[3].all, 'a visitor sees its card too, with a lock');
     // a line of Fire Cadet decides about Fire Cadet alone
@@ -1757,7 +1862,7 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       assert.deepEqual(ids(yes(await ask(rule.game.game, CODE_A, cadetMoved)).cards), rule.all, `${rule.game.game}: nothing hidden there`);
     }
     // the advanced example of Fire Cadet is hidden by its own line: hiding the advanced examples of the other games hides nothing here
-    const notCadet: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'fighter-whole-mission', 'fete-all-cubes', 'logi-toute-mission'] };
+    const notCadet: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'fighter-whole-mission', 'fete-all-cubes', 'logi-toute-mission', 'drone-every-window'] };
     assert.deepEqual(ids(yes(await ask('fire-cadet', CODE_A, notCadet)).cards), RULE[4].all);
     assert.deepEqual(ids(yes(await ask('fire-cadet', null, notCadet)).cards), RULE[4].all, 'a visitor sees its card too, with a lock');
     // a line of Fire Fighter decides about Fire Fighter alone
@@ -1770,7 +1875,7 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       assert.deepEqual(ids(yes(await ask(rule.game.game, CODE_A, fighterMoved)).cards), rule.all, `${rule.game.game}: nothing hidden there`);
     }
     // the advanced example of Fire Fighter is hidden by its own line: hiding the advanced examples of the other games hides nothing here
-    const notFighter: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'cadet-all-four', 'fete-all-cubes', 'logi-toute-mission'] };
+    const notFighter: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'cadet-all-four', 'fete-all-cubes', 'logi-toute-mission', 'drone-every-window'] };
     assert.deepEqual(ids(yes(await ask('fire-fighter', CODE_A, notFighter)).cards), RULE[5].all);
     assert.deepEqual(ids(yes(await ask('fire-fighter', null, notFighter)).cards), RULE[5].all, 'a visitor sees its card too, with a lock');
     // a line of Robot en fête 2027 decides about Robot en fête 2027 alone - and not about Warehouse Sort, whose examples are its twins
@@ -1783,7 +1888,7 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       assert.deepEqual(ids(yes(await ask(rule.game.game, CODE_A, feteMoved)).cards), rule.all, `${rule.game.game}: nothing hidden there`);
     }
     // the advanced example of Robot en fête 2027 is hidden by its own line: hiding the one of Warehouse Sort (and of the others) hides nothing here
-    const notFete: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'cadet-all-four', 'fighter-whole-mission', 'logi-toute-mission'] };
+    const notFete: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'cadet-all-four', 'fighter-whole-mission', 'logi-toute-mission', 'drone-every-window'] };
     assert.deepEqual(ids(yes(await ask('robot-en-fete', CODE_A, notFete)).cards), RULE[6].all);
     assert.deepEqual(ids(yes(await ask('robot-en-fete', null, notFete)).cards), RULE[6].all, 'a visitor sees its card too, with a lock');
     assert.deepEqual(ids(yes(await ask('warehouse-sort', CODE_A, notFete)).cards), RULE[2].forMembers, 'while the one of Warehouse Sort is hidden');
@@ -1797,10 +1902,24 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       assert.deepEqual(ids(yes(await ask(rule.game.game, CODE_A, logiMoved)).cards), rule.all, `${rule.game.game}: nothing hidden there`);
     }
     // the advanced example of Logistique intelligente is hidden by its own line: hiding the ones of the other games hides nothing here
-    const notLogi: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'cadet-all-four', 'fighter-whole-mission', 'fete-all-cubes'] };
+    const notLogi: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'cadet-all-four', 'fighter-whole-mission', 'fete-all-cubes', 'drone-every-window'] };
     assert.deepEqual(ids(yes(await ask('logistique-intelligente', CODE_A, notLogi)).cards), RULE[7].all);
     assert.deepEqual(ids(yes(await ask('logistique-intelligente', null, notLogi)).cards), RULE[7].all, 'a visitor sees its card too, with a lock');
     assert.deepEqual(ids(yes(await ask('robot-en-fete', CODE_A, notLogi)).cards), RULE[6].forMembers, 'while the one of Tri d’entrepôt is hidden');
+    // a line of the Drone decides about the Drone alone
+    const droneMoved: Partial<UnlockSetup> = { openToEveryone: [...setup.openToEveryone, 'drone-two-windows'], advancedOnly: ['drone-red-hover'] };
+    assert.deepEqual(ids(yes(await ask('drone', null, droneMoved)).examples), [...RULE[8].starters, 'drone-two-windows']);
+    assert.deepEqual(ids(yes(await ask('drone', null, droneMoved)).cards), ['drone-first-hop', 'drone-hop-helipad', 'drone-window-one', 'drone-two-windows', 'drone-every-window']);
+    assert.deepEqual(ids(yes(await ask('drone', CODE_ADVANCED, droneMoved)).cards), RULE[8].all);
+    for (const rule of RULE.filter((other) => other.game !== DRONE)) {
+      assert.deepEqual(ids(yes(await ask(rule.game.game, null, droneMoved)).examples), rule.starters, rule.game.game);
+      assert.deepEqual(ids(yes(await ask(rule.game.game, CODE_A, droneMoved)).cards), rule.all, `${rule.game.game}: nothing hidden there`);
+    }
+    // the advanced example of the Drone is hidden by its own line: hiding the ones of the other games hides nothing here
+    const notDrone: Partial<UnlockSetup> = { advancedOnly: ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'cadet-all-four', 'fighter-whole-mission', 'fete-all-cubes', 'logi-toute-mission'] };
+    assert.deepEqual(ids(yes(await ask('drone', CODE_A, notDrone)).cards), RULE[8].all);
+    assert.deepEqual(ids(yes(await ask('drone', null, notDrone)).cards), RULE[8].all, 'a visitor sees its card too, with a lock');
+    assert.deepEqual(ids(yes(await ask('logistique-intelligente', CODE_A, notDrone)).cards), RULE[7].forMembers, 'while the one of Logistique intelligente is hidden');
   });
 
   test('the website is not built while "examplesForAdvancedCodesOnly" names something that is an example of neither game', () => {
@@ -1849,6 +1968,11 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
     assert.deepEqual(mistakesInSetup({ games: ALL_GAMES, advancedOnly: ['logi-toute-mission'] }), []);
     for (const slip of ['logi-toute-missions', 'logi-toutemission', 'Logi-Toute-Mission', 'logi-toute-mission ', 'logistique-intelligente', 'toute-mission', 'logi-', 'logistique-toute-mission', 'logi-toute-la-mission']) {
       assert.equal(mistakesInSetup({ games: ALL_GAMES, advancedOnly: [slip] }).length, 1, `a misspelt id of Logistique intelligente stops the build too: ${JSON.stringify(slip)}`);
+    }
+    assert.equal(mistakesInSetup({ games: [FIRE_RESCUE, FIRE_CHIEF, WAREHOUSE_SORT, LOCKER_ROOM, FIRE_CADET, FIRE_FIGHTER, ROBOT_EN_FETE, LOGISTIQUE_INTELLIGENTE], advancedOnly: ['drone-every-window'] }).length, 1);
+    assert.deepEqual(mistakesInSetup({ games: ALL_GAMES, advancedOnly: ['drone-every-window'] }), []);
+    for (const slip of ['drone-every-windows', 'drone-everywindow', 'Drone-Every-Window', 'drone-every-window ', 'drone', 'every-window', 'drone-', 'drone-whole-run', 'drone-every-window-every-red-ball']) {
+      assert.equal(mistakesInSetup({ games: ALL_GAMES, advancedOnly: [slip] }).length, 1, `a misspelt id of the Drone stops the build too: ${JSON.stringify(slip)}`);
     }
     assert.equal(mistakesInSetup({ games: [FIRE_CHIEF], advancedOnly: ['full-mission'] }).length, 1);
     assert.deepEqual(mistakesInSetup({ games: [FIRE_CHIEF], advancedOnly: ['chief-full-mission'] }), []);
@@ -2130,6 +2254,36 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
       assert.equal((await later('logistique-intelligente', CODE_A)).status, 200, 'a right code in the slow lane opens the examples');
     });
 
+    test('the Drone draws on the same count: tries used in any other game leave none at full speed there, and the other way round', async () => {
+      for (const [first, then] of [
+        ['fire-rescue', 'drone'],
+        ['drone', 'fire-rescue'],
+        ['logistique-intelligente', 'drone'],
+        ['drone', 'logistique-intelligente'],
+        ['fire-cadet', 'drone'],
+        [undefined, 'drone'],
+        ['drone', undefined],
+      ] as const) {
+        const limiter = new AttemptLimiter(3, 60_000, 5000, 1_000);
+        const from = (game: unknown, code: string) => ask(game, code, { limiter, now: () => 5_000 });
+        for (let i = 0; i < 3; i++) assert.equal((await from(first, wrongCode(i))).status, 403);
+        assert.equal((await from(then, wrongCode(3))).status, 403, `${first} then ${then}: the slow lane`);
+        assert.equal((await from(then, wrongCode(4))).status, 429, `${first} then ${then}: no fresh tries in the other game`);
+        assert.equal((await from(then, CODE_A)).status, 429, `${first} then ${then}: a right code waits its turn too`);
+        assert.deepEqual([...(limiter as unknown as { clients: Map<string, unknown> }).clients.keys()], ['10.0.0.1']);
+      }
+      // the nine games and a request without a game in turn: one count of ten
+      const limiter = new AttemptLimiter(10, 60_000, 5000, 1_000);
+      const from = (game: unknown, code: string) => ask(game, code, { limiter, now: () => 7_000 });
+      const games = ['fire-rescue', 'fire-chief', 'warehouse-sort', 'locker-room', 'fire-cadet', 'fire-fighter', 'robot-en-fete', 'logistique-intelligente', 'drone', undefined];
+      for (let i = 0; i < 10; i++) assert.equal((await from(games[i], wrongCode(10 + i))).status, 403);
+      assert.equal((await from('drone', wrongCode(20))).status, 403, 'the one turn of the slow lane');
+      for (const game of games) assert.equal((await from(game, wrongCode(21))).status, 429, `${game}: waits`);
+      // a second later the slow lane gives one turn, to a right code of the Drone as to any other
+      const later = (game: unknown, code: string) => ask(game, code, { limiter, now: () => 8_001 });
+      assert.equal((await later('drone', CODE_A)).status, 200, 'a right code in the slow lane opens the examples');
+    });
+
     test('right codes never count, whichever game they are for', async () => {
       const limiter = new AttemptLimiter(2, 60_000, 5000, 1_000);
       const from = (game: unknown, code: string) => ask(game, code, { limiter, now: () => 9_000 });
@@ -2149,6 +2303,8 @@ describe('eight games behind one address: Fire Rescue, Fire Chief, Warehouse Sor
         assert.equal((await from('robot-en-fete', CODE_ADVANCED)).status, 200);
         assert.equal((await from('logistique-intelligente', CODE_A)).status, 200);
         assert.equal((await from('logistique-intelligente', CODE_ADVANCED)).status, 200);
+        assert.equal((await from('drone', CODE_A)).status, 200);
+        assert.equal((await from('drone', CODE_ADVANCED)).status, 200);
       }
       assert.equal((limiter as unknown as { clients: Map<string, unknown> }).clients.size, 0, 'nothing is remembered about this address');
       assert.equal((await from('fire-chief', wrongCode(1))).status, 403);
@@ -2431,8 +2587,22 @@ describe('content/simulator-codes.ts', () => {
       'logi-ligne-croix',
       'logi-cube-dessus',
       'logi-un-cube-e8',
+      'drone-first-hop',
+      'drone-hop-helipad',
+      'drone-window-one',
     ]);
-    assert.deepEqual(examplesForAdvancedCodesOnly, ['smart-bucket', 'full-mission', 'chief-full-mission', 'sort-all-cubes', 'locker-whole-mission', 'cadet-all-four', 'fighter-whole-mission', 'fete-all-cubes', 'logi-toute-mission']);
+    assert.deepEqual(examplesForAdvancedCodesOnly, [
+      'smart-bucket',
+      'full-mission',
+      'chief-full-mission',
+      'sort-all-cubes',
+      'locker-whole-mission',
+      'cadet-all-four',
+      'fighter-whole-mission',
+      'fete-all-cubes',
+      'logi-toute-mission',
+      'drone-every-window',
+    ]);
     // which is the rule "starter / intermediate / advanced", in every game
     for (const game of ALL_GAMES) {
       for (const example of game.examples) {
@@ -2467,7 +2637,8 @@ describe('content/simulator-codes.ts', () => {
         lines.includes(' *   Fire Cadet (six)') &&
         lines.includes(' *   Fire Fighter (six)') &&
         lines.includes(' *   Tri d’entrepôt (Robot en fête 2027) (six)') &&
-        lines.includes(' *   Logistique intelligente (Robot en fête 2027) (six)'),
+        lines.includes(' *   Logistique intelligente (Robot en fête 2027) (six)') &&
+        lines.includes(' *   Drone (six)'),
       'under the name of their game',
     );
   });
@@ -2537,7 +2708,7 @@ describe('content/simulator-codes.ts', () => {
     });
   }
 
-  test('with the owner\'s lists, the numbers are: Fire Rescue 5 cards / 3 open, 5 / 5, 7 / 7 - Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt and Logistique intelligente 5 / 3, 5 / 5, 6 / 6', async () => {
+  test('with the owner\'s lists, the numbers are: Fire Rescue 5 cards / 3 open, 5 / 5, 7 / 7 - Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt, Logistique intelligente and the Drone 5 / 3, 5 / 5, 6 / 6', async () => {
     const setup: UnlockSetup = {
       codes: [await entryFor(1, CODE_A)],
       advancedCodes: [await entryFor(1, CODE_ADVANCED)],
@@ -2558,6 +2729,7 @@ describe('content/simulator-codes.ts', () => {
     assert.deepEqual([await counts('fire-fighter', null), await counts('fire-fighter', CODE_A), await counts('fire-fighter', CODE_ADVANCED)], ['5 / 3', '5 / 5', '6 / 6']);
     assert.deepEqual([await counts('robot-en-fete', null), await counts('robot-en-fete', CODE_A), await counts('robot-en-fete', CODE_ADVANCED)], ['5 / 3', '5 / 5', '6 / 6']);
     assert.deepEqual([await counts('logistique-intelligente', null), await counts('logistique-intelligente', CODE_A), await counts('logistique-intelligente', CODE_ADVANCED)], ['5 / 3', '5 / 5', '6 / 6']);
+    assert.deepEqual([await counts('drone', null), await counts('drone', CODE_A), await counts('drone', CODE_ADVANCED)], ['5 / 3', '5 / 5', '6 / 6']);
   });
 
   test('there is no code in the file - only the made-up one that shows what a code looks like', () => {
@@ -2618,7 +2790,7 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
         'under the headings of this game',
       );
       const notTheirs = [...game.examples.filter((e) => examplesForAdvancedCodesOnly.includes(e.id)), ...ALL_GAMES.filter((other) => other !== game).flatMap((other) => other.examples)];
-      assert.equal(notTheirs.length, 49 - 5);
+      assert.equal(notTheirs.length, 55 - 5);
       for (const example of notTheirs) {
         for (const secret of [`"${example.id}"`, example.title, descriptionMark(example)]) assert.ok(!text.includes(secret), `the answer does not hold ${secret}`);
       }
@@ -2648,6 +2820,7 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
     assert.notEqual((await visitorAnswer('{"game":"fire-fighter"}')).text.replace('"game":"fire-fighter",', ''), unnamedText);
     assert.notEqual((await visitorAnswer('{"game":"robot-en-fete"}')).text.replace('"game":"robot-en-fete",', ''), unnamedText);
     assert.notEqual((await visitorAnswer('{"game":"logistique-intelligente"}')).text.replace('"game":"logistique-intelligente",', ''), unnamedText);
+    assert.notEqual((await visitorAnswer('{"game":"drone"}')).text.replace('"game":"drone",', ''), unnamedText);
   });
 
   test('a code that is on no list, and what is not such a request, are refused as before - in every game', async () => {
@@ -2661,6 +2834,7 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
       { game: 'fire-fighter', code: CODE_EXAMPLE },
       { game: 'robot-en-fete', code: CODE_EXAMPLE },
       { game: 'logistique-intelligente', code: CODE_EXAMPLE },
+      { game: 'drone', code: CODE_EXAMPLE },
     ]) {
       const wrong = await ask(JSON.stringify(sent));
       assert.equal(wrong.status, 403, JSON.stringify(sent));
@@ -2678,7 +2852,7 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
     assert.deepEqual(await get.json(), { ok: false, reason: 'method-not-allowed' });
   });
 
-  test('a game that is not one of the eight is refused with "unknown-game", and the answer lists no game', async () => {
+  test('a game that is not one of the nine is refused with "unknown-game", and the answer lists no game', async () => {
     for (const sent of [
       { game: 'fire' },
       { game: 'Fire-Chief' },
@@ -2701,6 +2875,9 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
       { game: 'logistique' },
       { game: 'logistique_intelligente' },
       { game: 'smart-logistics' },
+      { game: 'Drone' },
+      { game: 'drones' },
+      { game: 'quadcopter' },
       { game: '' },
       { game: null },
       { game: 7 },
@@ -2719,8 +2896,8 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
     const from = (sent: object, address = '203.0.113.77'): Promise<Response> =>
       routePost(new Request('http://localhost/api/simulator/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': address }, body: JSON.stringify(sent) }));
     const wrongCode = (i: number): string => formatCode(`UUUU${[...String(i).padStart(4, '2')].map((d) => CODE_ALPHABET[Number(d)]).join('')}`);
-    const GAMES = [{ game: 'fire-rescue' }, { game: 'fire-chief' }, { game: 'warehouse-sort' }, { game: 'locker-room' }, { game: 'fire-cadet' }, { game: 'fire-fighter' }, { game: 'robot-en-fete' }, { game: 'logistique-intelligente' }, {}];
-    // 104 wrong codes in the same instant, in turn about Fire Rescue, Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Robot en fête 2027 and without a game. They are counted
+    const GAMES = [{ game: 'fire-rescue' }, { game: 'fire-chief' }, { game: 'warehouse-sort' }, { game: 'locker-room' }, { game: 'fire-cadet' }, { game: 'fire-fighter' }, { game: 'robot-en-fete' }, { game: 'logistique-intelligente' }, { game: 'drone' }, {}];
+    // 104 wrong codes in the same instant, in turn about Fire Rescue, Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Robot en fête 2027, Logistique intelligente, the Drone and without a game. They are counted
     // before they are checked, so however the checks overlap: 100 at full speed, 1 in the slow lane, 3 turned away
     const all = await Promise.all(Array.from({ length: 104 }, (_, i) => from({ ...GAMES[i % GAMES.length], code: wrongCode(i) })));
     const statuses = all.map((response) => response.status);
@@ -2730,7 +2907,7 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
     assert.ok(waiting);
     assert.equal(waiting.headers.get('Retry-After'), '1');
     assert.deepEqual(await waiting.json(), { ok: false, reason: 'too-many-attempts' });
-    // with a count per game there would have been 12 wrong codes in each, all under a limit of a hundred, and none turned away
+    // with a count per game there would have been 11 wrong codes in each, all under a limit of a hundred, and none turned away
     assert.ok(Math.ceil(104 / GAMES.length) < 100);
     // a request without a code is still answered at once, in every game - and another address has all its tries
     assert.equal((await from({ game: 'fire-rescue' })).status, 200);
@@ -2741,6 +2918,7 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
     assert.equal((await from({ game: 'fire-fighter' })).status, 200);
     assert.equal((await from({ game: 'robot-en-fete' })).status, 200);
     assert.equal((await from({ game: 'logistique-intelligente' })).status, 200);
+    assert.equal((await from({ game: 'drone' })).status, 200);
     assert.equal((await from({ game: 'fire-chief', code: wrongCode(500) }, '203.0.113.78')).status, 403);
   });
 
@@ -3066,6 +3244,9 @@ describe('scripts/generate-simulator-codes.mjs', () => {
       'logi-ligne-croix',
       'logi-cube-dessus',
       'logi-un-cube-e8',
+      'drone-first-hop',
+      'drone-hop-helipad',
+      'drone-window-one',
     ]);
     // ... and keeps the advanced examples of every game for advanced codes: starting over never shows them to everybody
     assert.deepEqual(exampleListOf(fresh, 'examplesForAdvancedCodesOnly'), [
@@ -3078,6 +3259,7 @@ describe('scripts/generate-simulator-codes.mjs', () => {
       'fighter-whole-mission',
       'fete-all-cubes',
       'logi-toute-mission',
+      'drone-every-window',
     ]);
     assert.deepEqual(readListFile(fresh, 'advanced')?.active, 0);
     assert.equal(readListFile(fresh, 'advanced')?.nextNumber, 1);
@@ -3174,22 +3356,22 @@ describe('scripts/generate-simulator-codes.mjs', () => {
     const script = readFileSync(path.join(REPO_ROOT, 'scripts', 'generate-simulator-codes.mjs'), 'utf8');
     assert.ok(!script.includes('the Fire Rescue simulator'), 'the script is about the codes of every game');
     assert.ok(
-      !/\bseven ready-made\b|The seven ids|the same seven\b|the same thirteen\b|the same nineteen\b|the same twenty-five\b|the same thirty-one\b|the same thirty-seven\b|the same forty-three\b/.test(script),
-      'not "seven", "thirteen", "nineteen", "twenty-five", "thirty-one", "thirty-seven" or "forty-three" examples: there are forty-nine',
+      !/\bseven ready-made\b|The seven ids|the same seven\b|the same thirteen\b|the same nineteen\b|the same twenty-five\b|the same thirty-one\b|the same thirty-seven\b|the same forty-three\b|the same forty-nine\b/.test(script),
+      'not "seven", "thirteen", "nineteen", "twenty-five", "thirty-one", "thirty-seven", "forty-three" or "forty-nine" examples: there are fifty-five',
     );
     assert.ok(
-      !/\bboth games\b|\ball three games\b|\ball three of its games\b|\bin all three\b|\ball four games\b|\ball four of its games\b|\bin all four\b|\ball five games\b|\ball five of its games\b|\bin all five\b|\ball six games\b|\ball six of its games\b|\bin all six\b|\bALL SIX GAMES\b|\ball seven games\b|\ball seven of its games\b|\bin all seven\b|\bALL SEVEN GAMES\b/.test(script),
-      'not "both games", "all three games", "all four games", "all five games", "all six games" or "all seven games": there are eight',
+      !/\bboth games\b|\ball three games\b|\ball three of its games\b|\bin all three\b|\ball four games\b|\ball four of its games\b|\bin all four\b|\ball five games\b|\ball five of its games\b|\bin all five\b|\ball six games\b|\ball six of its games\b|\bin all six\b|\bALL SIX GAMES\b|\ball seven games\b|\ball seven of its games\b|\bin all seven\b|\bALL SEVEN GAMES\b|\ball eight games\b|\ball eight of its games\b|\bin all eight\b|\bALL EIGHT GAMES\b/.test(script),
+      'not "both games", "all three games", "all four games", "all five games", "all six games", "all seven games" or "all eight games": there are nine',
     );
-    assert.match(script, /the same forty-nine as above/);
+    assert.match(script, /the same fifty-five as above/);
   });
 
-  test('--help says that the codes are for all eight games', async () => {
+  test('--help says that the codes are for all nine games', async () => {
     const shown: string[] = [];
     await generateCodes(['--help'], (line: string) => shown.push(line));
     assert.match(
       shown.join('\n'),
-      /all eight games, Fire Rescue, Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt \(Robot en fête 2027\) and Logistique intelligente \(Robot en fête 2027\)/,
+      /all nine games, Fire Rescue, Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt \(Robot en fête 2027\), Logistique intelligente \(Robot en fête 2027\) and Drone/,
     );
   });
 

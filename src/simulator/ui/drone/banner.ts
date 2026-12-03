@@ -1,0 +1,88 @@
+/**
+ * The banner of the Drone simulator's screen: ONE sentence under the stage that says what just
+ * happened or what to do next (design 6.7). A screen reader reads it out (aria-live="polite").
+ *
+ * Which sentence, first match wins:
+ *   1. a note of the screen, while it is shown (NOTE_SECONDS): "Press Go first ...";
+ *   2. a sentence of the referee, while it is shown (SAY_SECONDS) - among them the Stop sentence
+ *      that fits the drone (pilotStop, pilotStopLanding or pilotStopGround, ../../drone/referee.ts);
+ *   3. the run runs:
+ *        the program flies (control 'program', its program running)        -> programFlies
+ *        the program has ended by itself, or the pilot stopped it with Stop or Land:
+ *          the drone in the air, hovering (taking off or flying)          -> programEndedFlying / stopped
+ *          the drone landing                                              -> programEndedLanding / stoppedLanding
+ *          the drone on the ground, motors stopped                        -> programEndedGround / stoppedGround
+ *        the pilot flies (a manual run, or after a takeover):
+ *          on the start pad before any take-off                           -> onPad (onPadTouch on touch)
+ *          in the air                                                     -> flying (flyingTouch)
+ *          landed anywhere else                                           -> onGround
+ *   4. the run is over: the referee's end sentence (endText) and the score;
+ *   5. before Go: readyManual / readyManualTouch / readyCoded.
+ *
+ * The referee's sentences are never copied here: rule 2 shows them as the referee said them, and
+ * rule 4 shows the referee's own end sentence.
+ *
+ * Plain TypeScript (no DOM, no React), so it is tested under Node.
+ */
+import type { ScoreReport } from '../../core/types';
+import type { DroneSnapshot } from './run-state';
+import { DRONE_WORDS } from './words';
+
+/** How long the banner shows a note of the screen ("Press Go first ..."), s. */
+export const NOTE_SECONDS = 4;
+/** How long the banner shows a sentence of the referee, s (of the page's clock: a run at 4x is not read 4 times faster). */
+export const SAY_SECONDS = 4;
+
+/** A sentence that is shown until `until` (ms, the clock of the page: performance.now or Date.now). */
+export interface TimedText {
+  text: string;
+  until: number;
+}
+
+/** A sentence to show for `seconds` from `now` (ms of the page's clock). */
+export const showFor = (text: string, seconds: number, now: number): TimedText => ({ text, until: now + seconds * 1000 });
+
+/** The sentence, while it is still to be shown (`now`: ms of the same clock). */
+export const stillShown = (timed: TimedText | null, now: number): string | null => (timed !== null && now < timed.until ? timed.text : null);
+
+export interface BannerInput {
+  snapshot: DroneSnapshot;
+  /** the device has a coarse pointer (the pads, and the words for them) */
+  touch: boolean;
+  /** a note of the screen that is still shown, or null */
+  note: string | null;
+  /** a sentence of the referee that is still shown, or null */
+  say: string | null;
+}
+
+/** The take-off from the start pad has scored (the referee's own line): the drone has lifted off since Go. */
+const tookOff = (score: ScoreReport): boolean => score.lines.some((line) => line.id === 'take-off' && line.ok);
+
+/** The points before the doubling: the referee's doubling line holds them (the total otherwise). */
+const subtotalOf = (score: ScoreReport): number => score.lines.find((line) => line.id === 'doubled')?.points ?? score.total;
+
+/** The banner's sentence (design 6.7, first match wins). */
+export function bannerSentence(input: BannerInput): string {
+  const words = DRONE_WORDS.banner;
+  const { snapshot: s, touch } = input;
+  if (input.note) return input.note;
+  if (input.say) return input.say;
+  if (s.status === 'running') {
+    if (s.control === 'program') {
+      if (!s.programEnded && !s.programStopped) return words.programFlies;
+      const stopped = s.programStopped;
+      if (s.mode === 'landed') return stopped ? words.stoppedGround : words.programEndedGround;
+      if (s.mode === 'landing') return stopped ? words.stoppedLanding : words.programEndedLanding;
+      return stopped ? words.stopped : words.programEndedFlying;
+    }
+    if (s.mode !== 'landed') return touch ? words.flyingTouch : words.flying;
+    if (s.field.where === 'start-pad' && !tookOff(s.score)) return touch ? words.onPadTouch : words.onPad;
+    return words.onGround;
+  }
+  if (s.status === 'finished') {
+    const over = words.runOver(s.score.total, s.doubled, subtotalOf(s.score));
+    return s.endText ? `${s.endText} ${over}` : over;
+  }
+  if (s.kind === 'coded') return words.readyCoded;
+  return touch ? words.readyManualTouch : words.readyManual;
+}
