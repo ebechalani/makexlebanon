@@ -42,7 +42,7 @@ import { Section } from '../widgets';
 import { NOTE_SECONDS, bannerSentence, showFor, stillShown, type TimedText } from './banner';
 import { blankDroneProgram } from './blank-program';
 import { DroneStage } from './DroneStage';
-import { attachKeys } from './keys';
+import { attachKeys, type KeyListeners } from './keys';
 import { RulesWindow } from './RulesWindow';
 import { RunButtons, RunKindSwitch, SpeedSwitch } from './RunBar';
 import { controlsFor } from './run-state';
@@ -161,24 +161,45 @@ export default function DroneSimulator() {
     },
     [pushSticks],
   );
+  /** Stop, by its button or by Escape: in the pilot's hands a flying drone hovers, and the banner says so (the program's Stop the referee says) */
+  const stop = useCallback(() => {
+    const sim = simRef.current;
+    const hovers = sim.status === 'running' && sim.control === 'pilot' && sim.world.drone.mode === 'flying';
+    act('stop');
+    if (hovers) showNote(notes.pilotStopped);
+  }, [act, notes, showNote, simRef]);
   // the keyboard (design 6.4): one listener on the document, for as long as the screen is there
-  useEffect(
-    () =>
-      attachKeys(document, {
-        running: () => simRef.current.status === 'running',
-        sticks: (sticks) => {
-          keySticksRef.current = sticks;
-          pushSticks();
-        },
-        action: (action) => {
-          act(action);
-        },
-        notYet: () => {
-          if (simRef.current.status === 'ready') showNote(notes.goFirst);
-        },
-      }),
-    [act, notes, pushSticks, showNote, simRef],
-  );
+  const keysRef = useRef<KeyListeners | null>(null);
+  /** when "the keys now go to the blocks" was said last (ms): once a note's time, not with every key */
+  const elsewhereSaidRef = useRef(0);
+  useEffect(() => {
+    const keys = attachKeys(document, {
+      running: () => simRef.current.status === 'running',
+      sticks: (sticks) => {
+        keySticksRef.current = sticks;
+        pushSticks();
+      },
+      action: (action) => {
+        if (action === 'stop') stop();
+        else act(action);
+      },
+      notYet: () => {
+        if (simRef.current.status === 'ready') showNote(notes.goFirst);
+      },
+      elsewhere: () => {
+        // (only while the pilot flies: while the program flies, a key there is the blocks' and nothing is lost)
+        const sim = simRef.current;
+        if (sim.status !== 'running' || sim.control !== 'pilot' || Date.now() - elsewhereSaidRef.current < NOTE_SECONDS * 1000) return;
+        elsewhereSaidRef.current = Date.now();
+        showNote(notes.keysElsewhere);
+      },
+    });
+    keysRef.current = keys;
+    return () => {
+      keysRef.current = null;
+      keys();
+    };
+  }, [act, notes, pushSticks, showNote, simRef, stop]);
 
   // ---- the run buttons
   const flightRef = useRef<HTMLElement>(null);
@@ -208,6 +229,8 @@ export default function DroneSimulator() {
         return;
       }
     }
+    // (a key still down from the run before never counts in this one: it flies when pressed again)
+    keysRef.current?.forget();
     padSticksRef.current = NO_STICKS;
     keySticksRef.current = NO_STICKS;
     changesSaidRef.current = false;
@@ -215,10 +238,17 @@ export default function DroneSimulator() {
     go(program);
     // on a phone the flight comes to the top of the window, under the site's header (never on the desktop layout)
     if (!matches(DESKTOP)) flightRef.current?.scrollIntoView({ block: 'start', behavior: matches(REDUCED_MOTION) ? 'auto' : 'smooth' });
+    // the focus leaves the button (now Finished) for the flight area: a Space or an Enter meant for the drone does not end the run
+    flightRef.current?.focus({ preventScroll: true });
   };
   const onRestart = () => {
     // (the button is off while the drone flies; a press that comes as it takes off is refused all the same)
-    if (!act('restart') && simRef.current.status === 'running') showNote(notes.restartFlying);
+    if (!act('restart')) {
+      if (simRef.current.status === 'running') showNote(notes.restartFlying);
+      return;
+    }
+    // the focus leaves the button for the flight area, as at Go: a Space meant for the drone is no second restart (-5 again)
+    flightRef.current?.focus({ preventScroll: true });
   };
   const changeKind = (next: RunKind) => {
     if (controls.kindLocked || next === kind) return;
@@ -352,13 +382,14 @@ export default function DroneSimulator() {
             {controls.speed.shown && <SpeedSwitch speed={speed} enabled={controls.speed.enabled} onSpeed={setSpeed} />}
           </div>
 
-          <section ref={flightRef} className="drone-flight" aria-label={DRONE_WORDS.flightRegion}>
+          <section ref={flightRef} className="drone-flight" tabIndex={-1} aria-label={DRONE_WORDS.flightRegion}>
             <RunButtons
               controls={controls}
+              programFlies={snapshot.doubled}
               onPrimary={onPrimary}
               onTakeOff={() => act('take-off')}
               onLand={() => act('land')}
-              onStop={() => act('stop')}
+              onStop={stop}
               onRestart={onRestart}
             />
             <DroneStage simRef={simRef} subscribeFrame={subscribeFrame} snapshot={snapshot} camera={camera} onCamera={setCamera} fieldWordsId={fieldWordsId} />

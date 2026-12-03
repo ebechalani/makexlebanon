@@ -5,7 +5,10 @@
  * keys; and, in a document (jsdom, when it is installed - the tests are skipped without it), the one
  * listener: a widget that used a key first, a pop-up of the block editor in the page's body, the
  * site's menu outside the flight part, a key held across Go, a key let go outside the flight part,
- * modifiers, repeats, leaving the window - and a real run flown with the keys.
+ * modifiers, repeats, leaving the window - and a real run flown with the keys. And what the reviews
+ * of the screen found: Space or Enter after Go pressed Finished, Space scrolled the stage away, a key
+ * aimed at the block editor flew nothing without a word, a key held through Stop flew again with the
+ * next key, and a key held from one run into the next counted again.
  *
  * Run with:  npm run test:sim
  */
@@ -90,8 +93,9 @@ function makeDocument(): JsdomWindow | null {
     '<nav class="site-menu"><a href="#" id="menu">Menu</a></nav>' +
     '<div class="drone-app"><div class="drone-screen">' +
     '<div class="drone-left"><div class="drone-options"><div role="radiogroup" id="kinds" tabindex="0"></div></div>' +
-    '<div class="drone-flight"><button id="go">Go</button><div id="stage" tabindex="0"></div><div id="busy" tabindex="0"></div></div></div>' +
-    '<div class="drone-program"><div data-drone-editor="" id="editor" tabindex="0"></div></div>' +
+    '<section class="drone-flight" id="flight" tabindex="-1"><button id="go">Go</button><div id="stage" tabindex="0"></div><div id="busy" tabindex="0"></div></section></div>' +
+    '<div class="drone-program"><div role="toolbar"><button id="save">Save</button><input id="name"></div>' +
+    '<div data-drone-editor="" id="editor" tabindex="0"></div><div role="dialog" id="examples"><button id="close">Close</button></div></div>' +
     '</div></div>' +
     '<div class="blocklyDropDownDiv" id="dropdown" tabindex="0"></div>' +
     '</body>';
@@ -104,6 +108,7 @@ interface Recorder extends KeyHandlers {
   given: Sticks[];
   actions: KeyAction[];
   notYets: number;
+  elsewheres: number;
 }
 function recorder(): Recorder {
   const r: Recorder = {
@@ -111,10 +116,12 @@ function recorder(): Recorder {
     given: [],
     actions: [],
     notYets: 0,
+    elsewheres: 0,
     running: () => r.isRunning,
     sticks: (sticks) => void r.given.push(sticks),
     action: (action) => void r.actions.push(action),
     notYet: () => void r.notYets++,
+    elsewhere: () => void r.elsewheres++,
   };
   return r;
 }
@@ -300,4 +307,131 @@ test('in a document, a real run flown with the keys: T takes off, W climbs, L la
   assert.equal(coded.doubled, true);
   key(win, stage, 'keydown', 'KeyA');
   assert.deepEqual([coded.control, coded.doubled], ['pilot', false]);
+});
+
+// =============================================================================================
+// What the reviews of the screen found (each test failed before its fix)
+// =============================================================================================
+
+test('in a document, while the run runs: Space, Enter and the paging keys aimed at the page or at the flight area do nothing - no Finished, no scrolled stage; aimed at a button they press it', (t) => {
+  const win = makeDocument();
+  if (!win) return t.skip('jsdom is not installed');
+  const doc = win.document;
+  const r = recorder();
+  attachKeys(doc, r);
+  const flight = doc.getElementById('flight') as HTMLElement;
+  const go = doc.getElementById('go') as HTMLElement;
+  const quiet = ['Space', 'Enter', 'NumpadEnter', 'PageUp', 'PageDown', 'Home', 'End'];
+  // before Go they are the page's: Space scrolls, Enter presses
+  for (const code of quiet) assert.equal(key(win, doc.body, 'keydown', code).defaultPrevented, false, `${code} before Go`);
+  r.isRunning = true;
+  // the screen gives the flight area the focus at Go; with a click on a button that then turns off, the focus falls to the page
+  for (const target of [flight, doc.body]) {
+    for (const code of quiet) assert.equal(key(win, target, 'keydown', code).defaultPrevented, true, `${code} on ${target === flight ? 'the flight area' : 'the page'}`);
+  }
+  // a button that has the focus (Tab to it): Space and Enter press it
+  assert.equal(key(win, go, 'keydown', 'Space').defaultPrevented, false);
+  assert.equal(key(win, go, 'keydown', 'Enter').defaultPrevented, false);
+  // ... and the site's menu keeps its keys
+  assert.equal(key(win, doc.getElementById('menu') as HTMLElement, 'keydown', 'Space').defaultPrevented, false);
+  // none of them flies or acts
+  assert.deepEqual([r.given, r.actions, r.notYets], [[], [], 0]);
+  // the flight keys still fly from the flight area
+  key(win, flight, 'keydown', 'ArrowUp');
+  assert.deepEqual(last(r), { ...NO_STICKS, pitch: DRONE.KEY_SHARE });
+  // after the end Space is the page's again
+  r.isRunning = false;
+  assert.equal(key(win, flight, 'keydown', 'Space').defaultPrevented, false);
+});
+
+test('in a document, while the run runs: a flight key, T, L or Escape aimed at the program column says so (once a press) and flies nothing; not a field to type in, not a window, not before Go', (t) => {
+  const win = makeDocument();
+  if (!win) return t.skip('jsdom is not installed');
+  const doc = win.document;
+  const r = recorder();
+  attachKeys(doc, r);
+  const editor = doc.getElementById('editor') as HTMLElement;
+  // before Go: the editor's keys are its own, nothing is said
+  key(win, editor, 'keydown', 'ArrowUp');
+  key(win, editor, 'keydown', 'KeyT');
+  assert.deepEqual([r.elsewheres, r.notYets], [0, 0]);
+  r.isRunning = true;
+  for (const code of ['ArrowUp', 'KeyW', 'KeyT', 'KeyL', 'Escape']) key(win, editor, 'keydown', code);
+  assert.equal(r.elsewheres, 5);
+  // a held key's repeats are not said again; Shift, Space or a letter of no use is no flight key
+  key(win, editor, 'keydown', 'ArrowUp', { repeat: true });
+  for (const code of ['ShiftLeft', 'Space', 'KeyQ']) key(win, editor, 'keydown', code);
+  assert.equal(r.elsewheres, 5);
+  // the toolbar of the program column too
+  key(win, doc.getElementById('save') as HTMLElement, 'keydown', 'ArrowRight');
+  assert.equal(r.elsewheres, 6);
+  // a key the editor used itself (the block editor takes the arrows and T for its own moves): said all the same
+  editor.addEventListener('keydown', (event) => event.code === 'KeyS' && event.preventDefault());
+  assert.equal(key(win, editor, 'keydown', 'KeyS').defaultPrevented, true);
+  assert.equal(r.elsewheres, 7);
+  // a field to type in, a window (the Examples), a modifier: nothing said
+  key(win, doc.getElementById('name') as HTMLElement, 'keydown', 'KeyW');
+  key(win, doc.getElementById('close') as HTMLElement, 'keydown', 'Escape');
+  key(win, editor, 'keydown', 'KeyW', { ctrlKey: true });
+  assert.equal(r.elsewheres, 7);
+  // and nothing flew
+  assert.deepEqual([r.given, r.actions], [[], []]);
+});
+
+test('in a document: Escape lets go of the held flight keys - a key still down after Stop flies again only when pressed again; Shift stays held', (t) => {
+  const win = makeDocument();
+  if (!win) return t.skip('jsdom is not installed');
+  const doc = win.document;
+  const r = recorder();
+  attachKeys(doc, r);
+  r.isRunning = true;
+  const stage = doc.getElementById('stage') as HTMLElement;
+  key(win, stage, 'keydown', 'ShiftLeft');
+  key(win, stage, 'keydown', 'ArrowUp');
+  assert.deepEqual(last(r), { ...NO_STICKS, pitch: DRONE.FINE_SHARE });
+  // Escape with the arrow still held: the sticks let go first, then the Stop
+  key(win, stage, 'keydown', 'Escape');
+  assert.deepEqual([last(r), r.actions], [NO_STICKS, ['stop']]);
+  // the arrow's repeats fly nothing; W pressed: up only (slow: Shift is still held), not forward again
+  key(win, stage, 'keydown', 'ArrowUp', { repeat: true });
+  key(win, stage, 'keydown', 'KeyW');
+  assert.deepEqual(last(r), { ...NO_STICKS, throttle: DRONE.FINE_SHARE });
+  // the arrow pressed again: forward again
+  key(win, stage, 'keyup', 'ArrowUp');
+  key(win, stage, 'keydown', 'ArrowUp');
+  assert.deepEqual(last(r), { ...NO_STICKS, throttle: DRONE.FINE_SHARE, pitch: DRONE.FINE_SHARE });
+  // T and L leave the held keys alone
+  key(win, stage, 'keydown', 'KeyL');
+  assert.deepEqual(last(r), { ...NO_STICKS, throttle: DRONE.FINE_SHARE, pitch: DRONE.FINE_SHARE });
+});
+
+test('in a document: forget() at Go - a key still down from the run before never counts in the next run, even when another key comes', (t) => {
+  const win = makeDocument();
+  if (!win) return t.skip('jsdom is not installed');
+  const doc = win.document;
+  const r = recorder();
+  const keys = attachKeys(doc, r);
+  const stage = doc.getElementById('stage') as HTMLElement;
+  // run 1: W held, D pressed and let go (W's repeats stop: no keydown of W comes any more)
+  r.isRunning = true;
+  key(win, stage, 'keydown', 'KeyW');
+  key(win, stage, 'keydown', 'KeyD');
+  key(win, stage, 'keyup', 'KeyD');
+  assert.deepEqual(last(r), { ...NO_STICKS, throttle: DRONE.KEY_SHARE });
+  // the run ends with W still down, and no key comes before the next Go; at Go the screen calls forget()
+  r.isRunning = false;
+  keys.forget();
+  r.isRunning = true;
+  // run 2: only Shift is pressed - W does not come back
+  key(win, stage, 'keydown', 'ShiftLeft');
+  assert.deepEqual(last(r), NO_STICKS);
+  // W pressed again: it flies
+  key(win, stage, 'keyup', 'KeyW');
+  key(win, stage, 'keydown', 'KeyW');
+  assert.deepEqual(last(r), { ...NO_STICKS, throttle: DRONE.FINE_SHARE });
+  // what attachKeys gives back still takes the listeners off
+  keys();
+  const count = r.given.length;
+  key(win, stage, 'keydown', 'KeyS');
+  assert.equal(r.given.length, count);
 });

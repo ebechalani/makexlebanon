@@ -16,8 +16,8 @@
  * (in a column that scrolls, an editor that only fills its box would be 0 px tall).
  *
  * PHONE HELD SIDEWAYS (under 64rem wide and under 35rem high): the flight deck - a pad on each side
- * of the stage, the run buttons above it and the banner under it, all within the window under the
- * site's header (Go scrolls the flight to the top of the window).
+ * of the stage, the run buttons above it and the banner under all three, all within the window
+ * under the site's header (Go scrolls the flight to the top of the window).
  *
  * DESKTOP (from 64rem): two columns as tall as the window. On the left the switches, the flight,
  * the key hint and the sections, which scroll; on the right the block editor. On a touch screen of
@@ -31,7 +31,7 @@
 .drone-app {
   /* the numbers of the screen (design 6.2) */
   --drone-buttons: 52px; /* the row of run buttons */
-  --drone-banner: 44px; /* the banner, two lines */
+  --drone-banner: 47px; /* the banner: room for two lines (2 x 18.2 px, the padding and the border), so it does not grow */
   --drone-pad: 132px; /* a touch pad */
   --drone-knob: 52px; /* its knob */
   --drone-gauge: 28px; /* the height gauge along the left edge of the stage */
@@ -75,6 +75,10 @@
   gap: 6px 10px;
   /* Go brings the flight to the top of the window: under the site's header, not behind it */
   scroll-margin-top: var(--mbot2-site-header);
+}
+/* Go gives the flight area the focus (a Space meant for the drone is then no Finished): an area, not a control - no ring */
+.drone-flight:focus {
+  outline: none;
 }
 
 .drone-buttons {
@@ -189,7 +193,8 @@
   pointer-events: none;
 }
 
-/* the banner: one sentence, three lines at most on a phone held upright, two elsewhere */
+/* the banner: one sentence, three lines at most on a phone held upright, two elsewhere; always as tall as its lines can be,
+   so that a longer sentence never moves the pads under the thumbs */
 .drone-banner {
   grid-area: banner;
   display: flex;
@@ -227,6 +232,12 @@
   line-clamp: 3;
   overflow: hidden;
   animation: drone-fade-in 160ms ease-out;
+}
+/* a phone or a tablet held upright, with the pads under the banner: room for three lines (3 x 18.2 px, the padding, the border) */
+@media (max-width: 63.999rem) {
+  .drone-app[data-pads] .drone-banner {
+    min-height: 65px;
+  }
 }
 @keyframes drone-fade-in {
   from {
@@ -335,9 +346,12 @@
   }
 }
 
-/* the focus of the screen's own controls, on the dark stage too */
+/* the focus of the screen's own controls: dark blue on the light page (5.5 : 1), light blue on the dark stage */
 .drone-buttons > button:focus-visible,
-.drone-options [role='radio']:focus-visible,
+.drone-options [role='radio']:focus-visible {
+  outline: 2px solid var(--color-brand-700, #00699d);
+  outline-offset: 2px;
+}
 .drone-stage [role='radio']:focus-visible {
   outline: 2px solid var(--color-brand-400, #2cc4ff);
   outline-offset: 2px;
@@ -350,10 +364,12 @@
        or narrower, when the window is too narrow for it and the two pads */
     --drone-deck: min(calc((var(--mbot2-window) - var(--drone-buttons) - 32px - 12px) * 16 / 9), calc(100vw - 48px - 2 * var(--drone-pad)));
     grid-template-columns: var(--drone-pad) var(--drone-deck) var(--drone-pad);
+    /* the banner under the pads too: as wide as the deck, its two small lines hold every sentence (under the stage alone a
+       phone 667 to 740 px wide cut the longer ones) */
     grid-template-areas:
       'padl buttons padr'
       'padl stage padr'
-      'padl banner padr';
+      'banner banner banner';
     justify-content: center;
     gap: 6px 12px;
   }
@@ -361,7 +377,8 @@
     height: var(--drone-buttons);
     min-height: 0;
   }
-  .drone-banner {
+  .drone-banner,
+  .drone-app[data-pads] .drone-banner {
     height: 32px;
     min-height: 0;
     padding: 2px 8px;
@@ -405,7 +422,7 @@
     line-clamp: 2;
   }
   /* a touch screen this wide (a tablet held sideways): the pads under the stage, and the stage small enough for all of it
-     (25rem = the 3rem title row + 22rem for the switches 48, the buttons 52, the banner 44, the pads 132 with their labels
+     (25rem = the 3rem title row + 22rem for the switches 48, the buttons 52, the banner 47, the pads 132 with their labels
      18, the gaps and the padding) */
   .drone-app[data-pads] .drone-stage {
     width: min(100%, calc((var(--mbot2-window) - 25rem) * 16 / 9));

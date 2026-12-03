@@ -80,8 +80,10 @@ export const DRONE_WORDS = {
     land: 'Land',
     landHint: 'Go straight down and stop the motors (key L). It never costs the doubling.',
     stop: 'Stop',
-    // (true in every state: Stop holds a flying drone where it is, but a landing goes on and a drone on the ground stays there)
-    stopHint: 'Stop (key Esc): the program stops, a flying drone hovers, a landing goes on. It never costs the doubling.',
+    // (true in every state: Stop holds a flying drone where it is, but a landing goes on and a drone on the ground stays there;
+    // in the pilot's hands Stop lets go of the sticks, while the program flies it stops the program)
+    stopHint: 'Stop (key Esc): a flying drone hovers where it is, a landing goes on. The run goes on.',
+    stopHintCoded: 'Stop (key Esc): the program stops, a flying drone hovers, a landing goes on. It never costs the doubling.',
     restart: 'Restart',
     restartBadge: `−${RESTART_POINTS}`,
     restartHint: `Back to the start pad, ${RESTART_POINTS} points off; the clock keeps running. Only when the drone is not flying.`,
@@ -103,14 +105,19 @@ export const DRONE_WORDS = {
   keysHint: 'Keys: W S up and down · A D turn · arrows fly · T take off · L land · Shift slow · Esc stop',
   keysHintCoded: 'In a coded run, a flight key, or T on the ground, makes you the pilot: the run is then no longer doubled.',
   banner: {
-    readyManual: 'Manual run: press Go, then T (or Take off). Fly through the windows, make the red balls fall, land on the H.',
-    readyManualTouch: 'Manual run: press Go, then Take off. Fly with the two sticks: through the windows, red balls down, land on the H.',
+    // (a red ball falls from the air of the propellers: the drone hovers just above it - the Rules window has the numbers)
+    readyManual: 'Manual run: press Go, then T (or Take off). Fly through the windows, hover just above the red balls, land on the H.',
+    readyManualTouch: 'Manual run: press Go, then Take off. Fly with the two sticks through the windows, hover just above the red balls, land on the H.',
     readyCoded: 'Coded run: press Go and your blocks fly the drone. If nobody steers, the score is doubled.',
     onPad: 'Take off with T (or the Take off button).',
     onPadTouch: 'Press Take off.',
-    flying: `Fly through windows ${FIRST_WINDOW} to ${LAST_WINDOW}, make the red balls fall, then land on the H (key L, or Land).`,
-    flyingTouch: `Fly through windows ${FIRST_WINDOW} to ${LAST_WINDOW}, make the red balls fall, then land on the H (Land).`,
+    // (back on the start pad after a take-off - a restart, or a landing there: a restart would only cost points)
+    onPadAgain: 'Take off again with T (or the Take off button).',
+    onPadAgainTouch: 'Press Take off to fly again.',
+    flying: `Fly through windows ${FIRST_WINDOW} to ${LAST_WINDOW} in order, hover just above each red ball, then land on the H (key L, or Land).`,
+    flyingTouch: `Fly through windows ${FIRST_WINDOW} to ${LAST_WINDOW} in order, hover just above each red ball, then land on the H (Land).`,
     onGround: `On the ground. Take off again, or press Restart (−${RESTART_POINTS} points).`,
+    onRest: `The drone rests on a frame or the rail. Take off again, or press Restart (−${RESTART_POINTS} points).`,
     programFlies: 'Your program flies the drone. Land and Stop are always allowed: they keep the doubling.',
     // (the program has ended by itself: the drone hovers, lands, or stands)
     programEndedFlying: 'Your program has ended and the drone hovers. Land it, or press Finished.',
@@ -119,12 +126,17 @@ export const DRONE_WORDS = {
     // (the pilot stopped the program with Stop or Land: the same three cases)
     stopped: 'Stopped: the program has ended and the drone hovers. Land it, or press Finished.',
     stoppedLanding: 'Stopped: the program has ended and the drone lands.',
-    stoppedGround: `Stopped: the program has ended and the drone is on the ground. Press Finished, or Restart to run it again (−${RESTART_POINTS} points).`,
+    // (the drone stands with its motors stopped: on the floor, on a pad, or on a frame or the rail)
+    stoppedGround: `Stopped: the program has ended. Press Finished, or Restart to run it again (−${RESTART_POINTS} points).`,
     runOver: (total: number, doubled: boolean, subtotal: number): string =>
       `Score: ${total} points${doubled ? ` (${subtotal} doubled)` : ''}. Press New run to fly again.`,
   },
   notes: {
     goFirst: 'Press Go first: the clock starts at Go.',
+    // (a flight key aimed at the block editor while the pilot flies: the blocks have the keys there)
+    keysElsewhere: 'The keys now go to the blocks: click the field to fly with them.',
+    // (Stop in the pilot's hands: the sticks let go, and a key still held flies again only when pressed again)
+    pilotStopped: 'Stopped: the drone hovers where it is. Steer again to fly on.',
     restartFlying: 'Restart works only when the drone is not flying: land first.',
     nothingToRun: 'Nothing to run yet: snap blocks under "when the run starts", or choose Manual.',
     editorLoading: 'The block editor is still loading. Try again in a moment.',
@@ -161,7 +173,10 @@ export function droneSheetWords(coded: boolean): ScreenWords {
     goals: 'missions',
     goalsShort: 'done',
     sheetNotesHeading: coded ? 'Penalties and doubling' : 'Penalties',
-    sheetNote: 'The score is what the field is worth right now; the balls count as they are when the run ends. It never goes below 0.',
+    // (the time row: a run that ends anywhere but on the helipad has the full run time, as the Rules window says)
+    sheetNote:
+      'The score is what the field is worth right now; the balls count as they are when the run ends. It never goes below 0. ' +
+      `A run that does not end on the helipad has a time of ${formatClock(DRONE.RUN_SECONDS)}.`,
   });
 }
 

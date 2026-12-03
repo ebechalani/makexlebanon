@@ -19,9 +19,20 @@
  *      the title row, not the program column;
  *   4. it is not aimed inside something that takes keys (ignoresKeys).
  * A key held across Go never counts until it is pressed again: a flight key joins the held keys
- * only by a keydown that is not a repeat, and only while the run runs. A keyup lets go of its key
- * wherever it is aimed, and leaving the window (blur, or the page hidden) lets go of every key, so
- * no key stays stuck.
+ * only by a keydown that is not a repeat, and only while the run runs, and at Go the screen lets
+ * the listener forget the keys still held from the run before (forget()). Escape lets go of the
+ * held flight keys too: after a Stop a key still down flies again only when pressed again. A keyup
+ * lets go of its key wherever it is aimed, and leaving the window (blur, or the page hidden) lets
+ * go of every key, so no key stays stuck.
+ *
+ * TWO MORE THINGS WHILE THE RUN RUNS:
+ *   - Space, Enter and the paging keys aimed at the page or at the flight area itself do nothing:
+ *     they would press the button that had the focus last (Finished) or scroll the stage away
+ *     (the screen gives the focus to the flight area at Go). Aimed at a button, they press it.
+ *   - A flight key, T, L or Escape aimed at the program column (the block editor, its toolbar)
+ *     does not fly: the blocks have the keys there. The listener tells the screen (elsewhere()),
+ *     which says so while the pilot flies - also when the editor used the key itself (filter 1
+ *     comes after this: the block editor takes the arrows and T for its own moves).
  *
  * Plain TypeScript: the key map and the filters run under Node; attachKeys needs a Document (the
  * browser's, or jsdom's in the tests).
@@ -70,6 +81,14 @@ const TAKES_KEYS =
   'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="radiogroup"], [data-drone-editor], .blocklyDropDownDiv, .blocklyWidgetDiv';
 /** The part of the screen the flight's keys belong to (the options, the flight, the key hint and the sections). */
 const FLIGHT_PART = '.drone-left';
+/** The flight area (the run buttons, the stage, the banner, the pads): the screen gives it the focus at Go. */
+const FLIGHT_AREA = '.drone-flight';
+/** The program column: the block editor and its toolbar. */
+const PROGRAM_PART = '.drone-program';
+/** What takes typed keys in the program column (a key there is no flight key anyone meant). */
+const TYPES_KEYS = 'input, textarea, select, [contenteditable="true"], [role="dialog"]';
+/** Keys that would press the focused button or scroll the page: while the run runs, aimed at the page or at the flight area itself, nothing. */
+const QUIET_KEYS = new Set<string>(['Space', 'Enter', 'NumpadEnter', 'PageUp', 'PageDown', 'Home', 'End']);
 
 /** Something an event can be aimed at that knows where it stands in the page (an element). */
 type Placed = { closest(selectors: string): unknown };
@@ -90,15 +109,24 @@ export interface KeyHandlers {
   action(action: KeyAction): void;
   /** a flight key or T before Go or after the end (the screen says notes.goFirst before Go, nothing after the end) */
   notYet(): void;
+  /** a flight key, T, L or Escape aimed at the program column while the run runs (once a press): the blocks have the keys there */
+  elsewhere?(): void;
+}
+
+/** What attachKeys gives back: call it to take the listeners off; forget() lets go of the held keys without a word (at Go). */
+export interface KeyListeners {
+  (): void;
+  /** a key still down from the run before never counts in the next one (it flies again when pressed again) */
+  forget(): void;
 }
 
 /**
  * The one listener of the flight's keys: keydown and keyup on the document, blur on its window,
  * visibilitychange on the document itself (the browser fires it at the document, and it bubbles on
  * to the window, where design 6.4 names it: the same event either way). Returns what takes them
- * off again (the screen calls it in one effect).
+ * off again (the screen calls it in one effect), with forget() for Go.
  */
-export function attachKeys(doc: Document, handlers: KeyHandlers): () => void {
+export function attachKeys(doc: Document, handlers: KeyHandlers): KeyListeners {
   const held = new Set<string>();
   const send = (): void => handlers.sticks(keySticks(held, FINE_KEYS.some((code) => held.has(code))));
   /** let go of every key (a key held from an earlier run never counts in the next one) */
@@ -107,16 +135,37 @@ export function attachKeys(doc: Document, handlers: KeyHandlers): () => void {
     held.clear();
     send();
   };
+  /** let go of the held flight keys (Escape); Shift stays held */
+  const releaseFlight = (): void => {
+    let changed = false;
+    for (const code of FLIGHT) if (held.delete(code)) changed = true;
+    if (changed) send();
+  };
   const belongsToFlight = (target: EventTarget | null): boolean => target === doc.body || (isPlaced(target) && target.closest(FLIGHT_PART) !== null);
+  /** the page itself, or the flight area itself (which has the focus from Go on) */
+  const quietTarget = (target: EventTarget | null): boolean => target === doc.body || (isPlaced(target) && target.closest(FLIGHT_AREA) === target);
+  const inProgram = (target: EventTarget | null): boolean => isPlaced(target) && target.closest(PROGRAM_PART) !== null && target.closest(TYPES_KEYS) === null;
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const running = handlers.running();
     if (!running) releaseAll();
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (!belongsToFlight(event.target) || ignoresKeys(event.target)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const code = event.code;
     const flight = FLIGHT.has(code);
     const action = actionOf(code);
+    if (running && (flight || action !== null) && inProgram(event.target)) {
+      // (the blocks have the keys there: the screen says so while the pilot flies - also for a key the editor
+      // used itself, as it does the arrows and T)
+      if (!event.repeat) handlers.elsewhere?.();
+      return;
+    }
+    if (event.defaultPrevented) return;
+    if (!belongsToFlight(event.target) || ignoresKeys(event.target)) return;
+    if (running && QUIET_KEYS.has(code) && quietTarget(event.target)) {
+      // (not Finished by a Space meant for the drone, not the stage scrolled away)
+      event.preventDefault();
+      return;
+    }
     if (!running) {
       // (L and Escape do nothing before Go; a held arrow does not scroll the page either)
       if (flight || action === 'take-off') {
@@ -136,6 +185,8 @@ export function attachKeys(doc: Document, handlers: KeyHandlers): () => void {
     }
     if (action !== null && !event.repeat) {
       event.preventDefault();
+      // Stop lets go of the held flight keys: a key still down after it flies again only when pressed again
+      if (action === 'stop') releaseFlight();
       handlers.action(action);
     }
   };
@@ -147,10 +198,11 @@ export function attachKeys(doc: Document, handlers: KeyHandlers): () => void {
   doc.addEventListener('keyup', onKeyUp);
   view?.addEventListener('blur', releaseAll);
   doc.addEventListener('visibilitychange', releaseAll);
-  return () => {
+  const detach = (): void => {
     doc.removeEventListener('keydown', onKeyDown);
     doc.removeEventListener('keyup', onKeyUp);
     view?.removeEventListener('blur', releaseAll);
     doc.removeEventListener('visibilitychange', releaseAll);
   };
+  return Object.assign(detach, { forget: (): void => held.clear() });
 }

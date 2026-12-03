@@ -14,9 +14,13 @@
  *          the drone on the ground, motors stopped                        -> programEndedGround / stoppedGround
  *        the pilot flies (a manual run, or after a takeover):
  *          on the start pad before any take-off                           -> onPad (onPadTouch on touch)
+ *          on the start pad after a take-off (a restart, or landed there) -> onPadAgain (onPadAgainTouch)
  *          in the air                                                     -> flying (flyingTouch)
+ *          resting on a frame or the rail                                 -> onRest
  *          landed anywhere else                                           -> onGround
- *   4. the run is over: the referee's end sentence (endText) and the score;
+ *   4. the run is over: the referee's end sentence and the score - in a doubled run without the
+ *      referee's doubling sentence, which the score repeats ("Score: 80 points (40 doubled)"), so
+ *      that the banner keeps to its lines on a phone (the score sheet shows the whole endText);
  *   5. before Go: readyManual / readyManualTouch / readyCoded.
  *
  * The referee's sentences are never copied here: rule 2 shows them as the referee said them, and
@@ -25,6 +29,7 @@
  * Plain TypeScript (no DOM, no React), so it is tested under Node.
  */
 import type { ScoreReport } from '../../core/types';
+import { REFEREE_WORDS } from '../../drone/referee';
 import type { DroneSnapshot } from './run-state';
 import { DRONE_WORDS } from './words';
 
@@ -76,12 +81,19 @@ export function bannerSentence(input: BannerInput): string {
       return stopped ? words.stopped : words.programEndedFlying;
     }
     if (s.mode !== 'landed') return touch ? words.flyingTouch : words.flying;
-    if (s.field.where === 'start-pad' && !tookOff(s.score)) return touch ? words.onPadTouch : words.onPad;
-    return words.onGround;
+    if (s.field.where === 'start-pad') {
+      if (!tookOff(s.score)) return touch ? words.onPadTouch : words.onPad;
+      return touch ? words.onPadAgainTouch : words.onPadAgain;
+    }
+    return s.field.where === 'obstacle' ? words.onRest : words.onGround;
   }
   if (s.status === 'finished') {
-    const over = words.runOver(s.score.total, s.doubled, subtotalOf(s.score));
-    return s.endText ? `${s.endText} ${over}` : over;
+    const subtotal = subtotalOf(s.score);
+    const over = words.runOver(s.score.total, s.doubled, subtotal);
+    // (the referee's doubling sentence ends endText in a doubled run: the score says it again)
+    const doubling = s.doubled ? ` ${REFEREE_WORDS.doubledTotal(subtotal, s.score.total)}` : '';
+    const end = doubling !== '' && s.endText?.endsWith(doubling) ? s.endText.slice(0, -doubling.length) : s.endText;
+    return end ? `${end} ${over}` : over;
   }
   if (s.kind === 'coded') return words.readyCoded;
   return touch ? words.readyManualTouch : words.readyManual;

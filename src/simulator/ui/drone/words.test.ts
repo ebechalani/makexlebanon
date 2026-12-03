@@ -127,8 +127,11 @@ test('6.11: the run buttons and their hints - Stop and Take off say what is true
   assert.equal(b.takeOffHint, 'Start the motors and climb to 80 cm above the floor, or at least 20 cm higher from the top of a frame or the rail (key T).');
   assert.equal(b.landHint, 'Go straight down and stop the motors (key L). It never costs the doubling.');
   // (design-b, open point: "hover where you are" was true only in the air - Stop leaves a landing alone, and a drone on the ground stays there)
-  assert.equal(b.stopHint, 'Stop (key Esc): the program stops, a flying drone hovers, a landing goes on. It never costs the doubling.');
-  assert.doesNotMatch(b.stopHint, /hover where you are/);
+  // two hints, as the key hints (review): the pilot's Stop lets go of the sticks - no program, no doubling to speak of
+  assert.equal(b.stopHint, 'Stop (key Esc): a flying drone hovers where it is, a landing goes on. The run goes on.');
+  assert.equal(b.stopHintCoded, 'Stop (key Esc): the program stops, a flying drone hovers, a landing goes on. It never costs the doubling.');
+  for (const hint of [b.stopHint, b.stopHintCoded]) assert.doesNotMatch(hint, /hover where you are/);
+  assert.doesNotMatch(b.stopHint, /program|doubl/);
   assert.equal(b.restartBadge, '−5');
   assert.equal(b.restartBadge, `−${RESTART}`);
   assert.equal(b.restartHint, 'Back to the start pad, 5 points off; the clock keeps running. Only when the drone is not flying.');
@@ -160,23 +163,29 @@ test('6.11: the chips, the stage, the sticks, the key hints and the regions', ()
 
 test('6.11: the banner, with a sentence for every state of the drone after the program (design-b: landing, and stopped on the ground)', () => {
   const b = W.banner;
-  assert.equal(b.readyManual, 'Manual run: press Go, then T (or Take off). Fly through the windows, make the red balls fall, land on the H.');
-  assert.equal(b.readyManualTouch, 'Manual run: press Go, then Take off. Fly with the two sticks: through the windows, red balls down, land on the H.');
+  assert.equal(b.readyManual, 'Manual run: press Go, then T (or Take off). Fly through the windows, hover just above the red balls, land on the H.');
+  assert.equal(b.readyManualTouch, 'Manual run: press Go, then Take off. Fly with the two sticks through the windows, hover just above the red balls, land on the H.');
   assert.equal(b.readyCoded, 'Coded run: press Go and your blocks fly the drone. If nobody steers, the score is doubled.');
   assert.equal(b.onPad, 'Take off with T (or the Take off button).');
   assert.equal(b.onPadTouch, 'Press Take off.');
-  assert.equal(b.flying, 'Fly through windows 1 to 4, make the red balls fall, then land on the H (key L, or Land).');
-  assert.equal(b.flyingTouch, 'Fly through windows 1 to 4, make the red balls fall, then land on the H (Land).');
+  assert.equal(b.onPadAgain, 'Take off again with T (or the Take off button).');
+  assert.equal(b.onPadAgainTouch, 'Press Take off to fly again.');
+  assert.equal(b.flying, 'Fly through windows 1 to 4 in order, hover just above each red ball, then land on the H (key L, or Land).');
+  assert.equal(b.flyingTouch, 'Fly through windows 1 to 4 in order, hover just above each red ball, then land on the H (Land).');
   assert.equal(b.onGround, 'On the ground. Take off again, or press Restart (−5 points).');
+  assert.equal(b.onRest, 'The drone rests on a frame or the rail. Take off again, or press Restart (−5 points).');
   assert.equal(b.programFlies, 'Your program flies the drone. Land and Stop are always allowed: they keep the doubling.');
   assert.equal(b.programEndedFlying, 'Your program has ended and the drone hovers. Land it, or press Finished.');
   assert.equal(b.programEndedLanding, 'Your program has ended and the drone lands.');
   assert.equal(b.programEndedGround, 'Your program has ended. Press Finished, or Restart to run it again from the start pad (−5 points).');
   assert.equal(b.stopped, 'Stopped: the program has ended and the drone hovers. Land it, or press Finished.');
   assert.equal(b.stoppedLanding, 'Stopped: the program has ended and the drone lands.');
-  assert.equal(b.stoppedGround, 'Stopped: the program has ended and the drone is on the ground. Press Finished, or Restart to run it again (−5 points).');
+  // (the drone may stand on a pad, the floor, a frame or the rail - or not have taken off at all: no "on the ground", no "has landed")
+  assert.equal(b.stoppedGround, 'Stopped: the program has ended. Press Finished, or Restart to run it again (−5 points).');
   assert.equal(b.runOver(110, true, 55), 'Score: 110 points (55 doubled). Press New run to fly again.');
   assert.equal(b.runOver(80, false, 80), 'Score: 80 points. Press New run to fly again.');
+  // how a red ball falls, said where the pilot reads what to do (review: the screen never said it): hover just above it
+  for (const text of [b.readyManual, b.readyManualTouch, b.flying, b.flyingTouch]) assert.match(text, /hover just above (the red balls|each red ball)/);
   // "hovers" only in the two sentences of a drone that hovers
   for (const [key, text] of Object.entries(b)) {
     if (typeof text !== 'string' || !/hovers/.test(text)) continue;
@@ -187,6 +196,8 @@ test('6.11: the banner, with a sentence for every state of the drone after the p
 test('6.11: the notes and the program column', () => {
   const n = W.notes;
   assert.equal(n.goFirst, 'Press Go first: the clock starts at Go.');
+  assert.equal(n.keysElsewhere, 'The keys now go to the blocks: click the field to fly with them.');
+  assert.equal(n.pilotStopped, 'Stopped: the drone hovers where it is. Steer again to fly on.');
   assert.equal(n.restartFlying, 'Restart works only when the drone is not flying: land first.');
   assert.equal(n.nothingToRun, 'Nothing to run yet: snap blocks under "when the run starts", or choose Manual.');
   assert.equal(n.editorLoading, 'The block editor is still loading. Try again in a moment.');
@@ -220,7 +231,13 @@ test('the score sheet\'s words: a "run" of "missions", "Penalties" - "and doubli
   assert.equal(coded.sheetNotesHeading, 'Penalties and doubling');
   for (const words of [manual, coded]) {
     assert.deepEqual([words.match, words.goal, words.goals, words.goalsShort], ['run', 'mission', 'missions', 'done']);
-    assert.equal(words.sheetNote, 'The score is what the field is worth right now; the balls count as they are when the run ends. It never goes below 0.');
+    // (review: after "You said Finished at 0:13.5" the time row said 3:00.0 with no reason - the note under it says why)
+    assert.equal(
+      words.sheetNote,
+      'The score is what the field is worth right now; the balls count as they are when the run ends. It never goes below 0. ' +
+        'A run that does not end on the helipad has a time of 3:00.',
+    );
+    assert.ok(words.sheetNote?.endsWith(`a time of ${formatClock(DRONE.RUN_SECONDS)}.`));
     // (the rest is the shared default, unused on this screen)
     assert.equal(words.cleanLine, DEFAULT_WORDS.cleanLine);
   }
@@ -268,7 +285,7 @@ test('every number in the words is a number of DRONE or of the field (a new numb
   // where each one stands
   assert.match(W.buttons.takeOffHint, new RegExp(`climb to ${DRONE.TAKEOFF_HEIGHT} cm above the floor, or at least ${DRONE.TAKEOFF_MIN_CLIMB} cm higher`));
   assert.ok(W.buttons.newRunHint.endsWith(`the clock to ${formatClock(DRONE.RUN_SECONDS)}.`));
-  for (const text of [W.buttons.restartBadge, W.banner.onGround, W.banner.programEndedGround, W.banner.stoppedGround]) assert.ok(text.includes(`−${RESTART}`), text);
+  for (const text of [W.buttons.restartBadge, W.banner.onGround, W.banner.onRest, W.banner.programEndedGround, W.banner.stoppedGround]) assert.ok(text.includes(`−${RESTART}`), text);
   assert.ok(W.buttons.restartHint.includes(`${RESTART} points off`));
   assert.equal(W.doubledBadge, `×${DRONE.CODED_FACTOR}`);
 });
@@ -322,6 +339,7 @@ test('the key hint names exactly the keys of keys.ts, each for what it does', ()
   assert.match(W.buttons.takeOffHint, /\(key T\)/);
   assert.match(W.buttons.landHint, /\(key L\)/);
   assert.match(W.buttons.stopHint, /\(key Esc\)/);
+  assert.match(W.buttons.stopHintCoded, /\(key Esc\)/);
 });
 
 // =============================================================================================

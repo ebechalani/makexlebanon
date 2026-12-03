@@ -133,8 +133,9 @@ export function DroneStage({ simRef, subscribeFrame, snapshot, camera, onCamera,
       <RunPoints total={snapshot.score.total} max={snapshot.score.max} doubled={snapshot.doubled} />
       <CameraSwitch camera={camera} onCamera={onCamera} />
       <canvas ref={insetRef} className="drone-inset" aria-hidden="true" />
-      {/* the field in words: the description of the 3D view (not live: the banner speaks) */}
-      <p id={fieldWordsId} className="sr-only" data-field-words>
+      {/* the field in words: the description of the 3D view (not live: the banner speaks). Hidden, not only out of
+          sight: a screen reader reads it as the canvas's description, and not a second time as a paragraph */}
+      <p id={fieldWordsId} hidden data-field-words>
         {fieldInWords(snapshot.field)}
       </p>
     </div>

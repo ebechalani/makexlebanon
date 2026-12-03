@@ -8,8 +8,9 @@
  *   RunKindSwitch  Manual / Coded - locked while the run runs; after the end a choice is a new run
  *   SpeedSwitch    1x, 2x, 4x - the clock of a coded run while the program flies it
  *   CameraSwitch   Pilot / Chase - always enabled
- *   RunButtons     Go / Finished / New run (one button: it keeps the focus through its faces),
- *                  Take off, Land, Stop, Restart (-5)
+ *   RunButtons     Go / Finished / New run (one button with three faces; at Go the screen gives the
+ *                  focus to the flight area, so that a Space meant for the drone is no Finished),
+ *                  Take off, Land, Stop (its hint for the program's Stop or the pilot's), Restart (-5)
  *   RunClock       the run clock, red in the last CLOCK_RED_SECONDS
  *   RunPoints      a star, the points of the max, and the doubled badge of a coded run
  *
@@ -211,6 +212,8 @@ const PRIMARY: Readonly<Record<Controls['primary'], string>> = {
 
 export interface RunButtonsProps {
   controls: Controls;
+  /** the program flies the drone, or will at Go (a coded run nobody has steered): Stop stops the program then */
+  programFlies: boolean;
   onPrimary: () => void;
   onTakeOff: () => void;
   onLand: () => void;
@@ -226,12 +229,12 @@ function primaryFace(primary: Controls['primary']): { icon: ReactNode; word: str
   return { icon: <ResetIcon className="h-5 w-5 shrink-0" />, word: b.newRun, hint: b.newRunHint };
 }
 
-export function RunButtons({ controls, onPrimary, onTakeOff, onLand, onStop, onRestart }: RunButtonsProps) {
+export function RunButtons({ controls, programFlies, onPrimary, onTakeOff, onLand, onStop, onRestart }: RunButtonsProps) {
   const b = DRONE_WORDS.buttons;
   const face = primaryFace(controls.primary);
   return (
     <div className="drone-buttons">
-      {/* (one button with three faces: the focus stays on it from Go to Finished to New run) */}
+      {/* (one button with three faces: Go, Finished, New run) */}
       <button type="button" onClick={onPrimary} title={face.hint} data-primary={controls.primary} className={PRIMARY[controls.primary]}>
         {face.icon}
         {face.word}
@@ -246,7 +249,7 @@ export function RunButtons({ controls, onPrimary, onTakeOff, onLand, onStop, onR
         <LiftIcon down />
         {b.land}
       </button>
-      <button type="button" onClick={onStop} disabled={!controls.stop.enabled} title={b.stopHint} data-action="stop" className={PLAIN}>
+      <button type="button" onClick={onStop} disabled={!controls.stop.enabled} title={programFlies ? b.stopHintCoded : b.stopHint} data-action="stop" className={PLAIN}>
         <StopIcon className="h-4 w-4 shrink-0 text-rose-600" />
         {b.stop}
       </button>

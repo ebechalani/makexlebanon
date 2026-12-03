@@ -98,7 +98,8 @@ test('two parts: the rules in short, then "What this simulator assumes", each un
   assert.equal(DRONE_RULES_TEXT_LABEL, 'The rules of the drone run, and what this simulator assumes');
   assert.equal(
     DRONE_RULES.note,
-    'MakeX Lebanon 2027, Drone, open to all ages: the draft rules of 27 November 2026 in short. The run time, the scoring and the ranking are proposals the organiser has not confirmed yet.',
+    // (rules v2: "The run time, scoring, penalties and ranking below are proposed" - the penalties too, review)
+    'MakeX Lebanon 2027, Drone, open to all ages: the draft rules of 27 November 2026 in short. The run time, the scoring, the penalties and the ranking are proposals the organiser has not confirmed yet.',
   );
   assert.deepEqual([SEASON, RULES_DATE], [2027, '27 November 2026']);
   assert.equal(DRONE_ASSUMPTIONS.note, 'The rules leave these open, or a simulator has to fix them. They are not rules.');
@@ -160,7 +161,8 @@ test('part 1: the rules in short, word for word, each number from its constant',
     'The ball rail stands 100 cm in front of windows 3 and 4. Six balls of 7 cm sit on holders 95 cm high, 30 cm apart.',
     'From left to right, as the pilot sees them: red, blue, red, blue, red, blue.',
     'Before each run you choose: Manual (you fly the drone) or Coded (your program flies it).',
-    'In a coded run nobody steers after Go. If somebody steers, the run goes on as a manual run.',
+    // (rules v2: "... the run goes on as a manual run and the score is not doubled" - review)
+    'In a coded run nobody steers after Go. If somebody steers, the run goes on as a manual run and is not doubled.',
     'Pressing Land or Stop for safety is always allowed.',
     'The score of a coded run is doubled.',
     'Mission 1: fly through windows 1, 2, 3 and 4, in this order. The whole drone must pass through the opening while flying; either direction counts.',

@@ -363,11 +363,29 @@ test('the screen: Go in a coded run captures the program or says why not; the fl
   assert.match(screen, /if \(!editor \|\| !editorReady\) \{\s*showNote\(notes\.editorLoading\);\s*return;\s*\}/);
   assert.match(screen, /program = editor\.getProgram\(\);\s*if \(!hasRunnableScript\(program\)\) \{\s*showNote\(notes\.nothingToRun\);\s*return;\s*\}/);
   assert.match(screen, /go\(program\);\s*\/\/[^\n]*\n\s*if \(!matches\(DESKTOP\)\) flightRef\.current\?\.scrollIntoView\(\{ block: 'start', behavior: matches\(REDUCED_MOTION\) \? 'auto' : 'smooth' \}\);/);
+  // at Go the focus leaves the first button (now Finished) for the flight area, which takes it without a ring
+  // (review: a Space or an Enter meant for the drone ended the run, and a second one wiped it with New run)
+  assert.match(screen, /flightRef\.current\?\.scrollIntoView\([^\n]*\n\s*\/\/[^\n]*\n\s*flightRef\.current\?\.focus\(\{ preventScroll: true \}\);\n\s*\};/);
+  assert.ok(screen.includes('<section ref={flightRef} className="drone-flight" tabIndex={-1} aria-label={DRONE_WORDS.flightRegion}>'));
+  assert.match(withoutComments(read('drone.css')), /\.drone-flight:focus \{\s*outline: none;\s*\}/);
+  // ... and the keys still held from the run before are forgotten at Go (they fly again when pressed again)
+  assert.match(screen, /keysRef\.current\?\.forget\(\);\s*padSticksRef\.current = NO_STICKS;\s*keySticksRef\.current = NO_STICKS;/);
+  assert.match(screen, /const keys = attachKeys\(document, \{[\s\S]*?\}\);\s*keysRef\.current = keys;\s*return \(\) => \{\s*keysRef\.current = null;\s*keys\(\);\s*\};/);
+  // a flight key aimed at the block editor while the pilot flies: the banner says where the keys went (once a note's time)
+  assert.match(screen, /elsewhere: \(\) => \{[\s\S]*?if \(sim\.status !== 'running' \|\| sim\.control !== 'pilot' \|\| Date\.now\(\) - elsewhereSaidRef\.current < NOTE_SECONDS \* 1000\) return;\s*elsewhereSaidRef\.current = Date\.now\(\);\s*showNote\(notes\.keysElsewhere\);/);
+  // Stop by its button or by Escape: in the pilot's hands a flying drone hovers, and the banner says so
+  assert.match(screen, /const hovers = sim\.status === 'running' && sim\.control === 'pilot' && sim\.world\.drone\.mode === 'flying';\s*act\('stop'\);\s*if \(hovers\) showNote\(notes\.pilotStopped\);/);
+  assert.match(screen, /action: \(action\) => \{\s*if \(action === 'stop'\) stop\(\);\s*else act\(action\);\s*\}/);
+  assert.ok(screen.includes('onStop={stop}'));
+  // (a coded run nobody has steered - before Go too: the program flies it, and Stop stops the program)
+  assert.ok(screen.includes('programFlies={snapshot.doubled}'));
   assert.match(screen, /const DESKTOP = '\(min-width: 64rem\)';/);
   assert.match(screen, /notYet: \(\) => \{\s*if \(simRef\.current\.status === 'ready'\) showNote\(notes\.goFirst\);\s*\}/);
   // the pads and the keys fly together (design 6.5); a restart refused in the air is said
   assert.match(screen, /setSticks\(addSticks\(padSticksRef\.current, keySticksRef\.current\)\)/);
-  assert.match(screen, /if \(!act\('restart'\) && simRef\.current\.status === 'running'\) showNote\(notes\.restartFlying\);/);
+  assert.match(screen, /if \(!act\('restart'\)\) \{\s*if \(simRef\.current\.status === 'running'\) showNote\(notes\.restartFlying\);\s*return;\s*\}/);
+  // ... and a restart done gives the focus to the flight area, as Go does (a Space meant for the drone is no second restart)
+  assert.match(screen, /showNote\(notes\.restartFlying\);\s*return;\s*\}\s*\/\/[^\n]*\n\s*flightRef\.current\?\.focus\(\{ preventScroll: true \}\);\n\s*\};/);
   // an edit by hand during a coded run counts from the next run, said once
   assert.match(screen, /changesSaidRef\.current = true;\s*showNote\(notes\.changesNextRun\);/);
 });
@@ -391,7 +409,15 @@ test('the stylesheet: every class begins with "drone-"; the numbers of the scree
   assert.ok(classes.size >= 15, [...classes].join(' '));
   for (const name of classes) assert.ok(name.startsWith('drone-'), `.${name}`);
   // the numbers of the screen, and the wider gauge of the desktop
-  assert.match(css, /\.drone-app \{\s*--drone-buttons: 52px;\s*--drone-banner: 44px;\s*--drone-pad: 132px;\s*--drone-knob: 52px;\s*--drone-gauge: 28px;\s*\}/);
+  assert.match(css, /\.drone-app \{\s*--drone-buttons: 52px;\s*--drone-banner: 47px;\s*--drone-pad: 132px;\s*--drone-knob: 52px;\s*--drone-gauge: 28px;\s*\}/);
+  // the banner never grows (a longer sentence would move the pads under the thumbs): two lines of 14 px x 1.3, its padding
+  // and its border fit in 47 px; on a phone held upright, with the pads, three lines in 65 px
+  assert.match(css, /\.drone-banner \{[^}]*min-height: var\(--drone-banner\);[^}]*padding: 4px 10px;[^}]*border: 1px solid[^}]*font-size: 0\.875rem;[^}]*line-height: 1\.3;/);
+  assert.ok(2 * 14 * 1.3 + 2 * 4 + 2 * 1 <= 47 && 3 * 14 * 1.3 + 2 * 4 + 2 * 1 <= 65);
+  assert.match(css, /@media \(max-width: 63\.999rem\) \{\s*\.drone-app\[data-pads\] \.drone-banner \{\s*min-height: 65px;\s*\}\s*\}/);
+  // the focus ring: dark blue on the light page (brand-700, 5.5 : 1), light blue on the dark stage (brand-400)
+  assert.match(css, /\.drone-buttons > button:focus-visible,\s*\.drone-options \[role='radio'\]:focus-visible \{\s*outline: 2px solid var\(--color-brand-700, #00699d\);\s*outline-offset: 2px;\s*\}/);
+  assert.match(css, /\.drone-stage \[role='radio'\]:focus-visible \{\s*outline: 2px solid var\(--color-brand-400, #2cc4ff\);\s*outline-offset: 2px;\s*\}/);
   assert.match(css, /@media \(min-width: 64rem\) \{\s*\.drone-app \{\s*--drone-gauge: 36px;\s*\}\s*\}/);
   // below 64rem (the rule outside any media query): the editor's own height
   const program = /^\.drone-program \{([^}]*)\}/m.exec(css)?.[1] ?? '';
@@ -458,11 +484,15 @@ test('the stylesheet: the three layouts of 6.2 - one column, the flight deck of 
   const css = withoutComments(read('drone.css'));
   // one column: the grid areas of the flight
   assert.match(css, /\.drone-flight \{[^}]*grid-template-areas:\s*'buttons buttons'\s*'stage stage'\s*'banner banner'\s*'padl padr';/);
-  // a phone held sideways: a pad on each side of the stage, the buttons above it and the banner of 32 px under it
+  // a phone held sideways: a pad on each side of the stage, the buttons above it and the banner of 32 px under all three
+  // (review: under the stage alone, 361 px wide or less, its two lines cut the end of a run and the takeover sentence)
   const sideways = css.indexOf('@media (max-width: 63.999rem) and (max-height: 34.999rem) and (orientation: landscape) {');
   assert.ok(sideways > 0);
   const deck = css.slice(sideways, css.indexOf('@media', sideways + 10));
-  assert.match(deck, /grid-template-areas:\s*'padl buttons padr'\s*'padl stage padr'\s*'padl banner padr';/);
+  assert.match(deck, /grid-template-areas:\s*'padl buttons padr'\s*'padl stage padr'\s*'banner banner banner';/);
+  // (its height stays 32 px also with the pads: the rule of the one column with the pads gives way)
+  assert.match(deck, /\.drone-banner,\s*\.drone-app\[data-pads\] \.drone-banner \{\s*height: 32px;\s*min-height: 0;/);
+  assert.ok(css.indexOf('min-height: 65px;') < sideways, 'the three-line banner comes before the deck, which overrules it');
   assert.match(deck, /grid-template-columns: var\(--drone-pad\) var\(--drone-deck\) var\(--drone-pad\);/);
   assert.match(deck, /calc\(\(var\(--mbot2-window\) - var\(--drone-buttons\) - 32px - 12px\) \* 16 \/ 9\)/);
   assert.match(deck, /\.drone-banner \{[^}]*height: 32px;/);
@@ -536,8 +566,12 @@ test('the run buttons in every state of 6.3: the face of the first button, Take 
   };
   for (const [state, sim] of Object.entries(runs)) {
     const controls = controlsFor(snapshotOf(sim), true, 4);
-    const html = draw(createElement(RunButtons, { controls, onPrimary: nothing, onTakeOff: nothing, onLand: nothing, onStop: nothing, onRestart: nothing }));
+    const programFlies = snapshotOf(sim).doubled;
+    const html = draw(createElement(RunButtons, { controls, programFlies, onPrimary: nothing, onTakeOff: nothing, onLand: nothing, onStop: nothing, onRestart: nothing }));
     const buttons = buttonsOf(html);
+    // Stop's hint: the program's Stop while the program flies (or will at Go), the pilot's otherwise
+    const stopTitle = /<button [^>]*title="([^"]+)" data-action="stop"/.exec(html)?.[1].replace(/&quot;/g, '"');
+    assert.equal(stopTitle, ['readyCoded', 'programFlying', 'programOnGround', 'finishedCoded'].includes(state) ? b.stopHintCoded : b.stopHint, state);
     const [primary, takeOff, land, stop, again] = expected[state];
     const want = [
       { what: controls.primary, words: primary, disabled: false },
@@ -625,7 +659,7 @@ test('the stage, drawn to HTML: the 3D view named by its camera and described by
   const pilot = draw(createElement(DroneStage, { ...props, camera: 'pilot' }));
   assert.match(pilot, new RegExp(`^<div class="drone-stage" role="group" aria-label="${DRONE_WORDS.stage.region}">`));
   assert.match(pilot, new RegExp(`<canvas role="img" data-view3d="true" aria-label="${DRONE_WORDS.stage.canvasPilot}" aria-describedby="field-words">`));
-  const words = /<p id="field-words" class="sr-only" data-field-words="true">([^<]*)<\/p>/.exec(pilot);
+  const words = /<p id="field-words" hidden="" data-field-words="true">([^<]*)<\/p>/.exec(pilot);
   assert.ok(words, 'the hidden description of the 3D view');
   assert.equal(text(words[1]), fieldInWords(snapshot.field));
   assert.match(pilot, /<canvas class="drone-inset" aria-hidden="true">/);
@@ -899,6 +933,11 @@ test('the frame loop in a document (design 6.6): the clock runs at the chosen sp
   });
   Object.defineProperty(globalThis, 'cancelAnimationFrame', { value: (id: number): void => void frames.delete(id), configurable: true, writable: true });
   let clock = 0;
+  // the page's clock is the test's: the loop measures its frame budget on it, so a busy machine (a cold start, the
+  // garbage collector, other test files at the same time) never drops ticks and the pins below hold every time
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  t.after(() => Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true }));
   const frame = async (ms: number) =>
     act(async () => {
       clock += ms;
@@ -926,13 +965,13 @@ test('the frame loop in a document (design 6.6): the clock runs at the chosen sp
 
   // Go: the run's own sim, its first console line the referee's Go, and the loop asks for a frame
   await act(async () => loop().go(flight()));
-  clock = performance.now();
   const sim = loop().simRef.current;
   assert.equal(sim.status, 'running');
   assert.equal(loop().snapshot.status, 'running');
   assert.equal(loop().logs[0]?.text, REFEREE_WORDS.go('coded'));
   assert.equal(loop().say?.text, REFEREE_WORDS.go('coded'));
   assert.equal(frames.size, 1);
+  assert.equal(performance.now(), clock, "the page's clock is the test's");
   // five frames of 50 ms at 4x: one second of the run
   for (let i = 0; i < 5; i++) await frame(50);
   assert.ok(Math.abs(sim.time - 1) <= 2 * DRONE.DT, `4x: ${sim.time} s of the run in 0.25 s`);
@@ -962,7 +1001,6 @@ test('the frame loop in a document (design 6.6): the clock runs at the chosen sp
   assert.equal(loop().logs.length, lines);
   // a manual run runs at 1x whatever speed is chosen
   await act(async () => loop().go(null));
-  clock = performance.now();
   const manual = loop().simRef.current;
   assert.equal(manual.kind, 'manual');
   assert.equal(loop().logs[0]?.text, REFEREE_WORDS.go('manual'), 'a new run, a new console');

@@ -3,7 +3,10 @@
  * a note of the screen, then a sentence of the referee, then what is going on - tried in every
  * state of real runs (../../drone/sim.ts): before Go, a manual run on the pad, in the air and on the
  * ground, a coded run while its program flies, after it ended by itself and after the pilot stopped
- * it - hovering, landing and on the ground -, after a takeover, and at the end.
+ * it - hovering, landing and on the ground -, after a takeover, and at the end. And what the review
+ * of the words found: a drone resting on a frame or the rail is not "on the ground", back on the
+ * start pad after a take-off a restart would only cost points, and the end of a doubled run says its
+ * doubled total once (the banner keeps to its lines on a phone).
  *
  * Run with:  npm run test:sim
  */
@@ -93,10 +96,37 @@ test('a manual run: on the pad before the take-off, in the air, on the ground el
   assert.equal(snapshotOf(sim).field.where, 'floor');
   assert.equal(bannerOf(sim), W.onGround);
   assert.equal(bannerOf(sim, true), W.onGround);
-  // a restart: on the start pad again, but the take-off has scored - "take off again"
+  // a restart: on the start pad again, but the take-off has scored - "take off again", and no restart offered: it would
+  // only cost points (review: the banner said "On the ground ... or press Restart (−5 points)")
   assert.ok(sim.act('restart'));
   assert.equal(snapshotOf(sim).field.where, 'start-pad');
-  assert.equal(bannerOf(sim), W.onGround);
+  assert.equal(bannerOf(sim), W.onPadAgain);
+  assert.equal(bannerOf(sim, true), W.onPadAgainTouch);
+  for (const text of [W.onPadAgain, W.onPadAgainTouch]) assert.doesNotMatch(text, /Restart/);
+});
+
+test('a manual run: a drone resting on a frame or the rail is not "on the ground"; landed on the start pad again after a take-off it takes off again', () => {
+  // in the air over the bottom bar of window 2 (its top below the drone), then Land: it rests on the bar, motors stopped
+  const sim = manual();
+  assert.ok(sim.act('take-off'));
+  tickUntil(sim, mode('flying'));
+  const z = 70 + DRONE.DRONE_HEIGHT / 2;
+  Object.assign(sim.world.drone, { x: 230, y: 250, z, climbTo: z, lastZ: z });
+  assert.ok(sim.act('land'));
+  tickUntil(sim, mode('landed'));
+  assert.equal(sim.world.drone.restOn, 'w2-bottom');
+  assert.equal(snapshotOf(sim).field.where, 'obstacle');
+  assert.equal(bannerOf(sim), W.onRest);
+  assert.equal(bannerOf(sim, true), W.onRest);
+  assert.doesNotMatch(W.onRest, /on the ground/i);
+  // take off and land at once: back on the start pad, the take-off already scored
+  const hop = manual();
+  assert.ok(hop.act('take-off'));
+  tickUntil(hop, mode('flying'));
+  assert.ok(hop.act('land'));
+  tickUntil(hop, mode('landed'));
+  assert.equal(snapshotOf(hop).field.where, 'start-pad');
+  assert.equal(bannerOf(hop), W.onPadAgain);
 });
 
 test('a manual run restarted before any take-off is still on the pad before its take-off', () => {
@@ -172,8 +202,10 @@ test('a coded run stopped by the pilot: Stop in the air (hovers), Stop while lan
 });
 
 test('a coded run after a takeover: the pilot\'s words (in the air, then on the ground)', () => {
-  const sim = coded([B.droneTakeOff(), B.droneFly('forward', 100)]);
+  const sim = coded([B.droneTakeOff(), B.droneFly('forward', 100), B.droneTurn('left', 360)]);
+  // taken over once the drone has flown 100 cm forward: it lands on the floor
   tickUntil(sim, (s) => s.world.command.kind === 'move');
+  tickUntil(sim, (s) => s.world.command.kind !== 'move');
   sim.setSticks({ ...NO_STICKS, yaw: 0.5 });
   assert.equal(sim.control, 'pilot');
   assert.equal(bannerOf(sim), W.flying);
@@ -181,7 +213,19 @@ test('a coded run after a takeover: the pilot\'s words (in the air, then on the 
   sim.setSticks(NO_STICKS);
   assert.ok(sim.act('land'));
   tickUntil(sim, mode('landed'));
+  assert.equal(snapshotOf(sim).field.where, 'floor');
   assert.equal(bannerOf(sim), W.onGround);
+  // taken over as the forward flight starts, over the start pad: it lands back on the pad, where a restart
+  // would only cost 5 points - the banner says to take off again
+  const early = coded([B.droneTakeOff(), B.droneFly('forward', 100)]);
+  tickUntil(early, (s) => s.world.command.kind === 'move');
+  early.setSticks({ ...NO_STICKS, yaw: 0.5 });
+  early.setSticks(NO_STICKS);
+  assert.ok(early.act('land'));
+  tickUntil(early, mode('landed'));
+  assert.equal(snapshotOf(early).field.where, 'start-pad');
+  assert.equal(bannerOf(early), W.onPadAgain);
+  assert.equal(bannerOf(early, true), W.onPadAgainTouch);
 });
 
 test('the end: the referee\'s end sentence, then the score - doubled in a coded run nobody steered', () => {
@@ -191,10 +235,36 @@ test('the end: the referee\'s end sentence, then the score - doubled in a coded 
   assert.equal(helipad.endReason, 'landed');
   const total = helipad.score().total;
   assert.equal(total, 2 * (DRONE.POINTS.takeOff + DRONE.POINTS.landing));
-  assert.ok(helipad.endText?.startsWith('Landed on the helipad at '));
-  assert.ok(helipad.endText?.endsWith(REFEREE_WORDS.doubledTotal(total / 2, total)));
-  assert.equal(bannerOf(helipad), `${helipad.endText} ${W.runOver(total, true, total / 2)}`);
-  assert.equal(bannerOf(helipad), `${helipad.endText} Score: 60 points (30 doubled). Press New run to fly again.`);
+  const endText = helipad.endText ?? '';
+  assert.ok(endText.startsWith('Landed on the helipad at '));
+  const doubling = REFEREE_WORDS.doubledTotal(total / 2, total);
+  assert.ok(endText.endsWith(` ${doubling}`));
+  // the banner: the end sentence and the score, which says the doubling itself - not the referee's doubling sentence too
+  // (review: 156 to 174 characters, cut by the banner's lines on a phone; the score sheet keeps the whole endText)
+  const end = endText.slice(0, -doubling.length - 1);
+  assert.match(end, /^Landed on the helipad at 0:\d\d\.\d: 20 points\. The run is over\.$/);
+  assert.equal(bannerOf(helipad), `${end} ${W.runOver(total, true, total / 2)}`);
+  assert.equal(bannerOf(helipad), `${end} Score: 60 points (30 doubled). Press New run to fly again.`);
+  assert.ok(!bannerOf(helipad).includes(doubling));
+  // the longest end of a doubled run: 121 characters (it was 174)
+  assert.equal(`${REFEREE_WORDS.landedHelipad(179.99)} ${W.runOver(DRONE.MAX_CODED, true, DRONE.MAX_MANUAL)}`.length, 121);
+  // a coded run ended with Finished, and one whose time is up: the same
+  const said = coded([B.droneTakeOff()]);
+  tickUntil(said, mode('flying'));
+  assert.ok(said.act('finish'));
+  assert.equal(said.endText, `${REFEREE_WORDS.endFinished(said.time)} ${REFEREE_WORDS.doubledTotal(10, 20)}`);
+  assert.equal(bannerOf(said), `${REFEREE_WORDS.endFinished(said.time)} Score: 20 points (10 doubled). Press New run to fly again.`);
+  const over = coded([B.droneTakeOff()]);
+  tickUntil(over, (s) => s.status === 'finished');
+  assert.equal(over.endReason, 'time');
+  assert.equal(bannerOf(over), `${REFEREE_WORDS.endTime} Score: 20 points (10 doubled). Press New run to fly again.`);
+  // a coded run taken over: not doubled, the end sentence alone
+  const taken = coded([B.droneTakeOff()]);
+  tickUntil(taken, mode('flying'));
+  taken.setSticks({ ...NO_STICKS, yaw: 0.5 });
+  assert.ok(taken.act('finish'));
+  assert.equal(taken.doubled, false);
+  assert.equal(bannerOf(taken), `${REFEREE_WORDS.endFinished(taken.time)} Score: 10 points. Press New run to fly again.`);
   // a manual run ended with Finished
   const sim = manual();
   sim.step(150);

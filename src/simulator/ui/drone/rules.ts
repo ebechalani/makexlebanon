@@ -89,7 +89,7 @@ export const DRONE_RULES: DroneRulesPart = {
   title: 'Rules',
   note:
     `MakeX Lebanon ${SEASON}, Drone, open to all ages: the draft rules of ${RULES_DATE} in short. ` +
-    'The run time, the scoring and the ranking are proposals the organiser has not confirmed yet.',
+    'The run time, the scoring, the penalties and the ranking are proposals the organiser has not confirmed yet.',
   sections: [
     {
       title: 'The field',
@@ -123,7 +123,7 @@ export const DRONE_RULES: DroneRulesPart = {
       title: 'Manual run or coded run',
       items: [
         'Before each run you choose: Manual (you fly the drone) or Coded (your program flies it).',
-        'In a coded run nobody steers after Go. If somebody steers, the run goes on as a manual run.',
+        'In a coded run nobody steers after Go. If somebody steers, the run goes on as a manual run and is not doubled.',
         'Pressing Land or Stop for safety is always allowed.',
         'The score of a coded run is doubled.',
       ],
