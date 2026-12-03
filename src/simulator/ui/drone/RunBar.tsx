@@ -10,19 +10,22 @@
  *   CameraSwitch   Pilot / Chase - always enabled
  *   RunButtons     Go / Finished / New run (one button with three faces; at Go the screen gives the
  *                  focus to the flight area, so that a Space meant for the drone is no Finished),
- *                  Take off, Land, Stop (its hint for the program's Stop or the pilot's), Restart (-5)
+ *                  Take off, Land and Stop (their hints for the program's run or the pilot's), Restart
+ *                  (-5). The second half of a double click or tap is let go (pressTooSoon): on the
+ *                  first button within PRESS_SETTLE_MS of its new face, on Restart within it of the
+ *                  last press; a held Enter presses a run button once.
  *   RunClock       the run clock, red in the last CLOCK_RED_SECONDS
  *   RunPoints      a star, the points of the max, and the doubled badge of a coded run
  *
  * Which control is shown and enabled is ./run-state.ts's table (controlsFor); every word is in
  * ./words.ts. The switches are radio groups with the arrow keys of radioKeys and a roving tabIndex.
  */
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { DRONE } from '../../drone/numbers';
 import type { RunKind } from '../../drone/sim';
 import { formatClock } from '../format';
 import { FinishIcon, FlagIcon, ResetIcon, RestartIcon, StopIcon } from '../icons';
-import type { ClockSpeed, Controls } from './run-state';
+import { pressTooSoon, type ClockSpeed, type Controls } from './run-state';
 import { CAMERA_NAMES, type CameraName } from './view3d';
 import { DRONE_WORDS } from './words';
 
@@ -212,7 +215,7 @@ const PRIMARY: Readonly<Record<Controls['primary'], string>> = {
 
 export interface RunButtonsProps {
   controls: Controls;
-  /** the program flies the drone, or will at Go (a coded run nobody has steered): Stop stops the program then */
+  /** the program flies the drone, or will at Go (a coded run nobody has steered): Stop stops the program then, and Land and Stop keep the doubling */
   programFlies: boolean;
   onPrimary: () => void;
   onTakeOff: () => void;
@@ -229,13 +232,35 @@ function primaryFace(primary: Controls['primary']): { icon: ReactNode; word: str
   return { icon: <ResetIcon className="h-5 w-5 shrink-0" />, word: b.newRun, hint: b.newRunHint };
 }
 
+/** A held Enter repeats its press: on the first button and on Restart only the first counts (a held Enter was Finished, then New run). */
+const firstPressOnly = (event: KeyboardEvent<HTMLButtonElement>): void => {
+  if (event.repeat) event.preventDefault();
+};
+
 export function RunButtons({ controls, programFlies, onPrimary, onTakeOff, onLand, onStop, onRestart }: RunButtonsProps) {
   const b = DRONE_WORDS.buttons;
   const face = primaryFace(controls.primary);
+  // when the first button took its present face, and when Restart was pressed last (ms of the page's clock; null: not since the screen came)
+  const faceChanged = useRef<{ primary: Controls['primary']; at: number | null }>({ primary: controls.primary, at: null });
+  const restartPressed = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (faceChanged.current.primary !== controls.primary) faceChanged.current = { primary: controls.primary, at: performance.now() };
+  }, [controls.primary]);
+  // (the second click of a double click lands on the new face - Finished after Go, New run after Finished, also after an end
+  // the run came to by itself: it is let go)
+  const pressPrimary = (): void => {
+    if (!pressTooSoon(performance.now(), faceChanged.current.at)) onPrimary();
+  };
+  const pressRestart = (): void => {
+    const now = performance.now();
+    const tooSoon = pressTooSoon(now, restartPressed.current);
+    restartPressed.current = now;
+    if (!tooSoon) onRestart();
+  };
   return (
     <div className="drone-buttons">
       {/* (one button with three faces: Go, Finished, New run) */}
-      <button type="button" onClick={onPrimary} title={face.hint} data-primary={controls.primary} className={PRIMARY[controls.primary]}>
+      <button type="button" onClick={pressPrimary} onKeyDown={firstPressOnly} title={face.hint} data-primary={controls.primary} className={PRIMARY[controls.primary]}>
         {face.icon}
         {face.word}
       </button>
@@ -245,7 +270,7 @@ export function RunButtons({ controls, programFlies, onPrimary, onTakeOff, onLan
           {b.takeOff}
         </button>
       )}
-      <button type="button" onClick={onLand} disabled={!controls.land.enabled} title={b.landHint} data-action="land" className={PLAIN}>
+      <button type="button" onClick={onLand} disabled={!controls.land.enabled} title={programFlies ? b.landHintCoded : b.landHint} data-action="land" className={PLAIN}>
         <LiftIcon down />
         {b.land}
       </button>
@@ -253,7 +278,7 @@ export function RunButtons({ controls, programFlies, onPrimary, onTakeOff, onLan
         <StopIcon className="h-4 w-4 shrink-0 text-rose-600" />
         {b.stop}
       </button>
-      <button type="button" onClick={onRestart} disabled={!controls.restart.enabled} title={b.restartHint} data-action="restart" className={PLAIN}>
+      <button type="button" onClick={pressRestart} onKeyDown={firstPressOnly} disabled={!controls.restart.enabled} title={b.restartHint} data-action="restart" className={PLAIN}>
         <RestartIcon className="h-4 w-4 shrink-0 text-amber-600" />
         {b.restart}
         <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-800">{b.restartBadge}</span>

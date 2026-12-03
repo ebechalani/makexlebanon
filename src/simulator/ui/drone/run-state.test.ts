@@ -14,7 +14,7 @@ import { DRONE } from '../../drone/numbers';
 import { createDroneSim, type DroneSim, type RunKind } from '../../drone/sim';
 import { tickUntil } from '../../drone/test-helpers';
 import * as B from '../../vm/builder';
-import { controlsFor, snapshotOf, type ClockSpeed, type Controls } from './run-state';
+import { PRESS_SETTLE_MS, consoleOpensBySelf, controlsFor, keyHintShown, pressTooSoon, snapshotOf, type ClockSpeed, type Controls } from './run-state';
 
 const PROGRAM: B.BlockNode[] = [B.droneTakeOff(), B.droneFly('forward', 50), B.droneLand()];
 
@@ -244,4 +244,37 @@ test('the snapshot says what the sim says', () => {
   tickUntil(through, (t) => t.programEnded);
   assert.deepEqual(snapshotOf(through).field.windows, [1]);
   assert.deepEqual(snapshotOf(through).windowLooks, ['scored', 'idle', 'idle', 'idle']);
+});
+
+// =============================================================================================
+// What the screen decides beside the table (review C): a second press too soon, the console, the key hint
+// =============================================================================================
+
+test('a press within PRESS_SETTLE_MS of the face\'s change (or of the last Restart) is the second half of a double click: let go', () => {
+  assert.equal(PRESS_SETTLE_MS, 500);
+  // never changed, never pressed: every press counts
+  assert.equal(pressTooSoon(0, null), false);
+  assert.equal(pressTooSoon(123456, null), false);
+  // a double click (about 100 to 250 ms apart) and a quick double tap are let go; a deliberate second press is not
+  for (const gap of [0, 1, 100, 150, 250, 499.9]) assert.equal(pressTooSoon(10000 + gap, 10000), true, `${gap} ms`);
+  for (const gap of [500, 501, 900, 5000]) assert.equal(pressTooSoon(10000 + gap, 10000), false, `${gap} ms`);
+});
+
+test('the console opens by itself at the first problem of a run, not again with each problem after it, never without one', () => {
+  assert.equal(consoleOpensBySelf(false, 1), true, 'the first error of a run');
+  assert.equal(consoleOpensBySelf(false, 3), true, 'three at once, where there were none');
+  assert.equal(consoleOpensBySelf(true, 2), false, 'a second error: the student may have closed it again');
+  assert.equal(consoleOpensBySelf(false, 0), false, 'no error');
+  assert.equal(consoleOpensBySelf(true, 0), false, 'the errors cleared');
+});
+
+test('the key hint: shown with a mouse or a pen, and on a device without a touch screen; hidden on a touch screen alone', () => {
+  // [fine pointer, coarse pointer] -> shown
+  const table: Array<[boolean, boolean, boolean]> = [
+    [true, true, true], // a laptop with a touch screen, a tablet with a pen
+    [false, true, false], // a phone, a tablet: touch alone
+    [true, false, true], // a computer with a mouse
+    [false, false, true], // the browser cannot tell (no pointer reported): the keys may still be there
+  ];
+  for (const [fine, coarse, shown] of table) assert.equal(keyHintShown(fine, coarse), shown, `fine ${fine}, coarse ${coarse}`);
 });

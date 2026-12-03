@@ -107,6 +107,14 @@
     padding-right: 4px;
   }
 }
+/* a still narrower row (a phone 360 px wide: a row of 336 px): a little less room inside the buttons, so that the five buttons
+   of a running run stay on one line there too (Finished is wider than Go) */
+@container (max-width: 21.5rem) {
+  .drone-buttons > button {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
 
 /* the stage: 16:9, as wide as the column; the 3D view fills it, the rest lies on top (a container: what lies on a narrow
    stage stands elsewhere - see the camera switch) */

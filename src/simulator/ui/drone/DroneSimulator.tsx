@@ -39,14 +39,14 @@ import { useScreenText } from '../text/context';
 import { TitleBar, titleBarButton } from '../TitleBar';
 import { useMemberExamples, type ExamplesConfig } from '../useMemberExamples';
 import { Section } from '../widgets';
-import { NOTE_SECONDS, bannerSentence, showFor, stillShown, type TimedText } from './banner';
+import { NOTE_SECONDS, bannerSentence, noteAfterSticks, showFor, stillShown, type TimedText } from './banner';
 import { blankDroneProgram } from './blank-program';
 import { DroneStage } from './DroneStage';
 import { attachKeys, type KeyListeners } from './keys';
 import { RulesWindow } from './RulesWindow';
 import { RunButtons, RunKindSwitch, SpeedSwitch } from './RunBar';
-import { controlsFor } from './run-state';
-import { SETTINGS_KEY, WORKSPACE_KEY, readSettings, type DroneSettings } from './settings';
+import { consoleOpensBySelf, controlsFor, keyHintShown } from './run-state';
+import { SETTINGS_KEY, WORKSPACE_KEY, readSettings, scoreSheetOpen, type DroneSettings } from './settings';
 import { StickPads } from './Sticks';
 import { addSticks } from './sticks';
 import { useDroneSim } from './useDroneSim';
@@ -107,6 +107,9 @@ export default function DroneSimulator() {
   const [saved] = useState<DroneSettings>(() => readSettings(loadJson(SETTINGS_KEY, (value): value is unknown => true)));
   const [camera, setCamera] = useState<CameraName>(saved.camera);
   const [open, setOpen] = useState(saved.open);
+  // (the score sheet as the student left it; nothing chosen yet: open on the desktop layout of the first render, closed on a phone's)
+  const [desktopAtStart] = useState(() => matches(DESKTOP));
+  const scoreOpen = scoreSheetOpen(open.score, desktopAtStart);
   const [rulesOpen, setRulesOpen] = useState(false);
 
   // ---- the block editor
@@ -153,7 +156,12 @@ export default function DroneSimulator() {
   // ---- the sticks: the pads and the keys together (design 6.5)
   const padSticksRef = useRef<Sticks>(NO_STICKS);
   const keySticksRef = useRef<Sticks>(NO_STICKS);
-  const pushSticks = useCallback(() => setSticks(addSticks(padSticksRef.current, keySticksRef.current)), [setSticks]);
+  const pushSticks = useCallback(() => {
+    const sticks = addSticks(padSticksRef.current, keySticksRef.current);
+    setSticks(sticks);
+    // the pilot steers again: the note of Stop ("... Steer again to fly on") has done its work
+    setNote((shown) => noteAfterSticks(shown, sticks));
+  }, [setSticks]);
   const onPadSticks = useCallback(
     (sticks: Sticks) => {
       padSticksRef.current = sticks;
@@ -161,13 +169,26 @@ export default function DroneSimulator() {
     },
     [pushSticks],
   );
-  /** Stop, by its button or by Escape: in the pilot's hands a flying drone hovers, and the banner says so (the program's Stop the referee says) */
+  /**
+   * Stop, by its button or by Escape: in the pilot's hands a flying drone hovers, and the banner says so (the program's Stop
+   * the referee says); otherwise a note of the screen gives way to what happens now
+   */
   const stop = useCallback(() => {
     const sim = simRef.current;
     const hovers = sim.status === 'running' && sim.control === 'pilot' && sim.world.drone.mode === 'flying';
-    act('stop');
+    const done = act('stop');
     if (hovers) showNote(notes.pilotStopped);
+    else if (done) setNote(null);
   }, [act, notes, showNote, simRef]);
+  /** Take off or Land, by its button or its key: when done, a note of the screen gives way to what happens now (the referee says it) */
+  const pilotAct = useCallback(
+    (action: 'take-off' | 'land'): boolean => {
+      const done = act(action);
+      if (done) setNote(null);
+      return done;
+    },
+    [act],
+  );
   // the keyboard (design 6.4): one listener on the document, for as long as the screen is there
   const keysRef = useRef<KeyListeners | null>(null);
   /** when "the keys now go to the blocks" was said last (ms): once a note's time, not with every key */
@@ -181,7 +202,7 @@ export default function DroneSimulator() {
       },
       action: (action) => {
         if (action === 'stop') stop();
-        else act(action);
+        else pilotAct(action);
       },
       notYet: () => {
         if (simRef.current.status === 'ready') showNote(notes.goFirst);
@@ -199,7 +220,7 @@ export default function DroneSimulator() {
       keysRef.current = null;
       keys();
     };
-  }, [act, notes, pushSticks, showNote, simRef, stop]);
+  }, [notes, pilotAct, pushSticks, showNote, simRef, stop]);
 
   // ---- the run buttons
   const flightRef = useRef<HTMLElement>(null);
@@ -207,6 +228,8 @@ export default function DroneSimulator() {
   const changesSaidRef = useRef(false);
   const onPrimary = () => {
     if (controls.primary === 'finished') {
+      // (the referee's end sentence, not a note left from before)
+      setNote(null);
       act('finish');
       return;
     }
@@ -247,8 +270,14 @@ export default function DroneSimulator() {
       if (simRef.current.status === 'running') showNote(notes.restartFlying);
       return;
     }
+    // (the referee's restart sentence, not a note left from before)
+    setNote(null);
     // the focus leaves the button for the flight area, as at Go: a Space meant for the drone is no second restart (-5 again)
     flightRef.current?.focus({ preventScroll: true });
+  };
+  /** Take off and Land by their buttons: when done, the focus goes to the flight area, as at Go (the button is off now: the focus would fall to the page) */
+  const onFlightButton = (action: 'take-off' | 'land') => {
+    if (pilotAct(action)) flightRef.current?.focus({ preventScroll: true });
   };
   const changeKind = (next: RunKind) => {
     if (controls.kindLocked || next === kind) return;
@@ -342,7 +371,7 @@ export default function DroneSimulator() {
   const errorCount = useMemo(() => logs.filter((line) => line.level === 'error').length, [logs]);
   const hadErrors = useRef(false);
   useEffect(() => {
-    if (errorCount > 0 && !hadErrors.current) setOpen((o) => ({ ...o, console: true }));
+    if (consoleOpensBySelf(hadErrors.current, errorCount)) setOpen((o) => ({ ...o, console: true }));
     hadErrors.current = errorCount > 0;
   }, [errorCount]);
 
@@ -364,7 +393,7 @@ export default function DroneSimulator() {
   const banner = bannerSentence({ snapshot, touch, note: noteNow, say: stillShown(say, now) });
   const tone = noteNow !== null ? 'note' : snapshot.status === 'running' ? 'run' : snapshot.status === 'finished' ? 'end' : 'calm';
   // (the key hint, unless the device has a touch screen and nothing else)
-  const keysShown = finePointer || !touch;
+  const keysShown = keyHintShown(finePointer, touch);
 
   return (
     <div className={`${PAGE_FRAME} drone-app text-ink-900`} data-kind={kind} data-pads={controls.pads.shown ? '' : undefined}>
@@ -387,8 +416,8 @@ export default function DroneSimulator() {
               controls={controls}
               programFlies={snapshot.doubled}
               onPrimary={onPrimary}
-              onTakeOff={() => act('take-off')}
-              onLand={() => act('land')}
+              onTakeOff={() => onFlightButton('take-off')}
+              onLand={() => onFlightButton('land')}
               onStop={stop}
               onRestart={onRestart}
             />
@@ -410,7 +439,7 @@ export default function DroneSimulator() {
             <Section
               title={DRONE_WORDS.sections.score}
               summary={scoreSheetSummary(snapshot.score, missions.filter((line) => line.ok).length, missions.length, sheetWords)}
-              open={open.score}
+              open={scoreOpen}
               onToggle={(score) => setOpen((o) => ({ ...o, score }))}
             >
               <ScoreSheet score={snapshot.score} words={sheetWords} ending={snapshot.status === 'finished' ? snapshot.endText : null} />
@@ -421,7 +450,8 @@ export default function DroneSimulator() {
               open={open.console}
               onToggle={(isOpen) => setOpen((o) => ({ ...o, console: isOpen }))}
             >
-              <ConsolePanel logs={logs} onClear={clearLogs} onSelectBlock={selectBlock} timeText={formatRefereeTime} />
+              {/* (the banner, role="status", already says each sentence of the referee: the console does not say it again) */}
+              <ConsolePanel logs={logs} onClear={clearLogs} onSelectBlock={selectBlock} timeText={formatRefereeTime} announce={false} />
             </Section>
           </div>
         </div>

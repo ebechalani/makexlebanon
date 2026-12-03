@@ -257,7 +257,15 @@ export function createDroneSim(options: DroneSimOptions): DroneSim {
             programStopped = true;
             world.command = { kind: 'hold', target: null };
             // (a take-off ends at its height and then hovers; a landing goes on; on the ground the drone stays there)
-            say(d.mode === 'landing' ? REFEREE_WORDS.pilotStopLanding : d.mode === 'landed' ? REFEREE_WORDS.pilotStopGround : REFEREE_WORDS.pilotStop);
+            say(
+              d.mode === 'taking-off'
+                ? REFEREE_WORDS.pilotStopTakingOff
+                : d.mode === 'landing'
+                  ? REFEREE_WORDS.pilotStopLanding
+                  : d.mode === 'landed'
+                    ? REFEREE_WORDS.pilotStopGround
+                    : REFEREE_WORDS.pilotStop,
+            );
           }
           return true;
         case 'restart': {

@@ -4,7 +4,8 @@
  *   - the small map on the stage (the inset, bottom right): the only direct picture of depth from
  *     the pilot box - where the drone is, and the way its front points;
  *   - the picture of the simulator's card on the website (paintCardPicture, 1280 x 1280: the field
- *     with the pilot box is exactly square), made once by a script outside the repository.
+ *     with the pilot box is exactly square), drawn in a browser and saved as public/simulator/drone/mat.webp:
+ *     the steps are in the README, "What to change, and where" of the Drone simulator.
  *
  * As the rules' Figure 1: the pilot at the bottom, y growing upwards, x to the right. Drawn with the
  * 2-D context's own calls only (fillRect, strokeRect, arc, lines), so a recording context checks it
@@ -48,8 +49,10 @@ export const TOP_COLOURS = Object.freeze({
 const GRID = 100;
 /** Half the angle of the drone's front wedge, radians (70 degrees across). */
 const WEDGE = (35 * Math.PI) / 180;
-/** The S of the start pad and the numbers of the windows: this tall, cm; a number stands this far behind its frame. */
-const S_SIZE = 28;
+/**
+ * The S of the start pad and the numbers of the windows: this tall, cm; a number stands this far behind its frame, and the S
+ * this far in front of its pad (towards the pilot) - on the pad, the drone at rest covered it at every start.
+ */
 const NUMBER_SIZE = 22;
 const NUMBER_GAP = 16;
 
@@ -139,7 +142,7 @@ export function paintTopView(ctx: CanvasRenderingContext2D, scene: SceneState | 
     ctx.fillStyle = colour;
     ctx.fillText(words, X(x), Y(y));
   };
-  if (options.labels) text(DRONE_WORDS.stage.startLetter, START_PAD.x, START_PAD.y, S_SIZE, SCENE_COLOURS.padEdge);
+  if (options.labels) text(DRONE_WORDS.stage.startLetter, START_PAD.x, START_PAD.y - START_PAD.size / 2 - NUMBER_GAP, NUMBER_SIZE, TOP_COLOURS.ink);
 
   // the windows: the frame across its whole width, the opening in its lighter colour, the number above
   for (const w of WINDOWS) {

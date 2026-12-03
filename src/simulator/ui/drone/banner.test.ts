@@ -18,7 +18,7 @@ import { REFEREE_WORDS } from '../../drone/referee';
 import { createDroneSim, type DroneSim } from '../../drone/sim';
 import { tickUntil } from '../../drone/test-helpers';
 import * as B from '../../vm/builder';
-import { NOTE_SECONDS, SAY_SECONDS, bannerSentence, showFor, stillShown } from './banner';
+import { NOTE_SECONDS, SAY_SECONDS, bannerSentence, noteAfterSticks, showFor, stillShown } from './banner';
 import { snapshotOf } from './run-state';
 import { DRONE_WORDS } from './words';
 
@@ -50,6 +50,24 @@ test('the times: a note and a sentence of the referee are shown for 4 s of the p
   assert.equal(stillShown(timed, 4999.9), timed.text);
   assert.equal(stillShown(timed, 5000), null);
   assert.equal(stillShown(null, 0), null);
+});
+
+test('the note of Stop goes as soon as the pilot steers again (a stick or a flight key); any other note stays; no stick, nothing changes', () => {
+  const stopped = showFor(DRONE_WORDS.notes.pilotStopped, NOTE_SECONDS, 1000);
+  const elsewhere = showFor(DRONE_WORDS.notes.keysElsewhere, NOTE_SECONDS, 1000);
+  // (review C: "Stopped: the drone hovers where it is. Steer again to fly on." stayed up to 4 s while the drone flew on)
+  for (const sticks of [
+    { ...NO_STICKS, pitch: DRONE.KEY_SHARE },
+    { ...NO_STICKS, roll: -DRONE.FINE_SHARE },
+    { ...NO_STICKS, throttle: 1 },
+    { ...NO_STICKS, yaw: -0.2 },
+  ]) {
+    assert.equal(noteAfterSticks(stopped, sticks), null, JSON.stringify(sticks));
+    assert.equal(noteAfterSticks(elsewhere, sticks), elsewhere, 'another note stays its time');
+  }
+  // the sticks let go (a key released, a knob back in the middle): the note stays
+  assert.equal(noteAfterSticks(stopped, NO_STICKS), stopped);
+  assert.equal(noteAfterSticks(null, { ...NO_STICKS, pitch: 1 }), null);
 });
 
 test('first match wins: a note of the screen before the referee\'s sentence, the referee\'s sentence before the state', () => {

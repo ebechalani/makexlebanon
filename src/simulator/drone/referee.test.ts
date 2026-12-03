@@ -132,9 +132,12 @@ describe('what the referee says', () => {
     );
     assert.equal(w.pilotLand, 'Land pressed: the program has stopped and the drone lands. The run is still doubled.');
     assert.equal(w.pilotStop, 'Stop pressed: the program has stopped and the drone hovers. The run is still doubled.');
+    // (review C: Stop during the take-off - the drone climbs on to the take-off height, then hovers)
+    assert.equal(w.pilotStopTakingOff, 'Stop pressed: the program has stopped; the take-off ends at its height and the drone hovers. The run is still doubled.');
     assert.equal(w.pilotStopLanding, 'Stop pressed: the program has stopped and the drone goes on landing. The run is still doubled.');
     assert.equal(w.pilotStopGround, 'Stop pressed: the program has stopped and the drone stays on the ground. The run is still doubled.');
-    assert.equal(w.programEnded, 'Your program has ended. The run goes on until the time is up or you press Finished.');
+    // (review C: a landing on the helipad - after the team's Land, which keeps the doubling - also ends the run)
+    assert.equal(w.programEnded, 'Your program has ended. The run goes on until a landing on the helipad scores, the time is up or you press Finished.');
     assert.equal(w.bonus, 'All three missions are complete: 20 bonus points.');
     assert.equal(w.endTime, 'The 3 minutes are over: the run has ended.');
     assert.equal(w.endFinished(95.06), 'You said Finished at 1:35.0: the run has ended.');
@@ -565,7 +568,12 @@ describe('the score', () => {
     const score = bad.referee.score();
     assert.equal(score.total, 0);
     assert.equal(line(bad, 'doubled').points, 0);
-    assert.equal(line(bad, 'doubled').detail, 'The lines above make 0: they count twice.');
+    // (review C: "The lines above make 0" under lines that make -35 - the line says both numbers)
+    assert.equal(line(bad, 'doubled').detail, 'The lines above make −35; a run score is never below 0, so 0 counts twice.');
+    assert.equal(bad.referee.score().lines.filter((l) => l.id !== 'doubled').reduce((sum, l) => sum + l.points, 0), -35);
+    // at exactly 0 the line says what it always says
+    const zero = rig('coded');
+    assert.equal(line(zero, 'doubled').detail, 'The lines above make 0: they count twice.');
   });
 
   test('a coded run is doubled (at most 300) until somebody steers: a takeover at 12.34 s loses it for good (max 150, the line says when); restarts and Finished keep it', () => {

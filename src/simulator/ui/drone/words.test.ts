@@ -106,7 +106,9 @@ test('6.11: the title row, the loading screen, the run-kind switch, the speed sw
   });
   assert.equal(W.speed.group, 'Speed of a coded run');
   assert.deepEqual(DRONE.CODED_SPEEDS.map(W.speed.option), ['1×', '2×', '4×']);
-  assert.deepEqual(DRONE.CODED_SPEEDS.map(W.speed.optionLabel), ['Normal speed', '2 times faster', '4 times faster']);
+  // (review C, WCAG 2.5.3 "label in name": each name begins with the word on its button, so "click 2×" works by voice)
+  assert.deepEqual(DRONE.CODED_SPEEDS.map(W.speed.optionLabel), ['1×, normal speed', '2×, 2 times faster', '4×, 4 times faster']);
+  for (const n of DRONE.CODED_SPEEDS) assert.ok(W.speed.optionLabel(n).startsWith(W.speed.option(n)), `${n}`);
   assert.deepEqual(W.camera, {
     group: 'Camera',
     pilot: 'Pilot',
@@ -125,11 +127,15 @@ test('6.11: the run buttons and their hints - Stop and Take off say what is true
   assert.equal(formatClock(DRONE.RUN_SECONDS), '3:00');
   // (from the floor 80 cm; from the top of a frame or the rail at least 20 cm higher: flight.ts startTakeOff)
   assert.equal(b.takeOffHint, 'Start the motors and climb to 80 cm above the floor, or at least 20 cm higher from the top of a frame or the rail (key T).');
-  assert.equal(b.landHint, 'Go straight down and stop the motors (key L). It never costs the doubling.');
+  // two hints for Land as for Stop (review C): in a manual run there is no doubling to speak of
+  assert.equal(b.landHint, 'Go straight down and stop the motors (key L).');
+  assert.equal(b.landHintCoded, 'Go straight down and stop the motors (key L). It never costs the doubling.');
+  assert.doesNotMatch(b.landHint, /program|doubl/);
   // (design-b, open point: "hover where you are" was true only in the air - Stop leaves a landing alone, and a drone on the ground stays there)
   // two hints, as the key hints (review): the pilot's Stop lets go of the sticks - no program, no doubling to speak of
-  assert.equal(b.stopHint, 'Stop (key Esc): a flying drone hovers where it is, a landing goes on. The run goes on.');
-  assert.equal(b.stopHintCoded, 'Stop (key Esc): the program stops, a flying drone hovers, a landing goes on. It never costs the doubling.');
+  // (review C: a Stop during the take-off does not hover at once - the take-off ends at its height, then the drone hovers)
+  assert.equal(b.stopHint, 'Stop (key Esc): a take-off ends at its height, a flying drone hovers where it is, a landing goes on. The run goes on.');
+  assert.equal(b.stopHintCoded, 'Stop (key Esc): the program stops; a take-off ends at its height, a flying drone hovers, a landing goes on. It never costs the doubling.');
   for (const hint of [b.stopHint, b.stopHintCoded]) assert.doesNotMatch(hint, /hover where you are/);
   assert.doesNotMatch(b.stopHint, /program|doubl/);
   assert.equal(b.restartBadge, '−5');
@@ -174,7 +180,8 @@ test('6.11: the banner, with a sentence for every state of the drone after the p
   assert.equal(b.flyingTouch, 'Fly through windows 1 to 4 in order, hover just above each red ball, then land on the H (Land).');
   assert.equal(b.onGround, 'On the ground. Take off again, or press Restart (−5 points).');
   assert.equal(b.onRest, 'The drone rests on a frame or the rail. Take off again, or press Restart (−5 points).');
-  assert.equal(b.programFlies, 'Your program flies the drone. Land and Stop are always allowed: they keep the doubling.');
+  // (the rules: "Pressing Land or Stop for safety is always allowed" - review C)
+  assert.equal(b.programFlies, 'Your program flies the drone. Land and Stop (for safety) are always allowed: they keep the doubling.');
   assert.equal(b.programEndedFlying, 'Your program has ended and the drone hovers. Land it, or press Finished.');
   assert.equal(b.programEndedLanding, 'Your program has ended and the drone lands.');
   assert.equal(b.programEndedGround, 'Your program has ended. Press Finished, or Restart to run it again from the start pad (−5 points).');
@@ -338,6 +345,7 @@ test('the key hint names exactly the keys of keys.ts, each for what it does', ()
   // ... and the hints of the buttons name the same keys
   assert.match(W.buttons.takeOffHint, /\(key T\)/);
   assert.match(W.buttons.landHint, /\(key L\)/);
+  assert.match(W.buttons.landHintCoded, /\(key L\)/);
   assert.match(W.buttons.stopHint, /\(key Esc\)/);
   assert.match(W.buttons.stopHintCoded, /\(key Esc\)/);
 });

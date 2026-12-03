@@ -57,7 +57,8 @@ export const DRONE_WORDS = {
   speed: {
     group: 'Speed of a coded run',
     option: (n: number): string => `${n}×`,
-    optionLabel: (n: number): string => (n === 1 ? 'Normal speed' : `${n} times faster`),
+    // (the name a screen reader or voice control uses begins with the word on the button: "say 2×")
+    optionLabel: (n: number): string => (n === 1 ? '1×, normal speed' : `${n}×, ${n} times faster`),
   },
   camera: {
     group: 'Camera',
@@ -78,12 +79,14 @@ export const DRONE_WORDS = {
       `Start the motors and climb to ${DRONE.TAKEOFF_HEIGHT} cm above the floor, ` +
       `or at least ${DRONE.TAKEOFF_MIN_CLIMB} cm higher from the top of a frame or the rail (key T).`,
     land: 'Land',
-    landHint: 'Go straight down and stop the motors (key L). It never costs the doubling.',
+    landHint: 'Go straight down and stop the motors (key L).',
+    // (while the program flies the drone, or will at Go: a coded run nobody has steered)
+    landHintCoded: 'Go straight down and stop the motors (key L). It never costs the doubling.',
     stop: 'Stop',
-    // (true in every state: Stop holds a flying drone where it is, but a landing goes on and a drone on the ground stays there;
-    // in the pilot's hands Stop lets go of the sticks, while the program flies it stops the program)
-    stopHint: 'Stop (key Esc): a flying drone hovers where it is, a landing goes on. The run goes on.',
-    stopHintCoded: 'Stop (key Esc): the program stops, a flying drone hovers, a landing goes on. It never costs the doubling.',
+    // (true in every state: Stop holds a flying drone where it is, but a take-off ends at its height, a landing goes on and a
+    // drone on the ground stays there; in the pilot's hands Stop lets go of the sticks, while the program flies it stops the program)
+    stopHint: 'Stop (key Esc): a take-off ends at its height, a flying drone hovers where it is, a landing goes on. The run goes on.',
+    stopHintCoded: 'Stop (key Esc): the program stops; a take-off ends at its height, a flying drone hovers, a landing goes on. It never costs the doubling.',
     restart: 'Restart',
     restartBadge: `−${RESTART_POINTS}`,
     restartHint: `Back to the start pad, ${RESTART_POINTS} points off; the clock keeps running. Only when the drone is not flying.`,
@@ -118,7 +121,7 @@ export const DRONE_WORDS = {
     flyingTouch: `Fly through windows ${FIRST_WINDOW} to ${LAST_WINDOW} in order, hover just above each red ball, then land on the H (Land).`,
     onGround: `On the ground. Take off again, or press Restart (−${RESTART_POINTS} points).`,
     onRest: `The drone rests on a frame or the rail. Take off again, or press Restart (−${RESTART_POINTS} points).`,
-    programFlies: 'Your program flies the drone. Land and Stop are always allowed: they keep the doubling.',
+    programFlies: 'Your program flies the drone. Land and Stop (for safety) are always allowed: they keep the doubling.',
     // (the program has ended by itself: the drone hovers, lands, or stands)
     programEndedFlying: 'Your program has ended and the drone hovers. Land it, or press Finished.',
     programEndedLanding: 'Your program has ended and the drone lands.',

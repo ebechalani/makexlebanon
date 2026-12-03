@@ -15,13 +15,14 @@ import { CARD_PICTURE_SIZE, TOP_COLOURS, paintCardPicture, paintTopView, topView
 import { FRAME_COLOURS, SCENE_COLOURS, type SceneState } from './view3d';
 import { DRONE_WORDS } from './words';
 
-/** One drawing call of a 2-D context, with the colours and the dash set when it was made. */
+/** One drawing call of a 2-D context, with the colours and the dash set when it was made (and the font, for a text). */
 interface Call {
   name: string;
   args: unknown[];
   fill: unknown;
   stroke: unknown;
   dash: number[];
+  font?: unknown;
 }
 
 function recordingContext(calls: Call[]): CanvasRenderingContext2D {
@@ -32,7 +33,7 @@ function recordingContext(calls: Call[]): CanvasRenderingContext2D {
       if (key in target) return target[key];
       return (...args: unknown[]) => {
         if (key === 'setLineDash') dash = [...(args[0] as number[])];
-        calls.push({ name: key, args, fill: target.fillStyle, stroke: target.strokeStyle, dash });
+        calls.push({ name: key, args, fill: target.fillStyle, stroke: target.strokeStyle, dash, ...(key === 'fillText' ? { font: target.font } : {}) });
       };
     },
     set(target, key: string, value) {
@@ -136,6 +137,32 @@ test('the drone: a white circle where it is, and its orange wedge pointing the w
   }
   // no scene: the field without a drone
   assert.equal(paint(null).filter((c) => c.name === 'arc').length, BALLS.length);
+});
+
+test('the S of the start pad stands in front of the pad, over its middle, in ink: the drone at rest on the pad never covers it (review C)', () => {
+  const card: Call[] = [];
+  paintCardPicture(recordingContext(card));
+  const atStart = paint(scene({ drone: { x: START_POSE.x, y: START_POSE.y, z: 2.5, yaw: START_POSE.yaw, flying: false } }));
+  for (const [what, calls, options] of [
+    ['the card picture', card, { width: CARD_PICTURE_SIZE, height: CARD_PICTURE_SIZE, pilotBox: true, labels: true }],
+    ['the small map', atStart, INSET],
+  ] as const) {
+    const { scale, ox, oy } = topViewTransform(options);
+    const s = calls.find((c) => c.name === 'fillText' && c.args[0] === DRONE_WORDS.stage.startLetter);
+    assert.ok(s, what);
+    assert.equal(s.fill, TOP_COLOURS.ink, `${what}: in ink, on the floor`);
+    assert.ok(near(s.args[1] as number, ox + DRONE.START_PAD.x * scale), `${what}: over the middle of the pad`);
+    // its letter, from its middle (textBaseline middle) half its font size up and down, in cm of the field
+    const px = Number(/(\d+)px/.exec(String(s.font))?.[1]);
+    assert.ok(px >= 8, `${what}: ${String(s.font)}`);
+    const middle = (oy - (s.args[2] as number)) / scale;
+    const half = px / 2 / scale;
+    const front = DRONE.START_PAD.y - DRONE.START_PAD.size / 2;
+    assert.ok(middle + half < front, `${what}: the S (up to ${middle + half} cm) stands in front of the pad's front edge (${front} cm)`);
+    assert.ok(middle - half > 0, `${what}: ... and inside the net (from ${middle - half} cm)`);
+    // the drone at rest on the pad (its round body around START_POSE) is far from it
+    assert.ok(START_POSE.y - DRONE.DRONE_RADIUS > middle + half, what);
+  }
 });
 
 test('the inset: no pilot box and nothing outside the net filled; without labels no text', () => {

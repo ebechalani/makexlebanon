@@ -207,7 +207,9 @@ export const DRONE_ASSUMPTIONS: DroneRulesPart = {
       title: 'Landing',
       items: [
         'A landing scores when the drone stands on the floor with its motors stopped and its whole round shape inside the helipad square.',
-        'A drone that lands on a frame or on the rail stays there with its motors stopped: no landing points. Take off again, or restart.',
+        // (in a coded run nobody steered, a take-off by the team - T on the ground - is a takeover: lead decisions D4)
+        'A drone that lands on a frame or on the rail stays there with its motors stopped: no landing points. ' +
+          'Take off again (in a coded run that ends the doubling), or restart.',
         'A drone on the floor with its motors running has not landed: press Land.',
       ],
     },
@@ -215,13 +217,17 @@ export const DRONE_ASSUMPTIONS: DroneRulesPart = {
       title: 'The run',
       items: [
         `Take-off scores ${P.takeOff} the first time the drone lifts off the start pad after Go.`,
-        'Restart works only when the drone is not flying.',
+        // (lead decisions D9: in a coded run the program starts again from its first block - review C, rules finding 4)
+        'Restart works only when the drone is not flying. In a coded run that is still doubled, the program starts again from its first block.',
         'A restart is instant here; on the field, walking into the net and back takes time from the clock.',
-        'When the program of a coded run ends, the run goes on until the time is up or you press Finished.',
-        'In a coded run, a flight key, a stick, or T on the ground stops the program. The run then goes on as a manual run and is not doubled. ' +
-          'Land, Stop and Restart keep the doubling.',
-        // (true in every state: the referee's three Stop sentences, ../../drone/referee.ts)
-        'Stop stops the program: a flying drone hovers, a landing goes on. Stop does not end the run; Finished ends it.',
+        'When the program of a coded run ends, the run goes on until a landing on the helipad scores, the time is up or you press Finished.',
+        // (while the program flies the drone the sticks are not on the screen: a flight key or T is how somebody steers)
+        'In a coded run, a flight key, or T on the ground, stops the program. The run then goes on as a manual run and is not doubled.',
+        'Land, Stop and Restart keep the doubling; T while the drone flies does nothing. On a touch screen the sticks show only when you fly by hand.',
+        // (lead decisions D4: Land never costs the doubling - question 4 of the README asks the organiser)
+        'In a coded run, a Land you press is never steering: if the drone then lands on the helipad, the landing scores and the run stays doubled.',
+        // (true in every state: the referee's four Stop sentences, ../../drone/referee.ts)
+        'Stop stops the program: a take-off ends at its height, a flying drone hovers, a landing goes on. Stop does not end the run; Finished ends it.',
         `When the ${RUN_MINUTES} minutes are over the run ends at once, wherever the drone is.`,
         `A manual run plays at normal speed. A coded run may also play ${listWith(DRONE.CODED_SPEEDS.filter((n) => n !== 1).map(String), 'or')} times faster; the clock goes faster too.`,
       ],
@@ -232,6 +238,9 @@ export const DRONE_ASSUMPTIONS: DroneRulesPart = {
         `The pilot view is the eye of a pilot in the middle of the pilot box, ${DRONE.PILOT_EYE.z} cm above the floor.`,
         'The chase view, behind the drone, is for practice: in a real manual run the pilot must see the drone directly.',
         'The small map shows the field from above, with the drone and the way its front points.',
+        // (the depth aids, lead decisions D1: FRAME_COLOURS of ./view3d.ts, the looks of ../../drone/referee.ts windowLooks)
+        'A window turns amber while the whole flying drone is inside its opening, green once it has scored, grey when it can no longer score.',
+        `The gauge at the left edge shows the height of the drone in cm, beside the openings of windows ${FIRST_WINDOW.n} to ${LAST_WINDOW.n} and the line of the balls.`,
       ],
     },
     {
@@ -239,6 +248,7 @@ export const DRONE_ASSUMPTIONS: DroneRulesPart = {
       items: [
         'Batteries, the minute to get ready, the check of the drone, safety glasses and the people in the pilot box.',
         'The second run and the ranking between teams: each run here is one run.',
+        'The referee stopping a run for safety, and a window or the rail that falls and is put back: here the frames and the rail never move.',
       ],
     },
   ],

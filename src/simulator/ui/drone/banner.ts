@@ -3,7 +3,9 @@
  * happened or what to do next (design 6.7). A screen reader reads it out (aria-live="polite").
  *
  * Which sentence, first match wins:
- *   1. a note of the screen, while it is shown (NOTE_SECONDS): "Press Go first ...";
+ *   1. a note of the screen, while it is shown (NOTE_SECONDS): "Press Go first ..." - the pilot's
+ *      own Take off, Land, Restart or Finished ends it at once, and steering again ends the note of
+ *      Stop (noteAfterSticks), so that the banner says what happens now;
  *   2. a sentence of the referee, while it is shown (SAY_SECONDS) - among them the Stop sentence
  *      that fits the drone (pilotStop, pilotStopLanding or pilotStopGround, ../../drone/referee.ts);
  *   3. the run runs:
@@ -29,6 +31,7 @@
  * Plain TypeScript (no DOM, no React), so it is tested under Node.
  */
 import type { ScoreReport } from '../../core/types';
+import type { Sticks } from '../../drone/flight';
 import { REFEREE_WORDS } from '../../drone/referee';
 import type { DroneSnapshot } from './run-state';
 import { DRONE_WORDS } from './words';
@@ -49,6 +52,16 @@ export const showFor = (text: string, seconds: number, now: number): TimedText =
 
 /** The sentence, while it is still to be shown (`now`: ms of the same clock). */
 export const stillShown = (timed: TimedText | null, now: number): string | null => (timed !== null && now < timed.until ? timed.text : null);
+
+/**
+ * The note of the screen once the sticks have changed: when the pilot steers again (a stick or a
+ * flight key moves the drone), the note of Stop - "Stopped: the drone hovers where it is. Steer
+ * again to fly on." - has done its work and goes at once; any other note stays its time.
+ */
+export function noteAfterSticks(note: TimedText | null, sticks: Sticks): TimedText | null {
+  const steering = sticks.throttle !== 0 || sticks.yaw !== 0 || sticks.pitch !== 0 || sticks.roll !== 0;
+  return steering && note !== null && note.text === DRONE_WORDS.notes.pilotStopped ? null : note;
+}
 
 export interface BannerInput {
   snapshot: DroneSnapshot;

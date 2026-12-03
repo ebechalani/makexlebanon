@@ -25,9 +25,15 @@ export interface ConsolePanelProps {
   onSelectBlock: (blockId: string) => void;
   /** how this game writes a moment of the match (left out: rounded time stamps; see timeTextOf in ./format.ts) */
   timeText?: TimeText;
+  /**
+   * false: a screen reader is not told each new line (aria-live="off" on the log), for a screen whose
+   * own status line already says every sentence the console gets (the Drone's banner); left out: the
+   * log announces its new lines, as role="log" does
+   */
+  announce?: boolean;
 }
 
-export function ConsolePanel({ logs, onClear, onSelectBlock, timeText: ownTimeText }: ConsolePanelProps) {
+export function ConsolePanel({ logs, onClear, onSelectBlock, timeText: ownTimeText, announce = true }: ConsolePanelProps) {
   const text = useScreenText();
   // (left out: the times of the word table - the rounded time stamps)
   const timeText = ownTimeText ?? text.moment;
@@ -50,6 +56,7 @@ export function ConsolePanel({ logs, onClear, onSelectBlock, timeText: ownTimeTe
         }}
         className="max-h-56 min-h-16 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-xs"
         role="log"
+        aria-live={announce ? undefined : 'off'}
         aria-label={text.consoleLabel}
         tabIndex={0}
       >

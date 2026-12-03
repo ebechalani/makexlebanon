@@ -15,13 +15,13 @@ const TITLE = 'Robot simulators';
 // (written by hand, in the order of the page: Season 2027, then Season 2026, then Robot en fête 2027;
 // unlike the page, the menu and the Training card, it does not follow the data: edit it when a simulator is added)
 const DESCRIPTION =
-  'Program a Makeblock mBot2 with mBlock-style blocks, or lay mTiny coding cards, and watch the robot play a ' +
-  'MakeX Lebanon mission in the browser: the 2027 categories Fire Cadet (mTiny, ages 4–7), Fire Fighter ' +
-  '(ages 8–10), Fire Rescue Junior (ages 10–12), Fire Rescue Senior (ages 13–15) and Fire Chief (ages 14–17), ' +
-  'and the Season 2026 category Locker Room (Capelli, ages 13–15) and Warehouse Sort, the beginner mission of ' +
-  'the Inspire category (Season 2026). And Robot en fête 2027 (in French): Tri d’entrepôt, the French ' +
-  'version of Warehouse Sort, and Logistique intelligente, the regular mission of MakeX Inspire 2024. ' +
-  'Free, nothing to install.';
+  'Program a Makeblock mBot2 with mBlock-style blocks, lay mTiny coding cards, or fly a drone by hand or with ' +
+  'blocks, and watch it play a MakeX Lebanon mission in the browser: the 2027 categories Fire Cadet (mTiny, ' +
+  'ages 4–7), Fire Fighter (ages 8–10), Fire Rescue Junior (ages 10–12), Fire Rescue Senior (ages 13–15) and ' +
+  'Fire Chief (ages 14–17), the 2027 Drone (all ages), and the Season 2026 category Locker Room (Capelli, ' +
+  'ages 13–15) and Warehouse Sort, the beginner mission of the Inspire category (Season 2026). And Robot en ' +
+  'fête 2027 (in French): Tri d’entrepôt, the French version of Warehouse Sort, and Logistique intelligente, ' +
+  'the regular mission of MakeX Inspire 2024. Free, nothing to install.';
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`
@@ -83,9 +83,9 @@ export default function SimulatorPage() {
   return (
     <>
       <PageHero
-        eyebrow="mBot2 · mTiny · In the browser"
+        eyebrow="mBot2 · mTiny · Drone · In the browser"
         title="Simulator"
-        lead="Build a program with blocks for the mBot2, or a row of coding cards for the mTiny, and watch the robot run it on the competition mat. No robot and nothing to install."
+        lead="Build a program with blocks for the mBot2, or a row of coding cards for the mTiny, and watch the robot run it on the competition mat — or fly the drone through its windows, by hand or with blocks. No robot, no drone and nothing to install."
         breadcrumbs={[{ label: 'Home', href: '/' }, { label: 'Simulator' }]}
       />
 
@@ -100,7 +100,7 @@ export default function SimulatorPage() {
 
                 <ul className="mt-8 grid gap-6 md:grid-cols-2">
                   {simulators.map((simulator) => (
-                    <CardItem key={simulator.href} simulator={simulator} words={englishCardWords(simulator.name)} />
+                    <CardItem key={simulator.href} simulator={simulator} words={englishCardWords(simulator.name, simulator.matAlt)} />
                   ))}
                 </ul>
               </section>
@@ -162,13 +162,16 @@ type CardWords = {
   about: ReactNode;
 };
 
-/** The words of a card of a season: "Fire Chief simulator", "Open the Fire Chief simulator", "About Fire Chief". */
-function englishCardWords(name: string): CardWords {
+/**
+ * The words of a card of a season: "Fire Chief simulator", "Open the Fire Chief simulator", "About Fire Chief".
+ * Its picture is the simulator's mat, unless the entry says what else it shows (`matAlt`: the Drone's field).
+ */
+function englishCardWords(name: string, matAlt?: string): CardWords {
   // (the name and the link keep the pieces of text they always had: "<name>" " simulator", "About " "<name>")
   return {
     heading: <>{name} simulator</>,
     open: `Open the ${name} simulator`,
-    matAlt: `The mat of the ${name} simulator, seen from above`,
+    matAlt: matAlt ?? `The mat of the ${name} simulator, seen from above`,
     about: <>About {name}</>,
   };
 }
@@ -185,7 +188,7 @@ function CardItem({ simulator, words }: { simulator: SimulatorCard; words: CardW
         className="group flex flex-1 flex-col overflow-hidden rounded-card bg-white ring-1 ring-slate-200 transition-shadow hover:shadow-lg hover:ring-brand-300 focus-visible:outline-offset-4"
       >
         {simulator.mat ? (
-          // (the mat of the simulator, seen from above)
+          // (the mat of the simulator, seen from above - or, for the Drone, its field)
           <div className="bg-slate-100 p-5 sm:p-6">
             <Image
               src={simulator.mat}

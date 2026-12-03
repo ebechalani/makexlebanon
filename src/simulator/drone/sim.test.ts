@@ -246,13 +246,26 @@ describe('Land, Stop, Restart and Finished', () => {
     sim.step(300);
     assert.deepEqual([sim.world.drone.x, sim.world.drone.y, sim.world.drone.z], at, 'it hovers');
     assert.deepEqual([sim.status, sim.doubled, sim.programStopped, sim.programEnded], ['running', true, true, false]);
-    // during the take-off
+    // during the take-off: the referee says that the take-off ends at its height (review C: "the drone hovers" was not true yet)
     const rising = coded(prog(B.droneTakeOff(), B.droneFly('up', 50)));
     rising.step(100);
+    said(rising);
+    assert.equal(rising.world.drone.mode, 'taking-off');
     assert.ok(rising.act('stop'));
+    assert.deepEqual(said(rising), [REFEREE_WORDS.pilotStopTakingOff]);
     tickUntil(rising, (s) => s.world.drone.mode === 'flying', 5);
     rising.step(200);
     assert.ok(Math.abs(heightOf(rising.world.drone) - 80) < 1, 'the take-off ended at its height, the fly never began');
+    assert.deepEqual([rising.status, rising.doubled, rising.programStopped], ['running', true, true]);
+    // ... and so it says in the spin-up, before the drone has lifted off the pad
+    const spinning = coded(prog(B.droneTakeOff(), B.droneFly('up', 50)));
+    spinning.step(10);
+    said(spinning);
+    assert.deepEqual([spinning.world.drone.mode, spinning.world.drone.liftedOff], ['taking-off', false]);
+    assert.ok(spinning.act('stop'));
+    assert.deepEqual(said(spinning), [REFEREE_WORDS.pilotStopTakingOff]);
+    tickUntil(spinning, (s) => s.world.drone.mode === 'flying', 5);
+    assert.ok(Math.abs(heightOf(spinning.world.drone) - 80) < 1);
   });
 
   test('Stop and Land say what is true, and only when it is new: Stop on the ground before the take-off ("the drone stays on the ground"), Stop during the program\'s landing ("the drone goes on landing"); pressed again, or Stop after Land, they say nothing', () => {

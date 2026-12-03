@@ -218,25 +218,33 @@ test('part 2, word for word: the net, the drone, the windows, the balls, the lan
     'It also falls from the air of the propellers: the middle of the drone within 12 cm of it, its bottom 0 to 25 cm above it, for 0.3 s.',
     'A fallen ball stays down for the rest of the run, also after a restart.',
     'A landing scores when the drone stands on the floor with its motors stopped and its whole round shape inside the helipad square.',
-    'A drone that lands on a frame or on the rail stays there with its motors stopped: no landing points. Take off again, or restart.',
+    'A drone that lands on a frame or on the rail stays there with its motors stopped: no landing points. Take off again (in a coded run that ends the doubling), or restart.',
     'A drone on the floor with its motors running has not landed: press Land.',
     'Take-off scores 10 the first time the drone lifts off the start pad after Go.',
-    'Restart works only when the drone is not flying.',
+    'Restart works only when the drone is not flying. In a coded run that is still doubled, the program starts again from its first block.',
     'A restart is instant here; on the field, walking into the net and back takes time from the clock.',
-    'When the program of a coded run ends, the run goes on until the time is up or you press Finished.',
-    'In a coded run, a flight key, a stick, or T on the ground stops the program. The run then goes on as a manual run and is not doubled. Land, Stop and Restart keep the doubling.',
-    'Stop stops the program: a flying drone hovers, a landing goes on. Stop does not end the run; Finished ends it.',
+    'When the program of a coded run ends, the run goes on until a landing on the helipad scores, the time is up or you press Finished.',
+    'In a coded run, a flight key, or T on the ground, stops the program. The run then goes on as a manual run and is not doubled.',
+    'Land, Stop and Restart keep the doubling; T while the drone flies does nothing. On a touch screen the sticks show only when you fly by hand.',
+    'In a coded run, a Land you press is never steering: if the drone then lands on the helipad, the landing scores and the run stays doubled.',
+    'Stop stops the program: a take-off ends at its height, a flying drone hovers, a landing goes on. Stop does not end the run; Finished ends it.',
     'When the 3 minutes are over the run ends at once, wherever the drone is.',
     'A manual run plays at normal speed. A coded run may also play 2 or 4 times faster; the clock goes faster too.',
     'The pilot view is the eye of a pilot in the middle of the pilot box, 150 cm above the floor.',
     'The chase view, behind the drone, is for practice: in a real manual run the pilot must see the drone directly.',
     'The small map shows the field from above, with the drone and the way its front points.',
+    'A window turns amber while the whole flying drone is inside its opening, green once it has scored, grey when it can no longer score.',
+    'The gauge at the left edge shows the height of the drone in cm, beside the openings of windows 1 to 4 and the line of the balls.',
     'Batteries, the minute to get ready, the check of the drone, safety glasses and the people in the pilot box.',
     'The second run and the ranking between teams: each run here is one run.',
+    'The referee stopping a run for safety, and a window or the rail that falls and is put back: here the frames and the rail never move.',
   ]) {
     assert.ok(items.includes(sentence), sentence);
   }
-  assert.equal(items.length, 30);
+  // (review C: 30 before - the takeover in two lines, a Land that is no steering, the window colours, the gauge, what else is not here)
+  assert.equal(items.length, 35);
+  // (review C) the sticks are not on the screen while the program flies: no "a stick" among the ways to take over
+  assert.doesNotMatch(ASSUMED_TEXT, /a flight key, a stick/);
   // (design-b, open point: "Stop stops the program and the drone hovers" was true only in the air)
   assert.doesNotMatch(ASSUMED_TEXT, /Stop stops the program and the drone hovers/);
 });
@@ -292,7 +300,7 @@ test('"It also falls from the air of the propellers: within 12 cm, 0 to 25 cm ab
   assert.ok(d.x >= DRONE.DRONE_RADIUS - 1e-9 && d.y >= DRONE.DRONE_RADIUS - 1e-9 && d.z <= DRONE.NET.z - DRONE.DRONE_HEIGHT / 2 + 1e-9, JSON.stringify(d));
 });
 
-test('"Stop stops the program: a flying drone hovers, a landing goes on. Stop does not end the run" - the referee says the same', () => {
+test('"Stop stops the program: a take-off ends at its height, a flying drone hovers, a landing goes on. Stop does not end the run" - the referee says the same', () => {
   const program = B.program([B.script(B.whenRunStarts(), [B.droneTakeOff(), B.droneFly('forward', 100), B.droneLand()])]);
   // in the air: it hovers
   const flying = createDroneSim({ kind: 'coded', program });
@@ -312,9 +320,63 @@ test('"Stop stops the program: a flying drone hovers, a landing goes on. Stop do
   assert.deepEqual(landing.drainEvents().map((e) => (e.type === 'say' ? e.text : '')), [REFEREE_WORDS.pilotStopLanding]);
   tickUntil(landing, (s) => s.world.drone.mode === 'landed', 10);
   assert.equal(landing.status, 'running');
-  // the referee's sentences say these two things in the same words
+  // taking off: the take-off ends at its height, then the drone hovers there (review C)
+  const rising = createDroneSim({ kind: 'coded', program });
+  rising.go();
+  tickUntil(rising, (s) => s.world.drone.mode === 'taking-off' && heightOf(s.world.drone) > 20);
+  rising.drainEvents();
+  assert.equal(rising.act('stop'), true);
+  assert.deepEqual(rising.drainEvents().map((e) => (e.type === 'say' ? e.text : '')), [REFEREE_WORDS.pilotStopTakingOff]);
+  tickUntil(rising, (s) => s.world.drone.mode === 'flying', 10);
+  rising.step(300);
+  assert.ok(Math.abs(heightOf(rising.world.drone) - DRONE.TAKEOFF_HEIGHT) <= DRONE.ARRIVED_CM, `${heightOf(rising.world.drone)}`);
+  assert.equal(rising.status, 'running');
+  // the referee's sentences say these three things in the same words
   assert.match(REFEREE_WORDS.pilotStop, /the drone hovers/);
   assert.match(REFEREE_WORDS.pilotStopLanding, /the drone goes on landing/);
+  assert.match(REFEREE_WORDS.pilotStopTakingOff, /the take-off ends at its height/);
+});
+
+test('"In a coded run, a Land you press is never steering: if the drone then lands on the helipad, the landing scores and the run stays doubled" (review C)', () => {
+  // the program ends with the drone over the helipad; the team presses Land
+  const sim = createDroneSim({ kind: 'coded', program: B.program([B.script(B.whenRunStarts(), [B.droneTakeOff(), B.droneFly('right', 140)])]) });
+  sim.go();
+  tickUntil(sim, (s) => s.programEnded, 60);
+  assert.ok(sim.drainEvents().some((e) => e.type === 'say' && e.text === REFEREE_WORDS.programEnded));
+  assert.equal(sim.act('land'), true);
+  tickUntil(sim, (s) => s.status !== 'running', 30);
+  assert.deepEqual([sim.status, sim.endReason, sim.doubled, sim.control], ['finished', 'landed', true, 'program']);
+  const landing = sim.score().lines.find((line) => line.id === 'landing');
+  assert.ok(landing?.ok, 'the landing scored');
+  assert.equal(sim.score().total, 2 * (DRONE.POINTS.takeOff + DRONE.POINTS.landing));
+});
+
+test('"Restart works only when the drone is not flying. In a coded run that is still doubled, the program starts again from its first block" (review C)', () => {
+  const program = B.program([B.script(B.whenRunStarts(), [B.droneTakeOff(), B.droneFly('forward', 60), B.droneLand()])]);
+  // in the air: no restart
+  const sim = createDroneSim({ kind: 'coded', program });
+  sim.go();
+  tickUntil(sim, (s) => s.world.drone.mode === 'flying');
+  assert.equal(sim.act('restart'), false);
+  // landed by the program: the restart takes the drone back to the start pad and the program flies again from take off
+  tickUntil(sim, (s) => s.programEnded, 60);
+  assert.equal(sim.world.drone.mode, 'landed');
+  assert.equal(sim.act('restart'), true);
+  assert.deepEqual([sim.programRunning, sim.programEnded, sim.doubled], [true, false, true]);
+  tickUntil(sim, (s) => s.world.drone.mode === 'taking-off' || s.world.drone.mode === 'flying', 5);
+  // after a takeover the run is a manual run: a restart does not start the program again
+  const taken = createDroneSim({ kind: 'coded', program });
+  taken.go();
+  tickUntil(taken, (s) => s.world.drone.mode === 'flying');
+  taken.setSticks({ throttle: 0, yaw: 0, pitch: 0.5, roll: 0 });
+  taken.step(1);
+  taken.setSticks({ throttle: 0, yaw: 0, pitch: 0, roll: 0 });
+  assert.equal(taken.doubled, false);
+  assert.ok(taken.act('land'));
+  tickUntil(taken, (s) => s.world.drone.mode === 'landed', 10);
+  assert.equal(taken.act('restart'), true);
+  taken.step(100);
+  assert.deepEqual([taken.programRunning, taken.world.drone.mode], [false, 'landed']);
 });
 
 // =============================================================================================

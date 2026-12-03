@@ -97,11 +97,14 @@ export const REFEREE_WORDS = {
   takeover: (t: number): string => `You flew the drone yourself at ${clock(t)}: the program has stopped. The run is now a manual run, not doubled.`,
   pilotLand: 'Land pressed: the program has stopped and the drone lands. The run is still doubled.',
   pilotStop: 'Stop pressed: the program has stopped and the drone hovers. The run is still doubled.',
+  /** (Stop while the drone takes off: the take-off ends at its height, then the drone hovers) */
+  pilotStopTakingOff: 'Stop pressed: the program has stopped; the take-off ends at its height and the drone hovers. The run is still doubled.',
   /** (Stop while the drone lands: the landing goes on) */
   pilotStopLanding: 'Stop pressed: the program has stopped and the drone goes on landing. The run is still doubled.',
   /** (Stop while the drone stands with its motors stopped: the safety stop before a take-off) */
   pilotStopGround: 'Stop pressed: the program has stopped and the drone stays on the ground. The run is still doubled.',
-  programEnded: 'Your program has ended. The run goes on until the time is up or you press Finished.',
+  // (the team may still land the drone with Land, which never costs the doubling: a landing on the helipad then scores and ends the run)
+  programEnded: 'Your program has ended. The run goes on until a landing on the helipad scores, the time is up or you press Finished.',
   bonus: `All three missions are complete: ${P.bonus} bonus points.`,
   endTime: `The ${RUN_MINUTES} minutes are over: the run has ended.`,
   endFinished: (t: number): string => `You said Finished at ${clock(t)}: the run has ended.`,
@@ -361,8 +364,11 @@ export function createReferee(kind: RunKind): Referee {
           points: doubled ? clamped : 0,
           max: 0,
           ok: doubled,
+          // (below 0 the lines above are a run score of 0, and 0 is what counts twice: the line says both numbers)
           detail: doubled
-            ? `The lines above make ${clamped}: they count twice.`
+            ? sub < 0
+              ? `The lines above make ${signed(sub)}; a run score is never below 0, so 0 counts twice.`
+              : `The lines above make ${clamped}: they count twice.`
             : `Not doubled: the drone was flown by hand at ${clock(takeoverTime ?? 0)}.`,
         });
       }

@@ -39,6 +39,8 @@ import { REFEREE_WORDS } from '../../drone/referee';
 import { createDroneSim, type DroneSim } from '../../drone/sim';
 import { tickUntil } from '../../drone/test-helpers';
 import * as B from '../../vm/builder';
+import { ConsolePanel } from '../ConsolePanel';
+import type { LogLine } from '../format';
 import { DroneStage } from './DroneStage';
 import { GAUGE_MARKS, GAUGE_TOP } from './gauge';
 import { BALL_LABEL_Y, HeightGauge } from './HeightGauge';
@@ -374,18 +376,34 @@ test('the screen: Go in a coded run captures the program or says why not; the fl
   // a flight key aimed at the block editor while the pilot flies: the banner says where the keys went (once a note's time)
   assert.match(screen, /elsewhere: \(\) => \{[\s\S]*?if \(sim\.status !== 'running' \|\| sim\.control !== 'pilot' \|\| Date\.now\(\) - elsewhereSaidRef\.current < NOTE_SECONDS \* 1000\) return;\s*elsewhereSaidRef\.current = Date\.now\(\);\s*showNote\(notes\.keysElsewhere\);/);
   // Stop by its button or by Escape: in the pilot's hands a flying drone hovers, and the banner says so
-  assert.match(screen, /const hovers = sim\.status === 'running' && sim\.control === 'pilot' && sim\.world\.drone\.mode === 'flying';\s*act\('stop'\);\s*if \(hovers\) showNote\(notes\.pilotStopped\);/);
-  assert.match(screen, /action: \(action\) => \{\s*if \(action === 'stop'\) stop\(\);\s*else act\(action\);\s*\}/);
+  assert.match(screen, /const hovers = sim\.status === 'running' && sim\.control === 'pilot' && sim\.world\.drone\.mode === 'flying';\s*const done = act\('stop'\);\s*if \(hovers\) showNote\(notes\.pilotStopped\);\s*else if \(done\) setNote\(null\);/);
+  assert.match(screen, /action: \(action\) => \{\s*if \(action === 'stop'\) stop\(\);\s*else pilotAct\(action\);\s*\}/);
+  // (review C) the pilot's own action ends a note of the screen at once, so that the banner says what happens now: Take off and
+  // Land (by key or button) when done, Stop, Finished, a restart done; steering again ends the note of Stop (banner.ts noteAfterSticks)
+  assert.match(screen, /const pilotAct = useCallback\(\s*\(action: 'take-off' \| 'land'\): boolean => \{\s*const done = act\(action\);\s*if \(done\) setNote\(null\);\s*return done;\s*\}/);
+  assert.match(screen, /if \(controls\.primary === 'finished'\) \{\s*\/\/[^\n]*\n\s*setNote\(null\);\s*act\('finish'\);\s*return;\s*\}/);
+  assert.match(screen, /const sticks = addSticks\(padSticksRef\.current, keySticksRef\.current\);\s*setSticks\(sticks\);\s*\/\/[^\n]*\n\s*setNote\(\(shown\) => noteAfterSticks\(shown, sticks\)\);/);
+  // (review C) Take off and Land by their buttons give the focus to the flight area when done, as Go does: the button is off
+  // then, and the focus fell to the page (a screen reader lost its place)
+  assert.match(screen, /const onFlightButton = \(action: 'take-off' \| 'land'\) => \{\s*if \(pilotAct\(action\)\) flightRef\.current\?\.focus\(\{ preventScroll: true \}\);\s*\};/);
+  assert.ok(screen.includes("onTakeOff={() => onFlightButton('take-off')}") && screen.includes("onLand={() => onFlightButton('land')}"));
   assert.ok(screen.includes('onStop={stop}'));
   // (a coded run nobody has steered - before Go too: the program flies it, and Stop stops the program)
   assert.ok(screen.includes('programFlies={snapshot.doubled}'));
   assert.match(screen, /const DESKTOP = '\(min-width: 64rem\)';/);
   assert.match(screen, /notYet: \(\) => \{\s*if \(simRef\.current\.status === 'ready'\) showNote\(notes\.goFirst\);\s*\}/);
   // the pads and the keys fly together (design 6.5); a restart refused in the air is said
-  assert.match(screen, /setSticks\(addSticks\(padSticksRef\.current, keySticksRef\.current\)\)/);
+  assert.match(screen, /const sticks = addSticks\(padSticksRef\.current, keySticksRef\.current\);\s*setSticks\(sticks\);/);
   assert.match(screen, /if \(!act\('restart'\)\) \{\s*if \(simRef\.current\.status === 'running'\) showNote\(notes\.restartFlying\);\s*return;\s*\}/);
-  // ... and a restart done gives the focus to the flight area, as Go does (a Space meant for the drone is no second restart)
-  assert.match(screen, /showNote\(notes\.restartFlying\);\s*return;\s*\}\s*\/\/[^\n]*\n\s*flightRef\.current\?\.focus\(\{ preventScroll: true \}\);\n\s*\};/);
+  // ... and a restart done ends a note of the screen (review C) and gives the focus to the flight area, as Go does (a Space meant
+  // for the drone is no second restart)
+  assert.match(screen, /showNote\(notes\.restartFlying\);\s*return;\s*\}\s*\/\/[^\n]*\n\s*setNote\(null\);\s*\/\/[^\n]*\n\s*flightRef\.current\?\.focus\(\{ preventScroll: true \}\);\n\s*\};/);
+  // the console opens by itself at the first problem of a run, and the key hint shows unless the device is touch alone: the
+  // rules of run-state.ts (consoleOpensBySelf, keyHintShown), which run-state.test.ts tries case by case (review C)
+  assert.match(screen, /useEffect\(\(\) => \{\s*if \(consoleOpensBySelf\(hadErrors\.current, errorCount\)\) setOpen\(\(o\) => \(\{ \.\.\.o, console: true \}\)\);\s*hadErrors\.current = errorCount > 0;\s*\}, \[errorCount\]\);/);
+  assert.match(screen, /const keysShown = keyHintShown\(finePointer, touch\);/);
+  assert.match(screen, /const touch = useMediaQuery\(COARSE_POINTER\);\s*const finePointer = useMediaQuery\(FINE_POINTER\);/);
+  assert.ok(screen.includes('{keysShown && ('));
   // an edit by hand during a coded run counts from the next run, said once
   assert.match(screen, /changesSaidRef\.current = true;\s*showNote\(notes\.changesNextRun\);/);
 });
@@ -437,6 +455,12 @@ test('the stylesheet: every class begins with "drone-"; the numbers of the scree
   assert.match(css, /@container \(max-width: 33\.999rem\) \{\s*\.drone-stage \[data-camera-switch\] \{\s*top: 6px;\s*bottom: auto;\s*left: calc\(var\(--drone-gauge\) \+ 4\.25rem\);\s*\}\s*\}/);
   // a narrow row of run buttons (a phone): the words alone and a little smaller, so that the five buttons stay on one line
   assert.match(css, /@container \(max-width: 30rem\) \{\s*\.drone-buttons > button \{[^}]*padding-left: 6px;[^}]*font-size: 0\.8125rem;[^}]*\}\s*\.drone-buttons > button > svg \{\s*display: none;/);
+  // ... and in a row of a phone 360 px wide (336 px) less room inside them, after that rule: Finished is wider than Go (review C:
+  // from Go on the row broke into two lines there)
+  const narrower = css.indexOf('@container (max-width: 21.5rem) {');
+  assert.ok(narrower > css.indexOf('@container (max-width: 30rem) {'), 'after the rule of the narrow row, which it overrules');
+  assert.match(css.slice(narrower), /^@container \(max-width: 21\.5rem\) \{\s*\.drone-buttons > button \{\s*padding-left: 4px;\s*padding-right: 4px;\s*\}\s*\}/);
+  assert.ok(21.5 * 16 >= 360 - 2 * 12 && 21.5 * 16 < 375 - 2 * 12, 'a row of 336 px (360 - 2 x 12) has it, one of 351 px (375 wide) does not');
   // the flight comes to the top of the window under the site's header
   assert.match(css, /\.drone-flight \{[^}]*scroll-margin-top: var\(--mbot2-site-header\);/);
   // a pad takes the finger: the page does not scroll or select under it
@@ -572,6 +596,9 @@ test('the run buttons in every state of 6.3: the face of the first button, Take 
     // Stop's hint: the program's Stop while the program flies (or will at Go), the pilot's otherwise
     const stopTitle = /<button [^>]*title="([^"]+)" data-action="stop"/.exec(html)?.[1].replace(/&quot;/g, '"');
     assert.equal(stopTitle, ['readyCoded', 'programFlying', 'programOnGround', 'finishedCoded'].includes(state) ? b.stopHintCoded : b.stopHint, state);
+    // ... and so does Land's (review C: "It never costs the doubling" is no word for a manual run)
+    const landTitle = /<button [^>]*title="([^"]+)" data-action="land"/.exec(html)?.[1].replace(/&quot;/g, '"');
+    assert.equal(landTitle, programFlies ? b.landHintCoded : b.landHint, state);
     const [primary, takeOff, land, stop, again] = expected[state];
     const want = [
       { what: controls.primary, words: primary, disabled: false },
@@ -602,7 +629,7 @@ test('the switches, the chips, the gauge: their names, which choice is on, red i
   assert.doesNotMatch(draw(createElement(RunKindSwitch, { kind: 'manual', locked: false, onKind: nothing })), /disabled=""/);
   // the speed switch
   const speed = draw(createElement(SpeedSwitch, { speed: 2, enabled: true, onSpeed: nothing }));
-  assert.deepEqual(labels(speed), [DRONE_WORDS.speed.group, 'Normal speed', '2 times faster', '4 times faster']);
+  assert.deepEqual(labels(speed), [DRONE_WORDS.speed.group, '1×, normal speed', '2×, 2 times faster', '4×, 4 times faster']);
   assert.equal(text(speed), '1× 2× 4×');
   assert.match(speed, /aria-checked="true"[^>]*>2×</);
   // the camera switch: always enabled
@@ -776,6 +803,106 @@ test('the keys in a document fly a real run (design 6.4): a key before Go says "
   // taken off: the keys do nothing any more
   key('keydown', 'KeyT');
   assert.equal(acted.length, 3);
+});
+
+test('the run buttons in a document (review C): the second half of a double click or tap on Go, Finished, New run or Restart is let go; a held Enter presses once', async (t) => {
+  const win = withDom();
+  if (!win) {
+    t.skip('jsdom is not installed');
+    return;
+  }
+  const { act, useState } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  // the page's clock is the test's: the buttons measure the time between two presses on it
+  let clock = 1000;
+  const realNow = performance.now;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true });
+  t.after(() => Object.defineProperty(performance, 'now', { value: realNow, configurable: true, writable: true }));
+  // the three faces of the first button, with the controls of real runs (Restart is on while the pilot's drone is landed)
+  type Face = 'go' | 'finished' | 'new-run';
+  const runs = runsInEveryState();
+  const CONTROLS: Record<Face, ReturnType<typeof controlsFor>> = {
+    go: controlsFor(snapshotOf(runs.readyManual), false, 1),
+    finished: controlsFor(snapshotOf(runs.pilotLanded), false, 1),
+    'new-run': controlsFor(snapshotOf(runs.finishedManual), false, 1),
+  };
+  const NEXT: Record<Face, Face> = { go: 'finished', finished: 'new-run', 'new-run': 'go' };
+  const pressed: string[] = [];
+  let setFace: (face: Face) => void = nothing;
+  function Host() {
+    const [face, set] = useState<Face>('go');
+    setFace = set;
+    return createElement(RunButtons, {
+      controls: CONTROLS[face],
+      programFlies: false,
+      onPrimary: () => {
+        pressed.push(face);
+        set(NEXT[face]);
+      },
+      onTakeOff: nothing,
+      onLand: nothing,
+      onStop: nothing,
+      onRestart: () => void pressed.push('restart'),
+    });
+  }
+  const root = createRoot($('#root'));
+  await act(async () => root.render(createElement(Host)));
+  const primary = (): HTMLButtonElement => $('[data-primary]') as HTMLButtonElement;
+  const restart = (): HTMLButtonElement => $('[data-action="restart"]') as HTMLButtonElement;
+  /** a click `after` ms after the one before */
+  const click = async (button: () => HTMLButtonElement, after: number) => {
+    clock += after;
+    await act(async () => button().click());
+  };
+  const face = async (next: Face, after: number) => {
+    clock += after;
+    await act(async () => setFace(next));
+  };
+
+  // the first press after the screen came counts at once
+  await click(primary, 0);
+  assert.deepEqual(pressed, ['go']);
+  assert.equal(primary().getAttribute('data-primary'), 'finished');
+  // a double click on Go: its second click lands on Finished 150 ms later - let go (it ended the run at 0:00)
+  await click(primary, 150);
+  assert.deepEqual(pressed, ['go']);
+  // Finished pressed on purpose, later; then a double click on it: the second click, on New run, is let go (it wiped the result)
+  await click(primary, 2000);
+  await click(primary, 120);
+  assert.deepEqual(pressed, ['go', 'finished']);
+  assert.equal(primary().getAttribute('data-primary'), 'new-run');
+  // ... a press at PRESS_SETTLE_MS after the new face counts
+  await click(primary, 500 - 120);
+  assert.deepEqual(pressed, ['go', 'finished', 'new-run']);
+  // the run ends by itself (the landing scored) just before a press meant for Finished: the press lands on New run - let go
+  await face('finished', 3000);
+  await face('new-run', 4000);
+  await click(primary, 200);
+  assert.deepEqual(pressed, ['go', 'finished', 'new-run']);
+  await click(primary, 700);
+  assert.deepEqual(pressed, ['go', 'finished', 'new-run', 'new-run']);
+
+  // Restart: a double click restarts once (a second restart cost 5 points more); quick presses after it are let go too
+  await face('finished', 3000);
+  await click(restart, 1000);
+  await click(restart, 100);
+  await click(restart, 100);
+  assert.deepEqual(pressed.slice(4), ['restart']);
+  // ... a deliberate restart later counts
+  await click(restart, 600);
+  assert.deepEqual(pressed.slice(4), ['restart', 'restart']);
+
+  // a held Enter repeats its press: on the first button and on Restart a repeat presses nothing (its keydown is kept from the button)
+  const enter = (button: HTMLButtonElement, repeat: boolean): boolean =>
+    button.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', repeat, bubbles: true, cancelable: true }));
+  let kept = true;
+  await act(async () => void (kept = enter(primary(), true)));
+  assert.equal(kept, false, 'a repeated Enter on the first button is kept from it');
+  await act(async () => void (kept = enter(restart(), true)));
+  assert.equal(kept, false, 'a repeated Enter on Restart is kept from it');
+  await act(async () => void (kept = enter(primary(), false)));
+  assert.equal(kept, true, 'the first Enter presses the button as usual');
+  await act(async () => root.unmount());
 });
 
 test('the two pads in a document (design 6.5): a finger gives sticks, each pad follows its own finger, and pointerup, pointercancel or a lost capture spring the knob back', async (t) => {
@@ -1008,4 +1135,18 @@ test('the frame loop in a document (design 6.6): the clock runs at the chosen sp
   assert.ok(Math.abs(manual.time - 0.2) <= 2 * DRONE.DT, `1x: ${manual.time} s in 0.2 s`);
   await act(async () => root.unmount());
   assert.equal(frames.size, 0, 'gone from the screen: no frame is asked for');
+});
+
+test('the console says nothing of its own to a screen reader here: the banner (role="status") already says each sentence once (review C)', () => {
+  const line: LogLine = { n: 1, time: 0.62, level: 'info', text: REFEREE_WORDS.programEnded, count: 1 };
+  const panel = (announce?: boolean): string => draw(createElement(ConsolePanel, { logs: [line], onClear: nothing, onSelectBlock: nothing, announce }));
+  // the drone's console: a log that is no live region
+  assert.match(panel(false), /role="log" aria-live="off"/);
+  // every other game's console, the prop left out: as before, no aria-live (role="log" announces its lines)
+  assert.doesNotMatch(panel(), /aria-live/);
+  assert.doesNotMatch(panel(true), /aria-live/);
+  // the screen passes it, and the banner stays the one live region of the run's sentences
+  const screen = withoutComments(read('./DroneSimulator.tsx'));
+  assert.match(screen, /<ConsolePanel logs=\{logs\} onClear=\{clearLogs\} onSelectBlock=\{selectBlock\} timeText=\{formatRefereeTime\} announce=\{false\} \/>/);
+  assert.match(screen, /role="status"/);
 });

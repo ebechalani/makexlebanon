@@ -103,6 +103,29 @@ export function snapshotOf(sim: DroneSim): DroneSnapshot {
   };
 }
 
+/**
+ * A press this soon after the first button changed its face (ms), or this soon after the last press
+ * of Restart, is the second half of a double click or a double tap: it is let go. (Without it a
+ * double click on Go was Go and Finished at 0:00, one on Finished was Finished and then New run, the
+ * result wiped, and one on Restart cost the restart's points twice.)
+ */
+export const PRESS_SETTLE_MS = 500;
+
+/** A press at `now` comes too soon after `since` (the face's change, or the last press; ms of the same clock; null: never). */
+export function pressTooSoon(now: number, since: number | null): boolean {
+  return since !== null && now - since < PRESS_SETTLE_MS;
+}
+
+/** The console opens by itself at the first problem of a run (errors where there were none), not again with each one after it. */
+export function consoleOpensBySelf(hadErrors: boolean, errorCount: number): boolean {
+  return errorCount > 0 && !hadErrors;
+}
+
+/** The key hint is shown unless the device has a touch screen and nothing else (no mouse, no pen). */
+export function keyHintShown(finePointer: boolean, coarsePointer: boolean): boolean {
+  return finePointer || !coarsePointer;
+}
+
 /** Which control is shown and enabled (design 6.3). The camera switch is always enabled and is not here. */
 export interface Controls {
   /** the run-kind switch cannot be changed (while the run runs) */
