@@ -40,6 +40,7 @@ import {
 } from '../blocks/catalog';
 import type { BlockDef, ValueArg } from '../blocks/catalog';
 import { COLUMN_GAP, FIRST_X, FIRST_Y, noteState, Sizer } from '../blocks/stack-size';
+import type { DroneDirection } from '../core/io';
 import type { BlockJson, ProgramJson, VariableJson } from '../core/types';
 
 export { estimateStackWidth } from '../blocks/stack-size';
@@ -645,3 +646,17 @@ export const rotationZ = (): BlockNode => b('cyberpi_rotation_z');
 /** gyro, folded into -180..180 */
 export const yaw = (): BlockNode => b('cyberpi_yaw');
 export const resetYaw = (): BlockNode => b('cyberpi_reset_yaw');
+
+// ------------------------------------------------------------------------------- drone
+// (the Drone simulator: a drone program starts with whenRunStarts(), not with the CyberPi's whenStart())
+export const whenRunStarts = (): BlockNode => b('drone_when_start');
+export const droneTakeOff = (): BlockNode => b('drone_take_off');
+export const droneLand = (): BlockNode => b('drone_land');
+/** seen from the drone; a negative distance flies the other way */
+export const droneFly = (direction: DroneDirection, cm: Value): BlockNode => b('drone_fly', { fields: { DIRECTION: direction }, inputs: { DISTANCE: cm } });
+export const droneTurn = (direction: 'left' | 'right', degrees: Value): BlockNode => b('drone_turn', { fields: { DIRECTION: direction }, inputs: { ANGLE: degrees } });
+/** cm/s of the fly blocks from now on (the drone keeps it within 10..100; up and down at most 60) */
+export const droneSpeed = (cmPerSecond: Value): BlockNode => b('drone_set_speed', { inputs: { SPEED: cmPerSecond } });
+/** the height of the drone's underside above the floor, cm */
+export const droneHeight = (): BlockNode => b('drone_height');
+export const droneFlying = (): BlockNode => b('drone_flying');

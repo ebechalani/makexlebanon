@@ -378,13 +378,14 @@ French), the two simulators of Robot en fête 2027, a category of its own: see "
 simulator", "The Warehouse Sort simulator", "The Tri d’entrepôt simulator (Robot en fête 2027)",
 "The Logistique intelligente simulator (Robot en fête 2027)", "The Locker Room simulator" and
 "The Fire Fighter simulator" further down. One more simulator, **Fire Cadet**, is for another
-robot, the mTiny, and has a screen of its own: see "The Fire Cadet simulator". `/simulator`
-lists the nine simulators: seven by season, then Tri d’entrepôt and Logistique intelligente in the
-part of Robot en fête 2027 — see "The Simulator page" there. Nothing is installed, and the
-student's blocks are saved in their own browser — they are never sent anywhere. The one thing
-the simulator asks the website's server for is the ready-made examples: the server decides,
-visitor by visitor, which of them to show and to open. See "Member codes for the simulator
-examples" below.
+robot, the mTiny, and has a screen of its own: see "The Fire Cadet simulator". And the **Drone**
+(Season 2027, all ages) flies: by hand or with blocks, on a screen of its own — see "The Drone
+simulator". `/simulator` lists the ten simulators: eight by season, then Tri d’entrepôt and
+Logistique intelligente in the part of Robot en fête 2027 — see "The Simulator page" there. Nothing
+is installed, and the student's blocks are saved in their own browser — they are never sent
+anywhere. The one thing the simulator asks the website's server for is the ready-made examples: the
+server decides, visitor by visitor, which of them to show and to open. See "Member codes for the
+simulator examples" below.
 
 Visitors reach each page from the Simulator page (the **Simulator** item of the menu, whose
 dropdown also opens each simulator directly: "Fire Rescue Junior" and "Fire Rescue Senior" in its
@@ -478,20 +479,21 @@ the second is only the summary students read. Change both when a rule changes.
 
 ### Member codes for the simulator examples
 
-The simulators have eight games with examples: **Fire Rescue** (both pages, Fire Rescue Junior
+The simulators have nine games with examples: **Fire Rescue** (both pages, Fire Rescue Junior
 and Fire Rescue Senior, show the same examples: both ask for the game `'fire-rescue'`), **Fire
 Chief** (the maze), **Warehouse Sort** (Inspire, beginner), **Locker Room** (Capelli Starter,
 Season 2026), **Fire Fighter** (Season 2027, ages 8–10), and the two of Robot en fête 2027,
 **Tri d’entrepôt** (Warehouse Sort in French: the game `'robot-en-fete'`) and **Logistique
 intelligente** (the regular mission of MakeX Inspire 2024 in French: the game
-`'logistique-intelligente'`), for the mBot2, and **Fire Cadet** (Season 2027, ages 4–7) for the
-mTiny. Each has its own **Examples** window with ready-made programs (in Fire Cadet: rows of
+`'logistique-intelligente'`), for the mBot2, **Fire Cadet** (Season 2027, ages 4–7) for the
+mTiny, and the **Drone** (Season 2027, all ages), flown by hand or with blocks. Each has its own
+**Examples** window with ready-made programs (in Fire Cadet: rows of
 coding cards): seven in Fire Rescue, six in Fire Chief, six in Warehouse Sort, six in Locker Room,
 six in Fire Cadet, six in Fire Fighter, six in Tri d’entrepôt (the six of Warehouse Sort, in
-French), six in Logistique intelligente. In every game the examples are in three groups, and there
-are two kinds of codes:
+French), six in Logistique intelligente, six in the Drone. In every game the examples are in three
+groups, and there are two kinds of codes:
 
-| Group | Now in it, in Fire Rescue | Now in it, in Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt and Logistique intelligente | Who sees the card | Who can open it |
+| Group | Now in it, in Fire Rescue | Now in it, in Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt, Logistique intelligente and the Drone | Who sees the card | Who can open it |
 | --- | --- | --- | --- | --- |
 | **Open to everyone** | the three starter examples | the three starter examples | everybody | everybody, without a code |
 | **For members** | the two intermediate examples | the two intermediate examples | everybody — with a lock and "Members only" | a **member code** or an advanced code |
@@ -502,17 +504,17 @@ So there are three kinds of visitor, and each sees the same in every game:
 - **No code.** Three open cards, two locked ones. Nothing else.
 - **A member code** (one of the 500 you already have). Five open cards. Nothing else.
 - **An advanced code.** All the cards of that game — seven in Fire Rescue, six in Fire Chief,
-  Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt and Logistique
-  intelligente — under the headings Starter, Intermediate and Advanced (in the two games of Robot
+  Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt, Logistique intelligente
+  and the Drone — under the headings Starter, Intermediate and Advanced (in the two games of Robot
   en fête 2027: Premiers pas, Intermédiaire, Avancé).
 
-**One set of codes for all eight games.** There is no code "for Fire Rescue", "for Fire Chief",
+**One set of codes for all nine games.** There is no code "for Fire Rescue", "for Fire Chief",
 "for Warehouse Sort", "for Locker Room", "for Fire Cadet", "for Fire Fighter", "for Tri
-d’entrepôt" or "for Logistique intelligente". A member code opens the examples for members in
-every game, and an advanced code opens every example in every game. The codes you have already
-handed out work in Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri
-d’entrepôt and Logistique intelligente as they are: there is nothing to make and nothing to hand
-out again. Cancelling a code cancels it in every game.
+d’entrepôt", "for Logistique intelligente" or "for the Drone". A member code opens the examples for
+members in every game, and an advanced code opens every example in every game. The codes you have
+already handed out work in Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri
+d’entrepôt, Logistique intelligente and the Drone as they are: there is nothing to make and nothing
+to hand out again. Cancelling a code cancels it in every game.
 
 An example of the third group is *hidden*, not locked. A visitor, and a member with an ordinary
 member code, do not see its card, its title, the "Advanced" heading or a count — nothing on
@@ -533,14 +535,15 @@ it is typed once per device, and the simulator checks it with the server again o
 
 The code is remembered once for all games. Somebody who typed a code in Fire Rescue — also
 long ago, before Fire Chief existed — finds the examples of Fire Chief, Warehouse Sort, Locker
-Room, Fire Cadet, Fire Fighter, Tri d’entrepôt and Logistique intelligente open in the same browser without typing anything, and the other way round. Other tabs of the same browser that
-have a simulator open follow at once: a code that is accepted in one tab opens the examples in
-the others too (each asks the server what the code opens in its own game). A tab that follows
-stands as it does after a fresh load with that code: what an earlier code had opened there is
-closed until the server has answered, and if the server cannot be reached the tab says so and
-offers "Try again". Only the tab in which a code was typed saves it; a tab that follows never
-writes it back, and an answer that comes after the code was forgotten or replaced is dropped —
-so "Forget" stays forgotten, and tabs never go on asking each other.
+Room, Fire Cadet, Fire Fighter, Tri d’entrepôt, Logistique intelligente and the Drone open in the
+same browser without typing anything, and the other way round. Other tabs of the same browser that
+have a simulator open follow at once: a code that is accepted in one tab opens the examples in the
+others too (each asks the server what the code opens in its own game). A tab that follows stands as
+it does after a fresh load with that code: what an earlier code had opened there is closed until the
+server has answered, and if the server cannot be reached the tab says so and offers "Try again".
+Only the tab in which a code was typed saves it; a tab that follows never writes it back, and an
+answer that comes after the code was forgotten or replaced is dropped — so "Forget" stays forgotten,
+and tabs never go on asking each other.
 
 - **A member who gets an advanced code later** presses **Use a different code** in the same
   window and types the new one. Nothing has to be forgotten first. If the new code is
@@ -564,7 +567,7 @@ this order, each with its own explanation:
 After any change: save, commit and push. The change is live once Vercel has redeployed.
 
 **Moving an example between the three groups.** Every example has an id; the ids of all
-eight games are listed at the top of the file:
+nine games are listed at the top of the file:
 
 - Fire Rescue: `'hello'`, `'line-follow'`, `'gripper-demo'`, `'one-bucket'`, `'one-person'`,
   `'smart-bucket'`, `'full-mission'`
@@ -582,16 +585,18 @@ eight games are listed at the top of the file:
   `'fete-cube-colour'`, `'fete-one-cube'`, `'fete-two-cubes'`, `'fete-all-cubes'`
 - Logistique intelligente (Robot en fête 2027): `'logi-ligne-croix'`, `'logi-cube-dessus'`,
   `'logi-un-cube-e8'`, `'logi-pile-e7'`, `'logi-empiler-e6'`, `'logi-toute-mission'`
+- Drone: `'drone-first-hop'`, `'drone-hop-helipad'`, `'drone-window-one'`, `'drone-two-windows'`,
+  `'drone-red-hover'`, `'drone-every-window'`
 
-Lists 1 and 2 hold the ids of all eight games together, one below the other. Every id of Fire
+Lists 1 and 2 hold the ids of all nine games together, one below the other. Every id of Fire
 Chief begins with `chief-`, every id of Warehouse Sort with `sort-`, every id of Locker Room
 with `locker-`, every id of Fire Cadet with `cadet-`, every id of Fire Fighter with
 `fighter-`, every id of Tri d’entrepôt with `fete-` and every id of Logistique intelligente with
-`logi-`, so they cannot be mixed up: `'full-mission'` is the full mission of Fire Rescue, `'chief-full-mission'` the one
-of Fire Chief. A line decides about that one example, in its own game, and about nothing in
-another game. Tri d’entrepôt shows the six programs of Warehouse Sort in French, but it is a
-game of its own: a line about `'sort-one-cube'` decides nothing for `'fete-one-cube'`. To open
-or to hide an example on both pages, write both ids.
+`logi-`, and every id of the Drone with `drone-`, so they cannot be mixed up: `'full-mission'` is
+the full mission of Fire Rescue, `'chief-full-mission'` the one of Fire Chief. A line decides about
+that one example, in its own game, and about nothing in another game. Tri d’entrepôt shows the six
+programs of Warehouse Sort in French, but it is a game of its own: a line about `'sort-one-cube'`
+decides nothing for `'fete-one-cube'`. To open or to hide an example on both pages, write both ids.
 
 An example is in a group because of the list its id is on:
 
@@ -743,14 +748,14 @@ The honest limits:
 npm run test:sim
 ```
 
-It runs about two thousand checks (2,093 at the end of November 2026, with Logistique intelligente); among them,
-every example program of every game is played on the real engine with the real referee and its
-score is compared, and every practice map of Fire Cadet is proved. They also check
-`content/simulator-codes.ts` (a misspelt example id, an example that is on both lists, a
-damaged line, a code that is on both lists of codes) and that nothing about an example —
-not even a title — can slip back into what every visitor's browser downloads. It takes
-around three minutes (184 s measured at the end of November 2026) and must end with `fail 0`. If it does not, do not deploy — a failing
-test means a program would now score differently, a block would behave differently, or an
+It runs about two and a half thousand checks (2,432 at the start of December 2026, with the Drone);
+among them, every example program of every game is played on the real engine with the real referee
+and its score is compared, and every practice map of Fire Cadet is proved. They also check
+`content/simulator-codes.ts` (a misspelt example id, an example that is on both lists, a damaged
+line, a code that is on both lists of codes) and that nothing about an example — not even a title —
+can slip back into what every visitor's browser downloads. It takes around three minutes (167 s
+measured at the start of December 2026) and must end with `fail 0`. If it does not, do not deploy —
+a failing test means a program would now score differently, a block would behave differently, or an
 example would be shown to somebody who should not see it.
 
 ### If you change the site header
@@ -871,19 +876,19 @@ with "Powered by …", the header height.
 
 The simulators have a section of their own on the website: **Simulator** in the menu, between
 Training and Videos, leads to `/simulator`. It is one page (`src/app/simulator/page.tsx`, titled
-"Robot simulators") that lists the nine simulators of two robots — Fire Cadet, Fire Fighter, Fire
-Rescue Junior, Fire Rescue Senior and Fire Chief (Season 2027), Locker Room and Warehouse Sort
-(Season 2026), and Tri d’entrepôt and Logistique intelligente (Robot en fête 2027, no season); Fire
-Cadet is played with the mTiny, the others with the mBot2 — with one part per season, the newest first — "Season 2027", then
-"Season 2026" (the organiser's order: "season 2027, season 2026, robot en fête"; `simulatorSeasons()`
-sorts them so, and the menu and the Training card take this order from it; the page's description,
-written by hand in `src/app/simulator/page.tsx`, lists them in the same order and must be edited
-when a simulator is added) —
-and in each part one card per simulator: the picture of its mat, its two labels (age group and season, or for a mission
-without an age group its category and level, and its event), its name and two sentences. The
-whole card is one link to the simulator; under the card of a category is the link "About
-<category>" to its category page. Nothing about a simulator is written in that page itself:
-it shows what `simulatorSeasons()` in `content/seasons.ts` gives. Every category in
+"Robot simulators") that lists the ten simulators of two robots and a drone — Fire Cadet, Fire
+Fighter, Fire Rescue Junior, Fire Rescue Senior, Fire Chief and the Drone (Season 2027), Locker Room
+and Warehouse Sort (Season 2026), and Tri d’entrepôt and Logistique intelligente (Robot en fête 2027,
+no season); Fire Cadet is played with the mTiny, the Drone with a drone, the others with the mBot2 —
+with one part per season, the newest first — "Season 2027", then "Season 2026" (the organiser's
+order: "season 2027, season 2026, robot en fête"; `simulatorSeasons()` sorts them so, and the menu
+and the Training card take this order from it; the page's description, written by hand in
+`src/app/simulator/page.tsx`, lists them in the same order and must be edited when a simulator is
+added) — and in each part one card per simulator: the picture of its mat, its two labels (age group
+and season, or for a mission without an age group its category and level, and its event), its name
+and two sentences. The whole card is one link to the simulator; under the card of a category is the
+link "About <category>" to its category page. Nothing about a simulator is written in that page
+itself: it shows what `simulatorSeasons()` in `content/seasons.ts` gives. Every category in
 `content/seasons.ts` that has a `simulator` entry gets a card in the part of its season, in the
 order of that file:
 
@@ -900,37 +905,41 @@ the category page — and, for a category of the coming season (Season 2027), th
 simulator" link in the homepage's block of that season. (The homepage's block of the current
 season, Season 2026, links to the category pages only: Locker Room is reached from there through
 its category page.) A simulator of a mission that
-is not a category of a season (Warehouse Sort, the beginner mission of a local event) is an
+is not a category of a season (Warehouse Sort, the beginner mission of a local event; the Drone, a
+new category of Season 2027 without a category page yet) is an
 entry of `missionSimulators` in the same file instead: its `season` (a year) says in which part
 it is shown, after the categories of that season; it has two labels of its own (`label`,
-`event`) and no "About" link. A season without a simulator gets no part. A category that belongs
-to no season at all (Robot en fête 2027, whose two simulators are in French: Tri d’entrepôt, the
-French version of Warehouse Sort, and Logistique intelligente) is an entry of `standaloneCategories` in `content/standalone.ts`: after the seasons
-it gets a part of its own (if it has a simulator: `simulatorCategories()`, which the menu takes
-too, so a category without one has neither a part nor a group, as a season without one), headed
-with its name and in its language (`lang="fr"`), with one card
-per item of its `simulators` (two cards side by side from 768 px), each of which takes all its words from that entry ("Ouvrir le simulateur
-Tri d’entrepôt", "À propos de Robot en fête 2027"), and whose "About" link leads to the category's
-own page, `/<slug>`. `content/seasons.ts` does not know it, so no
-season, count or list changes for it. The Training page
-keeps one card that leads to `/simulator` (`simulatorTrack()` in `trainingTracks`, same file),
-"Robot simulators": its badge and its sentence name the seasons and the simulators, worked out
-from `simulatorSeasons()` too, so a simulator added later is named there by itself, and in the same
-order as the page ("Seasons 2027 · 2026"). The page and
-the card name both robots ("blocks (mBot2) or coding cards (mTiny)"); the page of each game names
-its own robot in its title row ("Fire Cadet simulator · mTiny", "Fire Rescue Senior simulator · mBot2").
+`event`) and no "About" link. A card's picture is described as "The mat of the <name> simulator,
+seen from above", unless its entry says what the picture shows instead (`matAlt`: the Drone's card
+shows its field, "The field of the Drone simulator, seen from above"). A season without a simulator
+gets no part. A category that belongs to no season at all (Robot en fête 2027, whose two simulators
+are in French: Tri d’entrepôt, the French version of Warehouse Sort, and Logistique intelligente) is
+an entry of `standaloneCategories` in `content/standalone.ts`: after the seasons it gets a part of
+its own (if it has a simulator: `simulatorCategories()`, which the menu takes too, so a category
+without one has neither a part nor a group, as a season without one), headed with its name and in
+its language (`lang="fr"`), with one card per item of its `simulators` (two cards side by side from
+768 px), each of which takes all its words from that entry ("Ouvrir le simulateur Tri d’entrepôt",
+"À propos de Robot en fête 2027"), and whose "About" link leads to the category's own page,
+`/<slug>`. `content/seasons.ts` does not know it, so no season, count or list changes for it. The
+Training page keeps one card that leads to `/simulator` (`simulatorTrack()` in `trainingTracks`,
+same file), "Robot simulators": its badge and its sentence name the seasons and the simulators,
+worked out from `simulatorSeasons()` too, so a simulator added later is named there by itself, and
+in the same order as the page ("Seasons 2027 · 2026"). The page and the card name both robots and
+the drone ("blocks (mBot2) or coding cards (mTiny), or fly the drone"); the page of each game names
+its own robot in its title row ("Fire Cadet simulator · mTiny", "Fire Rescue Senior simulator ·
+mBot2"), and the Drone's says how it is flown ("Drone simulator · manual or coded").
 
 The **Simulator** item of the menu has a dropdown, built by `simulatorMenu()` in
 `content/site.ts` from the same `simulatorSeasons()` and from `content/standalone.ts`: "All
 simulators" (this page), then one **group** per part of the page, in its order — "Season 2027",
 "Season 2026", then "Robot en fête 2027" — each holding its simulators by their name only, in the
 order of the page ("Fire Cadet", "Fire Fighter", "Fire Rescue Junior", "Fire Rescue Senior", "Fire
-Chief"; "Locker Room", "Warehouse Sort"; « Tri d’entrepôt », « Logistique intelligente »). The menu is English; the group of a
-category of its own shows French names only, its own and its simulators', and says so
-(`lang="fr"`). A simulator, a season or a category added later gets its line or its group by
-itself, in its place; a season or a category without a simulator gets no group (and no part of
-the page). Each group also says how many simulators it holds ("5 simulators"): on a computer a
-screen reader hears it after the row's name (`aria-describedby`, in the menu's English).
+Chief", "Drone"; "Locker Room", "Warehouse Sort"; « Tri d’entrepôt », « Logistique intelligente »).
+The menu is English; the group of a category of its own shows French names only, its own and its
+simulators', and says so (`lang="fr"`). A simulator, a season or a category added later gets its
+line or its group by itself, in its place; a season or a category without a simulator gets no group
+(and no part of the page). Each group also says how many simulators it holds ("6 simulators"): on a
+computer a screen reader hears it after the row's name (`aria-describedby`, in the menu's English).
 
 - **On a computer** (1024 px and up) the dropdown lists "All simulators" and the rows of the
   groups, each with a small chevron (pointing right, as in the menus of a computer; none on a
@@ -1387,7 +1396,7 @@ Use only blocks of the Fire Chief palette — blocks that exist in real mBlock. 
 
 Described in full in "Member codes for the simulator examples" above. In short:
 
-- **One address, eight games.** Every simulator asks `/api/simulator/unlock`, and each says which
+- **One address, nine games.** Every simulator asks `/api/simulator/unlock`, and each says which
   game it is (Fire Rescue Junior and Senior both say `'fire-rescue'`: they show the same
   examples). The answer holds the cards and the programs of that game only, and says the name
   of the game back. A page takes an answer only when it is about its own game: should a tab
@@ -3327,6 +3336,512 @@ Most important first. Each says what the simulator does now.
 
 ---
 
+## The Drone simulator
+
+The tenth simulator of the site, and the first that flies: the Season 2027 category **Drone**, open
+to all ages, a new category of the season that has no category page yet. A small drone takes off
+from the **start pad**, flies through **four windows** standing in one row, makes the **three red
+balls** fall from their rail while the three blue ones stay on it, and lands on the **helipad**.
+Before each run the student chooses how it is flown: **Manual** — by hand, with the keyboard, or
+with two sticks on the screen of a phone or a tablet — or **Coded** — a program of blocks flies it,
+and its score is doubled when nobody steers. A manual run scores 150 at most, a coded one 300. A run
+lasts 180 seconds. It lives at:
+
+```
+https://www.makexlebanon.com/simulator/drone
+```
+
+**Which rules.** The organiser's short rules, "Drone Rules" of MakeX Lebanon 2027 ("Open to all
+ages | Draft | 27 November 2026"): one mission, flown by hand or with a program, as the team chooses
+before each run. Their run time, scoring, penalties and ranking are **"proposed for organizer
+review"**: the organiser has not confirmed them, and the note at the top of the **Rules** window
+says so. Where the rules leave something open, the simulator had to choose: every choice is in the second
+part of the Rules window, "What this simulator assumes" (below, word for word), and the open points
+are the eight questions for the organiser below. The rules file is not published on the site: the
+Drone has no category page, so it has no download either, and the Rules window tells the rules in
+short.
+
+**What the student sees.** The field in 3D, either from the pilot box — the eye of a pilot standing
+in it, as in a real run (**Pilot** view) — or from behind the drone (**Chase** view, for practice).
+It is drawn by hand on a 2D canvas, without a 3D library. Beside it, always, a small map of the field
+from above, with the drone and the way its front points, and a height gauge with the bands of the
+four windows. To judge depth: the drone's shadow on the floor and a line down to it, a shadow stripe
+under each window, a floor grid, the front guards in orange, and the windows lit amber while the
+drone is inside an opening on a pass that can still count, green once they have scored, grey when
+they can no longer score. Under the field: the score sheet and the console. The block editor is
+beside them on a computer and below them on a phone.
+
+The category is open to all ages, and many of the students and their teachers read English as a
+second language: every text on the screen is short and plain, and says nothing more certain than
+the simulator knows — keep it that way. What is general works as in the other simulators and is
+described above: the blocks and their saving in the browser, the examples and their codes (one set
+of codes for all games), the title row with "Powered by …", the header height. The screen itself is
+the Drone's own: it uses none of the robot games' stage, control bar or drawing.
+
+### Where it is on the website
+
+The Drone is not one of the categories of Season 2027 in `content/seasons.ts` — the season page, the
+homepage and the season's "five ways" still list only its five fire categories — but an entry of
+**`missionSimulators`** in the same file, with `season: 2027` (lead decision D6; the entry is marked
+"TO CONFIRM WITH THE ORGANISER": it can become a category of the season later). From that entry:
+
+- the **Simulator page** shows its card in the part "Season 2027", after Fire Chief (the missions of
+  a season come after its categories): the labels "All ages · Season 2027", the name "Drone
+  simulator", its two sentences, and no "About" link — a mission has no category page;
+- the card's picture is the **field seen from above**, `public/simulator/drone/mat.webp` (1280 ×
+  1280, a lossless WebP), drawn by the simulator's own map, `paintCardPicture` in
+  `src/simulator/ui/drone/top-view.ts`. Its words say so: the entry's `matAlt`, "The field of the
+  Drone simulator, seen from above", takes the place of "The mat of the … simulator, seen from
+  above" — the only card that has one;
+- the **menu**'s dropdown has the line "Drone" in its group "Season 2027", which now says "6
+  simulators";
+- the **Training** page's card names it ("… Fire Chief and Drone (Season 2027) …"), and its sentence
+  says "or fly the drone by hand or with blocks";
+- the **sitemap** lists `/simulator/drone`.
+
+The season page, the category pages and the homepage do not change. The page,
+`src/app/simulator/drone/page.tsx`, is titled "Drone simulator — fly by hand or with blocks"; the
+title row of the screen reads "Drone simulator · manual or coded".
+
+The browser remembers (`settings.ts`, under `mbot2-sim:drone:settings`) the kind of run, the camera,
+the speed of a coded run and which of the two sections is open; the blocks are kept under
+`mbot2-sim:drone:workspace`. The score sheet is open or closed as the student left it. Until the
+student opens or closes it, no choice is saved for it (`null`) and the layout decides, once, when the
+screen opens: open on a computer's layout (64rem and wider), closed on a phone's, so that in a coded
+run the blocks come sooner (lead decision B3).
+
+### How the game is put together
+
+The game, `src/simulator/drone/`, and its screen, `src/simulator/ui/drone/`:
+
+| File | What is in it |
+| --- | --- |
+| `src/simulator/drone/numbers.ts` | **The one table** of numbers, `DRONE`: the field (from the rules' figures), the drone, the flight, take-off and landing, the follower of the blocks, the air rule of the balls, the points. Each value says where it comes from: RULES, PROPOSED (the rules' proposed scoring) or ASSUMPTION (the simulator's choice). The game, the Rules window and the screen's words take their numbers from it. Two other places write some of them out: the blocks' hover texts and default values (`src/simulator/blocks/catalog.ts`, `blocks/fr.ts`), which `numbers.test.ts` checks against the table, and the examples' descriptions and notes (`samples.ts`), whose descriptions `samples.test.ts` checks (the notes on the blocks are not checked) |
+| `src/simulator/drone/field.ts` | The field worked out from the table: `WINDOWS`, `BALLS`, `OBSTACLES` (25 boxes: per window its bottom bar, top bar and two sides, then the rail's strip and two legs, then the six holders), `START_POSE` |
+| `src/simulator/drone/flight.ts` | The flight model: the sticks, the wanted velocity, take-off and landing, the collisions with the boxes and the net, the balls, and the follower of the blocks' moves |
+| `src/simulator/drone/io.ts` | The drone's robot for the shared interpreter (`createDroneIO`): what each drone block asks of the drone, and what the drone says about a block it cannot do (`IO_WORDS`) |
+| `src/simulator/drone/referee.ts` | The referee: what scores and when, the lines of the score sheet, and every sentence it says (`REFEREE_WORDS`) |
+| `src/simulator/drone/sim.ts` | One run (`createDroneSim`): its kind, its clock, the program, the pilot's actions, the referee, and what the screen is told |
+| `src/simulator/drone/play.ts` | Play a run without a screen: `playProgram` (a coded run) and `playPilot` (a manual run flown by a function); the tests use them |
+| `src/simulator/drone/test-helpers.ts` | `waypointPilot`: flies a manual run as a careful pilot with the keys would, so that whole manual runs are measured, not guessed |
+| `src/simulator/drone/sample-catalog.ts`, `samples.ts` | The six examples. They stay on the server (see "Member codes" above) |
+| `src/simulator/ui/drone/` | The screen: `DroneSimulator.tsx` and `DroneLoader.tsx`; `DroneStage.tsx` and `view3d.ts` (the 3D view); `top-view.ts` (the small map, and the card's picture); `HeightGauge.tsx` and `gauge.ts`; `RunBar.tsx` and `run-state.ts` (the switches and the run's buttons); `Sticks.tsx` and `sticks.ts` (the two on-screen sticks); `keys.ts` (the keyboard); `useDroneSim.ts` (the frame loop); `banner.ts`; `settings.ts`; `blank-program.ts`; `rules.ts` and `RulesWindow.tsx` (the Rules window); `words.ts` (every word of the screen); `drone.css` |
+| `src/app/simulator/drone/page.tsx` | The page: its address, title and description |
+| `public/simulator/drone/mat.webp` | The card's picture: the field seen from above |
+
+Its tests: `numbers.test.ts`, `field.test.ts`, `flight.test.ts`, `io.test.ts`, `referee.test.ts`,
+`sim.test.ts`, `integration.test.ts` and `samples.test.ts` in `src/simulator/drone/`; `banner`,
+`gauge`, `keys`, `rules`, `run-state`, `screen`, `settings`, `sticks`, `top-view`, `view3d` and
+`words` (each `.test.ts`) in `src/simulator/ui/drone/`; and `src/simulator/vm/drone-blocks.test.ts`
+for the blocks.
+
+**One tick of 0.01 s** (`sim.ts`), the same in a manual and in a coded run, in this order:
+
+1. the pilot's actions (Take off, Land, Stop, Restart, Finished) have already been applied, at once,
+   between ticks; the sticks given since the last tick count from this one;
+2. in a coded run whose program still flies, the interpreter takes its turn: the drone blocks call
+   the drone's robot, which sets the command and the speed, or starts a take-off or a landing;
+3. the wanted velocity comes from the sticks (the pilot) or from the command (the program);
+4. the flight model moves the drone; then the command is checked (a give-up is said in the console,
+   with the block that gave the command);
+5. the clock counts the tick;
+6. each new contact becomes a console line ("Bumped into the frame of window 2."); then the referee
+   watches, and what it says goes to the banner and the console;
+7. the end: the landing scored in this tick, or the 180 s are over. The drone stays where it is.
+
+Nothing is random but the program's own `random()`, which is seeded: two runs with the same inputs
+are the same, tick for tick.
+
+What the shared code got for this game. Every change is behind something the other games leave
+out — a category, blocks and a palette of their own, an optional member of the robot
+(`RobotIO.drone`), a start hat that no other program has — so the other games run exactly the lines
+they ran before. Every example of the other games but Logistique intelligente was played on its
+draws, tick by tick, before and after the change: the six fingerprints (Fire Rescue Senior, Fire
+Chief and Warehouse Sort together; Locker Room; Fire Cadet; Fire Rescue Junior; Fire Fighter; Tri
+d’entrepôt) are the same as on `main`. The fingerprints are older than Logistique intelligente: its
+examples are played by its own `samples.test.ts`, which still passes. Every older test still passes
+(only the tests that count the games, the blocks and the palettes, and the Warehouse Sort test that
+lists the missions of the Simulator page, were changed).
+
+| File | The change |
+| --- | --- |
+| `src/simulator/blocks/catalog.ts` | The category **Drone** — the first of the catalog, as a device's blocks come first — and its eight blocks, `drone_…` |
+| `src/simulator/blocks/palettes.ts` | The palette `'drone'`: Drone, then Control, Operators, Variables and My Blocks — no Events, Sensing, CyberPi or Chassis. Three Control blocks get hover texts of their own: a drone in the air hovers while a script waits and after "stop all", and its game is a run, not a match |
+| `src/simulator/blocks/fr.ts` | The French of the eight blocks (a shared test asks every block for its French; the page itself is English) |
+| `src/simulator/core/io.ts` | `DroneIO` and `DroneDirection`, and the optional `RobotIO.drone`: only the drone's robot has it |
+| `src/simulator/vm/handlers.ts`, `vm/index.ts`, `vm/builder.ts` | What the eight blocks do, through `RobotIO.drone` — on a robot without one, each drone block says once "This block is for the drone. This robot cannot fly, so here the block does nothing." and the next block runs; the hat "when the run starts" starts a script as "when CyberPi starts up" does; the builder's helpers, with which the examples and the tests are written |
+| `src/simulator/ui/text/fr-console.tsx` | That sentence in French, for a drone program opened on a French page |
+| `src/simulator/members/all-examples.ts`, `ui/member-unlock.ts` | The game `'drone'` behind the examples lock (`members/unlock.ts` and `app/api/simulator/unlock/route.ts`: their comments) |
+| `content/simulator-codes.ts` (its head), `scripts/generate-simulator-codes.mjs` | The Drone's six ids on lists 1 and 2, and "all nine games" in their texts |
+
+### The field (from the rules' figures)
+
+In cm; x to the right, y away from the pilot, z up; the origin is the front-left inside corner of the
+net, on the floor (`numbers.ts`, checked by `field.test.ts`).
+
+| What | Where, and how big | From |
+| --- | --- | --- |
+| Net (the flight zone) | 600 × 400, 250 high ("at least 250 cm high": taken as 250) | the rules; closed on all six sides: the simulator (question 1) |
+| Pilot box | 300 × 100, x 150 – 450, y −200 to −100: in the middle, 100 in front of the net | the rules |
+| The eye of the Pilot view | the middle of the pilot box, (300, −150), 150 above the floor | the simulator |
+| Start pad S | 50 × 50, its middle at (110, 100) | the rules' figure |
+| Helipad H | 70 × 70, its middle at (250, 100) | the rules' figure |
+| The row of windows | y 250: 250 from the front net | the rules |
+| Window 1 | its middle at x 110; opening 80 × 80; bottom edge 25, top edge 105; 10 points | the rules |
+| Window 2 | x 230; 70 × 70; 55 to 125; 15 points | the rules |
+| Window 3 | x 350; 60 × 60; 85 to 145; 20 points | the rules |
+| Window 4 | x 470; 50 × 50; 115 to 165; 25 points | the rules |
+| Ball rail | y 150, from x 335 to x 515: 100 in front of windows 3 and 4 | the rules' figure |
+| Holders | six, at x 350, 380, 410, 440, 470 and 500 (30 apart), their tops 95 above the floor | the rules |
+| Balls | 7 across; red, blue, red, blue, red, blue from left to right as the pilot sees them | the rules (the same order in every run) |
+
+What the simulator adds, with sizes of its own (ASSUMPTION in `numbers.ts`): the frames are foam bars
+**6.5** across, square, and the two sides of a frame run down to the floor (they are its legs); the
+rail is a strip **4** thick on two legs 4 wide; a holder is 4 × 4 and 6 high (the strip's top at 89);
+a ball sits in the mouth of its holder, its middle **3** above the holder's top (at 98; its top at
+101.5). The drone is an upright cylinder 18 across and 5 high; the rules' box, 22 × 22 × 10 with the
+propeller guards, is only shown in the Rules window.
+
+### Flying it: keys, sticks and blocks
+
+**The keys** (`src/simulator/ui/drone/keys.ts`), mode 2. They are read by where the key is
+(`event.code`), not by the letter on it, so the same keys fly on a French (Z Q S D) or an Arabic
+keyboard:
+
+| Key | What it does |
+| --- | --- |
+| W / S | up / down |
+| A / D | turn left / right |
+| ↑ / ↓ / ← / → | forward / back / left / right, seen from the drone: forward is where its orange front points |
+| Shift, held | slow: a key gives 25 % of a full stick instead of 60 % |
+| T | take off |
+| L | land |
+| Esc | Stop |
+
+A held flight key gives 60 % of a full stick; a forward or back key together with a sideways one
+flies the diagonal no faster than one key flies straight. The keys fly only while the run runs —
+before Go, a flight key or T only says to press Go first — and only when they are aimed at the page
+or at the flight part of the screen: not at the menu, the title row or the program column, where the
+blocks have the keys (the screen says so). While the run runs, Space, Enter and the paging keys
+aimed at the page or at the flight area do nothing (they would press Finished or scroll the field
+away); Esc also lets go of the flight keys still held, and leaving the window lets go of every key.
+
+**The sticks.** On a device with a touch screen (`any-pointer: coarse`), a run flown by hand has two
+sticks on the screen (`Sticks.tsx`), mode 2 as on the remote of a real drone: the left stick climbs
+and sinks (up and down) and turns (across), the right stick flies forward and back (up and down) and
+sideways (across). A coded run shows them only after a takeover. A knob nearer the middle than 10 %
+gives nothing; past that, a stick at s gives s × (0.4 + 0.6 |s|): half a
+stick gives 35 %, a full stick 100 %. Take off and Land are the run's buttons.
+
+Measured (`flight.test.ts`): with a full stick forward the drone reaches 100 cm/s in 0.50 s;
+released, it stops in 0.50 s within 24.5 cm. With a key (60 %) it stops within 8.7 cm, with Shift
+(25 %) within 1.44 cm. Full throttle climbs at 60 cm/s (reached in 0.40 s); a full turn stick turns
+90 degrees per second and, released, stops within 6.3 degrees. Released sticks hold the drone exactly
+where it stops: there is no wind and no drift.
+
+**Take-off and landing.** Take off (T, the Take off button, or the block) spins the motors for
+0.50 s on the ground, then climbs straight up to 80 cm above the floor — from the top of a frame or
+of the rail at least 20 cm higher — and hovers. From the start pad the take-off points come at
+**0.62 s** (the drone is 1 cm up), and it hovers at 79.5 cm after **2.70 s**; the wait of a take off
+block ends after its hover of 0.3 s, at **2.99 s** (the tick in which the drone arrives counts as the
+first of the hover). Under the bottom bar of window 1 a take-off gives up at 2.19 s, 13.5 cm up, and
+the drone hovers there. Land goes straight down at 40 cm/s and stops the motors when
+the drone rests on the floor, a frame or the rail: from 50 cm in 1.38 s, from 80 cm in 2.13 s.
+
+**The blocks.** The category Drone comes first in the palette, then Control, Operators, Variables and
+My Blocks:
+
+| Block | What it does |
+| --- | --- |
+| when the run starts | The hat: the blocks below run at Go, and again from the first block after a restart |
+| take off | Starts the motors and climbs to 80 cm (from a frame or the rail: at least 20 cm higher); the next block waits until the drone hovers |
+| land | Straight down; the next block waits until the motors have stopped |
+| fly [forward / back / left / right / up / down] N cm | A straight line, seen from the drone, then a hover (50 by default) |
+| turn [left / right] N ° | On the spot, at 60 degrees per second, then a hover (90 by default) |
+| set speed to N cm/s | How fast the fly blocks go from now on: 10 to 100 cm/s (50 at Go and after a restart), up and down at most 60 |
+| height (cm) | How high the bottom of the drone is above the floor (0 when it stands on the floor) |
+| flying? | True while the motors run |
+
+**The follower.** A fly or a turn block gives the drone a target: it flies there, speeding up and
+then braking to stop on it, and hovers 0.3 s before the next block starts. Each move starts from the
+target of the one before, so small errors never add up. Measured at 50 cm/s, from the command to the
+end of its hover (`flight.test.ts`): forward 100 cm in **2.87 s**, forward 200 cm in **4.87 s**, up
+25 cm in **1.40 s**, a turn of 90° in **2.34 s**, a turn of 270° in **5.34 s**. In a program each
+block costs one tick more: the next block starts in the next tick.
+
+**Giving up** (lead decision D4). A move, a turn, a take-off or a landing that gets no closer for 1 s
+gives up, and the program goes on with its next block from where the drone is; the console says "The
+drone could not get there: something is in the way. The next block starts from where the drone is."
+A fly into a frame gives up 2.07 s after its command. A fly aimed beyond the net gives up 0.99 to
+1.38 s after the drone first touches the net, instead of sliding along it: turned 60° to the left
+over the start pad, a fly forward 400 reaches the net after 2.46 s and gives up 1.14 s later, 27.0 cm
+further along it.
+
+What the drone says about a block it cannot do goes to the console, with that block: "The drone is
+on the ground: take off first. This block was skipped.", "The drone is taking off or landing: this
+block was skipped.", "The motors are already running: take off does nothing.", and a speed outside 10
+to 100 cm/s is flown at 10 or 100 (and said). A program opened from another game may hold mBot2
+blocks: on the drone they do nothing, and the console says so once.
+
+### The referee
+
+The referee (`src/simulator/drone/referee.ts`) watches every tick and scores as the rules propose:
+
+| What | Points | When it scores |
+| --- | --- | --- |
+| Take-off from the start pad | 10 | the first time the drone lifts off the start pad after Go (not again after a restart) |
+| Windows 1, 2, 3 and 4 | 10, 15, 20 and 25 | the whole drone has passed through the opening while flying, either way; each window once, in the order 1 to 4 |
+| Each red ball fallen | 10 | counted at the end of the run (a fallen ball never comes back) |
+| Landing on the helipad | 20 | on the floor, motors stopped, the whole round body inside the 70 × 70 square. The run ends there |
+| Bonus | 20 | at the end: the four windows, the three red balls down, no blue ball down, and the landing |
+| Each blue ball fallen | −10 | counted at the end |
+| Each restart | −5 | |
+
+**Windows.** The four frames stand in one row, and their thickness, 6.5 cm, is a band across the
+field. A pass is a visit to that band that leaves it on the other side. It counts when, on every tick
+of the visit, the motors ran and the slice of the drone inside the frame's thickness was inside the
+opening. Touching the frame costs nothing (the flight model keeps the drone out of the bars). A window
+scores once ("Window 1 passed again: each window scores once."), and only in the order 1 to 4: a
+skipped window cannot score once a later one has scored ("… a skipped window cannot score any more"),
+and the field greys it. Flying past, over or under a window scores nothing, and the drone may try
+again; a visit that comes back out on the side it came from is no pass. A crossing near a window
+that can still score, but not through its opening (over it, beside it, or with the motors stopped),
+is said: "Window 2 does not count: the whole drone must pass through the opening while flying."
+
+**Landing elsewhere.** A landing beside the helipad, anywhere else on the floor, or on a frame or the
+rail scores nothing; the drone stays there with its motors stopped, and the pilot takes off again or
+restarts. While a coded run is still doubled these sentences leave out "Take off again": a take-off
+by the team would end the doubling.
+
+**Balls.** A ball falls when the drone touches it, or from the air of the propellers: the middle of
+the drone within 12 cm of the ball's, seen from above, and its bottom 0 to 25 cm above the ball's
+top, for 0.3 s without a break (an invented rule: question 2). A fallen ball stays down for the rest
+of the run, also after a restart.
+
+**Restarts.** Only when the drone is not flying: it goes back to the start pad, 5 points off, and the
+clock keeps running; points and fallen balls stay, and a coded run's program starts again from its
+first block.
+
+**The doubling.** A coded run in which nobody steered is doubled, to 300 at most. It is lost only by
+a takeover — a flight key, or a take-off by the team (T while the drone is on the ground); the
+sticks are not on the screen while the program flies the drone — which stops the program for good:
+the run goes on as a manual run. Land, Stop, Restart and Finished never cost it, nor does a T pressed
+while the program flies the drone (it does nothing). A Land pressed by the team is never steering: if
+it brings the drone down on the helipad, the landing scores and the run stays doubled, although the
+rules allow Land and Stop in a coded run only "for safety" (question 4). A run never scores below 0;
+the doubling comes after that, and when the lines above make less than 0 the sheet's last line says
+so ("The lines above make −30; a run score is never below 0, so 0 counts twice.").
+
+**The end.** A run ends when the landing scores, when the 180 s are over, or when the student presses
+Finished. When the program of a coded run ends and the drone is still in the air, or on the ground
+somewhere else, the run goes on, and the referee and the banner say so ("Your program has ended. The
+run goes on until a landing on the helipad scores, the time is up or you press Finished."). The
+run's time is the landing's, or 3:00 for a run that does not end on the helipad (the rules'
+ranking).
+
+**The score sheet** lists, in this order: Take-off from the start pad; Window 1 to Window 4; Red balls
+fallen (10 each); Landing on the helipad; Bonus: all three missions complete. Then, under
+"Penalties" ("Penalties and doubling" in a coded run): Blue balls fallen (−10 each), Restarts (−5
+each) and, in a coded run, "Coded run, nobody steered: total × 2".
+
+**The rules' two worked examples** are played as whole runs (`integration.test.ts`):
+
+- **Example 1, manual, 80 of 150.** Take off; forward through window 1, back through window 2,
+  forward through window 3; land behind window 3, restart, take off; over the rail, where two red
+  balls and one blue ball fall; land on the helipad: 10 + 10 + 15 + 20 + 20 − 10 + 20 − 5 = 80.
+  Flown by the waypoint pilot of the tests at the speed of the keys, it lands at **43.72 s**, with
+  windows 1, 2 and 3 at 5.56, 11.35 and 17.56 s. Without its three hovers over the balls it still
+  scores 80.
+- **Example 2, coded, 110 of 300.** The blocks take off, fly forward 200, fly right 120, fly back
+  200, fly right 20, land — the example `drone-two-windows`: take-off 10, windows 1 and 2 (25) and
+  the landing (20) make 55, doubled **110**. It lands at **19.44 s**, with windows 1 and 2 at 6.36
+  and 12.52 s.
+
+### The examples, as measured
+
+Six example programs. They are coded runs, so their points are doubled. `samples.test.ts` plays each
+as a whole run with `playProgram(program, { finishAfterProgram: 1 })`: the run ends when the landing
+scores, or 1 s after the program has ended, with Finished. None of them bumps into anything, gives up
+or writes a warning. Their descriptions write the times as the clock shows them, the hundredths cut
+off ("in 18.5 seconds").
+
+| id | level | title | points | time |
+| --- | --- | --- | --- | --- |
+| `drone-first-hop` | starter | First hop off the start pad | 20 | Finished at 12.97 s (it lands back on the start pad at 11.96 s: no landing points) |
+| `drone-hop-helipad` | starter | Hop over to the helipad | 60 | landed at 8.80 s |
+| `drone-window-one` | starter | Through window 1 and back | 80 | landed at 18.56 s (window 1 at 6.36 s; the way back scores nothing) |
+| `drone-two-windows` | intermediate | Two windows and a landing | 110 | landed at 19.44 s (windows at 6.36 and 12.52 s) |
+| `drone-red-hover` | intermediate | Hover over each red ball | 120 | landed at 34.00 s (the red balls at 11.46, 17.30 and 23.14 s) |
+| `drone-every-window` | advanced | Every window, every red ball | 300 | landed at 42.27 s (windows at 4.86, 10.40, 16.25 and 22.10 s; the red balls at 25.70, 30.24 and 34.82 s) |
+
+As in every game, the three starter examples are open to everyone, the two intermediate ones are for
+members, and the advanced one is for advanced codes only (see "Member codes" above).
+
+### What this simulator assumes
+
+The second part of the Rules window, word for word (`DRONE_ASSUMPTIONS` in
+`src/simulator/ui/drone/rules.ts`; every number in it is written from `numbers.ts`, and
+`rules.test.ts` checks each one). Its note: "The rules leave these open, or a simulator has to fix
+them. They are not rules."
+
+**The net and the field**
+
+- The net is closed on all six sides, roof and floor included: the drone cannot leave it, so that end
+  of a run never happens here.
+- The frames are foam bars 6.5 cm thick; their sides stand on the floor. The ball rail is a bar 4 cm
+  thick on two legs.
+- The balls stand red, blue, red, blue, red, blue in every run.
+
+**The drone**
+
+- The drone is a round shape 18 cm across and 5 cm high; its front guards are orange. It never
+  crashes or tips over.
+- It flies at most 100 cm/s forwards, backwards and sideways, 60 cm/s up or down, and turns 90
+  degrees per second.
+- A flight key gives 60% of that, and two keys at once no more; with Shift 25%. The two sticks give up
+  to 100%.
+- Take off: the motors spin for 0.5 s, then it climbs to 80 cm above the floor. From the top of a
+  frame or the rail it climbs at least 20 cm.
+- Land: it goes straight down at 40 cm/s and stops its motors when it rests on the floor, a frame or
+  the rail.
+- There is no wind and no drift: the drone holds its place exactly when nobody moves it.
+
+**Windows**
+
+- A window scores when every part of the drone crosses the frame inside the opening while its motors
+  run. Touching the frame on the way costs nothing.
+- Passing a window again scores nothing. Flying past, over or under a window scores nothing; the
+  drone may try again.
+
+**Balls**
+
+- A ball falls when the drone touches it.
+- It also falls from the air of the propellers: the middle of the drone within 12 cm of it, its
+  bottom 0 to 25 cm above it, for 0.3 s.
+- A fallen ball stays down for the rest of the run, also after a restart.
+
+**Landing**
+
+- A landing scores when the drone stands on the floor with its motors stopped and its whole round
+  shape inside the helipad square.
+- A drone that lands on a frame or on the rail stays there with its motors stopped: no landing
+  points. Take off again (in a coded run that ends the doubling), or restart.
+- A drone on the floor with its motors running has not landed: press Land.
+
+**The run**
+
+- Take-off scores 10 the first time the drone lifts off the start pad after Go.
+- Restart works only when the drone is not flying. In a coded run that is still doubled, the program
+  starts again from its first block.
+- A restart is instant here; on the field, walking into the net and back takes time from the clock.
+- When the program of a coded run ends, the run goes on until a landing on the helipad scores, the
+  time is up or you press Finished.
+- In a coded run, a flight key, or T on the ground, stops the program. The run then goes on as a
+  manual run and is not doubled.
+- Land, Stop and Restart keep the doubling; T while the drone flies does nothing. On a touch screen
+  the sticks show only when you fly by hand.
+- In a coded run, a Land you press is never steering: if the drone then lands on the helipad, the
+  landing scores and the run stays doubled.
+- Stop stops the program: a take-off ends at its height, a flying drone hovers, a landing goes on.
+  Stop does not end the run; Finished ends it.
+- When the 3 minutes are over the run ends at once, wherever the drone is.
+- A manual run plays at normal speed. A coded run may also play 2 or 4 times faster; the clock goes
+  faster too.
+
+**The view**
+
+- The pilot view is the eye of a pilot in the middle of the pilot box, 150 cm above the floor.
+- The chase view, behind the drone, is for practice: in a real manual run the pilot must see the
+  drone directly.
+- The small map shows the field from above, with the drone and the way its front points.
+- A window turns amber while the whole flying drone is inside its opening, green once it has scored,
+  grey when it can no longer score.
+- The gauge at the left edge shows the height of the drone in cm, beside the openings of windows 1 to
+  4 and the line of the balls.
+
+**Not in this simulator**
+
+- Batteries, the minute to get ready, the check of the drone, safety glasses and the people in the
+  pilot box.
+- The second run and the ranking between teams: each run here is one run.
+- The referee stopping a run for safety, and a window or the rail that falls and is put back: here
+  the frames and the rail never move.
+
+### Questions for the organiser
+
+Eight questions, each with what the simulator does until it is answered (its default). The name in
+brackets is where the default lives.
+
+1. **Is the roof of the net closed?** (`NET`, `flight.ts`) Default: the net is closed on all six
+   sides; "the drone leaves the net" cannot happen.
+2. **Can the air of the propellers make a ball fall, and how close must the drone be?**
+   (`WASH_RADIUS`, `WASH_HEIGHT`, `WASH_DWELL`) Default: yes, when the middle of the drone stays
+   within 12 cm of the ball, its bottom 0 to 25 cm above it, for 0.3 s.
+3. **A landing on a window frame or on the rail?** (`flight.ts`, `referee.ts`) Default: no landing
+   points; the drone stays there with its motors stopped; the pilot takes off again or restarts.
+4. **What exactly costs the doubling of a coded run?** (`sim.ts`) Default: any stick or flight key
+   used by a team member, and a take-off by the team (T while the drone is on the ground); Land,
+   Stop, Restart and Finished never, nor a T pressed while the program flies the drone (it does
+   nothing). A Land by the team that brings the drone down on the helipad scores the landing, and the
+   run stays doubled. The rules allow Land and Stop in a coded run "for safety": may a team's Land
+   earn the landing points?
+5. **Take-off points after a restart?** (`referee.ts`) Default: 10 once per run, the first time the
+   drone lifts off the start pad after Go.
+6. **When is a landing "on the helipad"?** (`HELIPAD`, `DRONE_RADIUS`) Default: the drone stands on
+   the floor, motors stopped, its whole round body (18 cm) inside the 70 × 70 cm square.
+7. **The program ends while the drone is in the air?** (`sim.ts`) Default: the run goes on until a
+   landing on the helipad scores, the 3 minutes are over or the team says Finished.
+8. **How fast are the drones the teams will use?** (`MAX_SPEED`, `MAX_CLIMB`, `MAX_YAW_RATE`,
+   `TAKEOFF_HEIGHT`) Default: 100 cm/s forwards and sideways, 60 cm/s up or down, 90° per second,
+   take-off to 80 cm — a small classroom drone.
+
+### What to change, and where
+
+| To change … | Change … |
+| --- | --- |
+| Any number: the field, the drone's speeds, take-off and landing, the follower, the air rule, the points, the run time | `DRONE` in `src/simulator/drone/numbers.ts`, one line. The field, the referee, the Rules window and the screen's words follow it. The blocks' hover texts and defaults are written out in `src/simulator/blocks/catalog.ts` and `blocks/fr.ts`, and the examples' descriptions and notes in `samples.ts`: change them too (`numbers.test.ts` fails until the hover texts and defaults match, `samples.test.ts` until the descriptions do; nothing checks the notes). Then `npm run test:sim`: the tests that pin a measured time or score say what moved — the examples (`samples.test.ts`, and their descriptions in `samples.ts`) and the worked examples (`integration.test.ts`) |
+| What the referee says, or a line of the score sheet | `REFEREE_WORDS` and `score()` in `src/simulator/drone/referee.ts` |
+| What the drone says about a block | `IO_WORDS` in `src/simulator/drone/io.ts` |
+| A word of the screen | `DRONE_WORDS` in `src/simulator/ui/drone/words.ts` |
+| The Rules window | `src/simulator/ui/drone/rules.ts`: part 1, the rules; part 2, what this simulator assumes |
+| The keys | `src/simulator/ui/drone/keys.ts`, and the key hint in `words.ts` |
+| An example's program or description | `src/simulator/drone/samples.ts`; its title or level: `sample-catalog.ts`; who may open it: `content/simulator-codes.ts` (see "Member codes" above) |
+| The card on the Simulator page, the line in the menu, the name on the Training card | the Drone's entry in `missionSimulators`, `content/seasons.ts` |
+| The card's picture | draw it again: bundle a small entry file that imports `paintCardPicture` and `CARD_PICTURE_SIZE` from `src/simulator/ui/drone/top-view.ts` with esbuild (`node_modules/.bin/esbuild entry.ts --bundle --format=iife`); in Chromium (Playwright), load the bundle into a page with a canvas of 1280 × 1280, call `paintCardPicture(ctx)` and save the canvas as a PNG (`canvas.toDataURL('image/png')`); convert the PNG to a lossless WebP (Pillow: `save(…, 'WEBP', lossless=True)`, or `cwebp -lossless`) over `public/simulator/drone/mat.webp`. `site-section.test.ts` checks that the file is a lossless WebP (VP8L) of 1280 × 1280 |
+| The Drone as a category of Season 2027, with a page | a new category of the 2027 season in `content/seasons.ts`, with a `simulator` entry, in place of the `missionSimulators` entry: the season page, the homepage and the tests that count the categories change with it |
+
+### Known limits of the Drone simulator
+
+- **A perfect drone.** No wind, no drift, no battery that runs down, no tilt and no crash: the drone
+  holds its place exactly when nobody moves it, and a frame, the rail or the net only stops it (it
+  bounces back a little).
+- **A graze slides over.** When the drone meets a bar with only about 1 cm of its height — its bottom
+  just below the top of the bar, or its top just above the underside — the flight model pushes it
+  over or under the bar, and it flies on.
+- **One fixed eye.** The Pilot view is one eye in the middle of the pilot box, 150 cm up: a real pilot
+  moves the head, sees with two eyes and walks along the box. The shadow, the drop line, the shadow
+  stripes, the height gauge and the small map help, but judging how far away the drone is stays
+  harder on a screen.
+- **The air rule is invented** (question 2): whether the air of the propellers makes a ball fall, and
+  from how close, depends on the drone and on the balls. The numbers are a guess.
+- **The drone is a cylinder**, 18 cm across and 5 cm high; a real drone with its guards is about
+  square (it fits a box of 22 × 22 cm), and its corners reach further.
+- **Stop is not an emergency stop.** It stops the program and the sticks: a take-off ends at its
+  height, a flying drone hovers, and a landing goes on. No button cuts the motors in the air.
+- **A hidden page pauses the run.** The clock runs only while the page is shown: in another tab or on
+  a locked phone it stops, and the keys and sticks held are let go; when the page comes back, the run
+  goes on where it was.
+- **The drone never leaves the net** (question 1): that end of a run never happens here.
+- **A restart is instant** here; on the field, walking into the net to fetch the drone and back takes
+  time from the clock.
+- **Not simulated**: the batteries, the minute to get ready, the check of the drone, the safety
+  glasses and the people in the pilot box, the second run and the ranking.
+- **Not tried on a real phone or tablet**, nor in Safari or with a screen reader: the page was checked
+  in Chromium, at 1440 × 900 and 1024 × 768, and with touch at 390 × 844, 375 × 780, 360 × 780 and
+  844 × 390 (a phone held sideways).
+
+---
+
 ## The Fire Fighter simulator
 
 The seventh simulator of the site, for the Season 2027 category **Fire Fighter** (ages 8–10,
@@ -3883,6 +4398,12 @@ These are marked with `TODO` or `NOTE` comments in `content/seasons.ts`:
   2. **"Drawn".** Both teasers say what is "drawn" (by lot, by the referee). A student who reads
      English as a second language may read "drawn with a pencil". The organiser's own word was
      "randomised". Which word should the teasers use?
+- **The Drone — to confirm.** The Drone is a new category of Season 2027, but the season pages
+  list only its five fire categories: it is shown as an entry of `missionSimulators` (marked "TO
+  CONFIRM WITH THE ORGANISER" in `content/seasons.ts`), on the Simulator page, in the menu and on
+  the Training card, with no category page. Its simulator plays the draft rules of 27 November
+  2026, whose scoring is a proposal, and asks the organiser eight questions, each with what the
+  simulator does until it is answered: see "Questions for the organiser" in "The Drone simulator".
 - **Training tracks** — four of the seven are marked `coming-soon`. Write the content, then
   change `status` to `available` and add an `href` in `content/seasons.ts`. (A track can also
   set `cta` to change the wording of its link — the simulator's card says "Open the simulator"
@@ -3901,7 +4422,7 @@ content/            All editable text and data
 public/
   gallery/          Competition photos, by year and category
   downloads/        Rules, scoresheets, STL archives
-  simulator/        Pictures of the seven mats, for the simulators (Fire Rescue Junior and Senior share one; Tri d’entrepôt shows Warehouse Sort's)
+  simulator/        Pictures of the seven mats and of the Drone field, for the simulators (Fire Rescue Junior and Senior share one; Tri d’entrepôt shows Warehouse Sort's)
 scripts/
   fetch-legacy-assets.mjs
   generate-simulator-codes.mjs   Makes new member codes for the simulator
@@ -3909,5 +4430,5 @@ src/
   app/              Pages and routing
   components/       Header, Footer, Gallery, shared UI
   lib/gallery.ts    Reads the photo folders
-  simulator/        The simulators: Fire Rescue Junior and Senior, Fire Chief, Warehouse Sort, Tri d’entrepôt (Warehouse Sort in French) and Logistique intelligente of Robot en fête 2027, Locker Room, Fire Fighter (mBot2) and Fire Cadet (mTiny) (see their sections above)
+  simulator/        The simulators: Fire Rescue Junior and Senior, Fire Chief, Warehouse Sort, Tri d’entrepôt (Warehouse Sort in French) and Logistique intelligente of Robot en fête 2027, Locker Room, Fire Fighter (mBot2), Fire Cadet (mTiny) and the Drone (see their sections above)
 ```

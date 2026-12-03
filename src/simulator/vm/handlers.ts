@@ -11,8 +11,11 @@
  *    calls once per simulation tick until it answers true ("until done", "for 1 secs" ...).
  *
  * Blocks that need to know about scripts (control, events, variables, my blocks) live in index.ts.
+ *
+ * The drone blocks talk to io.drone (core/io.ts DroneIO), which only the Drone simulator's robot
+ * has. On any other robot a drone block says once that it is for the drone, and does nothing.
  */
-import type { RobotIO } from '../core/io';
+import type { DroneDirection, DroneIO, RobotIO } from '../core/io';
 import type { ButtonName, DcMotorPort, MotorPort, ProbeName, Scalar, SensorColor, ServoPort, Wheel } from '../core/types';
 import { BUTTON_NAMES, DC_MOTOR_PORTS, PROBE_NAMES, SERVO_PORTS } from '../core/types';
 import { clampNumber, compare, isWholeNumber, parseColour, toNumber, toText } from './values';
@@ -202,11 +205,51 @@ function readsColorSensor(ctx: BlockContext): boolean {
 /** Power for a DC motor port: -100 .. 100 %. */
 const dcPower = (ctx: BlockContext, slot: string): number => clampNumber(ctx.finite(slot), -100, 100);
 
+/** Said once per block by a drone block on a robot that has no drone (every block is known in every game). */
+const NOT_A_DRONE = 'This block is for the drone. This robot cannot fly, so here the block does nothing.';
+const DRONE_DIRECTIONS: readonly DroneDirection[] = ['forward', 'back', 'left', 'right', 'up', 'down'];
+
+/** The drone of this robot; on a robot without one, the block says so (once) and gets undefined. */
+function droneOf(ctx: BlockContext): DroneIO | undefined {
+  const drone = ctx.io.drone;
+  if (!drone) ctx.warn(NOT_A_DRONE);
+  return drone;
+}
+
+/**
+ * A drone command that takes time: give the command; a new one takes the drive and waits until it
+ * is done or another block took over. A request with nothing to do (the drone on the ground, busy,
+ * its motors already running: it says why) lets the next block run at the next tick and leaves the
+ * drive alone, so the block of another script that waits for the drone goes on waiting.
+ */
+function droneCommand(ctx: BlockContext, command: (drone: DroneIO) => boolean): Wait | void {
+  const drone = droneOf(ctx);
+  if (!drone) return;
+  let polls = 0;
+  if (!command(drone)) return () => polls++ > 0;
+  const token = ctx.claimDrive();
+  return () => !ctx.ownsDrive(token) || (polls++ > 0 && drone.moveDone());
+}
+
 // =============================================================================================
 // Statements
 // =============================================================================================
 
 export const STATEMENTS: Record<string, StatementHandler> = {
+  // ------------------------------------------------------------------ drone
+  // (take off, land, fly and turn wait "until done"; a negative distance or angle goes the other way)
+  drone_take_off: (ctx) => droneCommand(ctx, (d) => d.takeOff(ctx.blockId)),
+  drone_land: (ctx) => droneCommand(ctx, (d) => d.land(ctx.blockId)),
+  drone_fly(ctx) {
+    const field = ctx.field('DIRECTION') as DroneDirection;
+    const direction = DRONE_DIRECTIONS.includes(field) ? field : 'forward';
+    return droneCommand(ctx, (d) => d.move(direction, ctx.finite('DISTANCE'), ctx.blockId));
+  },
+  drone_turn: (ctx) => droneCommand(ctx, (d) => d.turn((ctx.field('DIRECTION') === 'left' ? -1 : 1) * ctx.finite('ANGLE'), ctx.blockId)),
+  drone_set_speed(ctx) {
+    droneOf(ctx)?.setSpeed(ctx.finite('SPEED'), ctx.blockId);
+  },
+
   // ------------------------------------------------------------------ mBot2 chassis
   mbot2_move_direction_with_time(ctx) {
     const [left, right] = directionSpeeds(ctx.field('DIRECTION'), ctx.finite('SPEED'));
@@ -380,6 +423,13 @@ export const STATEMENTS: Record<string, StatementHandler> = {
 // =============================================================================================
 
 export const REPORTERS: Record<string, ReporterHandler> = {
+  // ------------------------------------------------------------------ drone
+  drone_height(ctx) {
+    const d = droneOf(ctx);
+    return d ? roundTo(d.heightCm(), 1) : 0;
+  },
+  drone_flying: (ctx) => droneOf(ctx)?.flying() ?? false,
+
   // ------------------------------------------------------------------ mBot2 chassis
   mbot2_motor_angle(ctx) {
     const port = motorPort(ctx);

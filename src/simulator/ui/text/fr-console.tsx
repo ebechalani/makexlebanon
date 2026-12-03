@@ -51,6 +51,11 @@ export const FR_CONSOLE_PATTERNS: readonly ConsolePattern[] = [
     french: () => `Ce robot n’a pas de capteur de couleur qui regarde devant lui${NB}: ce bloc ne voit aucune couleur.`,
   },
   {
+    // (a drone block on the robot of a French page: a program of the Drone simulator can be opened there)
+    english: /^This block is for the drone\. This robot cannot fly, so here the block does nothing\.$/,
+    french: () => `Ce bloc est fait pour le drone. Ce robot ne peut pas voler${NB}: ici, le bloc ne fait rien.`,
+  },
+  {
     english: /^Unknown maths function "([^]*)"\.$/,
     french: (name) => `Fonction mathématique inconnue «${NB}${name}${NB}».`,
   },

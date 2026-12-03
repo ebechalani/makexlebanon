@@ -5,17 +5,20 @@
  *
  * Server only. This file brings the samples.ts and the sample-catalog.ts of every game along
  * (../fire-rescue, ../fire-chief, ../warehouse-sort, ../locker-room, ../fire-cadet,
- * ../fire-fighter, ../robot-en-fete and ../logistique-intelligente), so nothing of the simulator
- * screen may import it (a test, ./client-guard.test.ts, watches over this).
+ * ../fire-fighter, ../robot-en-fete, ../logistique-intelligente and ../drone), so nothing of the
+ * simulator screen may import it (a test, ./client-guard.test.ts, watches over this).
  *
  * A game is named here the way its page names it when it asks the server ("game" in the
- * request), which is also the id of the game in its game.ts.
+ * request), which is also the id of the game in its game.ts (the Drone, which has no game.ts:
+ * DRONE_GAME_ID in ../drone/numbers.ts).
  *
  * A NEW GAME gets its line in ALL_GAMES below - and the ids of its examples must be different
  * from every id of the other games: the owner's lists in content/simulator-codes.ts name an
  * example by its id alone. (The website is not built while two games share an id: see
  * mistakesInSetup in ./unlock.ts.)
  */
+import { EXAMPLE_LEVELS as DRONE_LEVELS, SAMPLE_CATALOG as DRONE_CATALOG } from '../drone/sample-catalog';
+import { getSampleProgram as droneProgram } from '../drone/samples';
 import { EXAMPLE_LEVELS as FIRE_CADET_LEVELS, SAMPLE_CATALOG as FIRE_CADET_CATALOG } from '../fire-cadet/sample-catalog';
 import { getSampleProgram as fireCadetProgram } from '../fire-cadet/samples';
 import { EXAMPLE_LEVELS as FIRE_CHIEF_LEVELS, SAMPLE_CATALOG as FIRE_CHIEF_CATALOG } from '../fire-chief/sample-catalog';
@@ -129,5 +132,16 @@ export const LOGISTIQUE_INTELLIGENTE = {
   levels: LOGISTIQUE_INTELLIGENTE_LEVELS,
 };
 
+/**
+ * The Drone (MakeX Lebanon, Season 2027, open to all ages: a drone flown by hand or by a program of
+ * blocks): its six coded runs, ordered like the list in ../drone/sample-catalog.ts, under headings
+ * of its own. Every id starts with "drone-"; the same codes open them.
+ */
+export const DRONE = {
+  game: 'drone',
+  examples: inCatalogOrder('Drone', DRONE_CATALOG, droneProgram),
+  levels: DRONE_LEVELS,
+};
+
 /** Every game that has examples. A request to the server names one of them (or none, which means Fire Rescue). */
-export const ALL_GAMES = [FIRE_RESCUE, FIRE_CHIEF, WAREHOUSE_SORT, LOCKER_ROOM, FIRE_CADET, FIRE_FIGHTER, ROBOT_EN_FETE, LOGISTIQUE_INTELLIGENTE];
+export const ALL_GAMES = [FIRE_RESCUE, FIRE_CHIEF, WAREHOUSE_SORT, LOCKER_ROOM, FIRE_CADET, FIRE_FIGHTER, ROBOT_EN_FETE, LOGISTIQUE_INTELLIGENTE, DRONE];

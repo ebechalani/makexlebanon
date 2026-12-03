@@ -106,8 +106,9 @@ describe('the French table of the blocks', () => {
     for (const type of Object.keys(PALETTE_TOOLTIPS['warehouse-sort'] ?? {})) if (!FR_PALETTE_TOOLTIPS[type]) problems.push(`no French hover text of Warehouse Sort for ${type}`);
     assert.deepEqual(problems, []);
     assert.equal(Object.keys(FR_BLOCKS).length, BLOCKS.length);
-    assert.equal(BLOCKS.length, 96);
-    assert.equal(CATEGORIES.length, 15);
+    // (96 + the eight blocks of the Drone; 15 + its category)
+    assert.equal(BLOCKS.length, 104);
+    assert.equal(CATEGORIES.length, 16);
   });
 
   test('French typography: a no-break space before : ; ! ? % » and after «, ’ not \', … not ..., and "tu", never "vous"', () => {
@@ -140,6 +141,8 @@ describe('the French table of the blocks', () => {
     assert.equal(FR_BLOCKS.event_whenbroadcastreceived.message, 'quand je reçois %1');
     // the condition says "pressé ?", as Scratch 3 says "touche … pressée ?"
     assert.equal(FR_BLOCKS.cyberpi_button_pressed.message, `bouton %1 pressé${NB}?`);
+    // the hat of the drone is no CyberPi hat: Scratch's "quand"
+    assert.equal(FR_BLOCKS.drone_when_start.message, 'quand la manche commence');
   });
 
   test('the stored values of the menus stay the English ones: only the texts shown are French', () => {

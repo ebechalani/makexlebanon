@@ -457,24 +457,33 @@ export const internationalEvents: InternationalEvent[] = [
 
 /**
  * A simulator of a mission that is not a category of a season above (the beginner mission of a
- * local event). The Simulator page (/simulator) shows these in the section of their `season`,
- * after the simulators of that season's categories, each with its picture.
+ * local event; the Drone, a new category of Season 2027 that has no category page yet). The
+ * Simulator page (/simulator) shows these in the section of their `season`, after the simulators
+ * of that season's categories, each with its picture.
  */
 export type MissionSimulator = {
   /** the name of the mission: "Warehouse Sort" */
   name: string;
   /** the year of the season whose section of the Simulator page lists it */
   season: number;
-  /** the label of its card, where a category's card shows its age group: its category and level */
+  /**
+   * the label of its card, where a category's card shows its age group: its category and level
+   * (Warehouse Sort), or its age group (the Drone)
+   */
   label: string;
-  /** the second label of its card, where a category's card shows its season */
+  /**
+   * the second label of its card, where a category's card shows its season: its event (Warehouse
+   * Sort), or its season (the Drone)
+   */
   event: string;
   /** the simulator's page on this site: /simulator/<name> */
   href: string;
   /** one or two sentences shown on the card */
   summary: string;
-  /** picture of the simulator's mat for the Simulator page: a file under public/ */
+  /** picture of the simulator's mat (the Drone: its field) for the Simulator page: a file under public/ */
   mat?: string;
+  /** what the picture shows, when it is not the simulator's mat (the Drone's field) */
+  matAlt?: string;
 };
 
 export const missionSimulators: MissionSimulator[] = [
@@ -494,6 +503,24 @@ export const missionSimulators: MissionSimulator[] = [
       'It runs in the browser: no robot and no installation needed.',
     mat: '/simulator/warehouse-sort/mat.webp',
   },
+  {
+    name: 'Drone',
+    // TO CONFIRM WITH THE ORGANISER: the Drone is a new category of Season 2027 (the launch deck), but the
+    // season pages still list only its five fire categories. Lead decision D6: listed here, in the Season 2027
+    // part of the Simulator page, the menu and the Training card - no season page, category page or homepage
+    // change. It can become a category of the season later.
+    season: 2027,
+    // (the rules: "Open to all ages")
+    label: 'All ages',
+    event: 'Season 2027',
+    href: '/simulator/drone',
+    summary:
+      'Fly the drone through the four windows, make the three red balls fall and land on the helipad: by hand ' +
+      'with the keys or two on-screen sticks, or with a program of blocks, doubled when nobody steers. It runs ' +
+      'in the browser: no drone and no installation needed.',
+    mat: '/simulator/drone/mat.webp',
+    matAlt: 'The field of the Drone simulator, seen from above',
+  },
 ];
 
 /** One simulator as the Simulator page shows it: a card of a category or of a mission. */
@@ -503,7 +530,12 @@ export type SimulatorCard = {
   href: string;
   summary: string;
   mat?: string;
-  /** the two small labels: age group and season (a category), or category and level, and event (a mission) */
+  /** what the picture shows, when it is not the simulator's mat (the Drone's field) */
+  matAlt?: string;
+  /**
+   * the two small labels: age group and season (a category); category and level, and event, or age
+   * group and season (an entry of `missionSimulators`)
+   */
   labels: [string, string];
   /** the category's own page, for the "About ..." link under the card (a mission has none) */
   about?: string;
@@ -560,6 +592,7 @@ export function simulatorSeasons(
               summary: mission.summary,
               mat: mission.mat,
               labels: [mission.label, mission.event],
+              ...(mission.matAlt ? { matAlt: mission.matAlt } : {}),
             }),
           ),
       ],
@@ -601,8 +634,8 @@ export function simulatorTrack(sections = simulatorSeasons()): TrainingTrack {
     status: 'available',
     href: '/simulator',
     summary:
-      `Program the robot with blocks (mBot2) or coding cards (mTiny) and watch it play on the competition mat: ${named.join(', ')}. ` +
-      'Works in the browser, no robot needed.',
+      `Program the robot with blocks (mBot2) or coding cards (mTiny), or fly the drone by hand or with blocks, and watch it play on the competition field: ${named.join(', ')}. ` +
+      'Works in the browser, no robot or drone needed.',
     cta: 'Go to the simulators',
   };
 }

@@ -28,6 +28,7 @@ import {
 } from '../../../content/seasons';
 import { isNavGroup, nav, simulatorMenu, site, type NavChild } from '../../../content/site';
 import { simulatorCategories, standaloneCategories, type StandaloneCategory } from '../../../content/standalone';
+import { SAMPLE_CATALOG as DRONE_CATALOG } from '../drone/sample-catalog';
 import { fireFighterGame } from '../fire-fighter/game';
 import { SAMPLE_CATALOG as FIGHTER_CATALOG } from '../fire-fighter/sample-catalog';
 import { SAMPLE_CATALOG as FETE_CATALOG } from '../robot-en-fete/sample-catalog';
@@ -86,13 +87,14 @@ test('menu: the dropdown of "Simulator" is the Simulator page, then a group per 
     {
       label: 'Season 2027',
       href: '/simulator#season-2027',
-      description: '5 simulators',
+      description: '6 simulators',
       children: [
         { label: 'Fire Cadet', href: '/simulator/fire-cadet' },
         { label: 'Fire Fighter', href: '/simulator/fire-fighter' },
         { label: 'Fire Rescue Junior', href: '/simulator/fire-rescue-junior' },
         { label: 'Fire Rescue Senior', href: '/simulator/fire-rescue-senior' },
         { label: 'Fire Chief', href: '/simulator/fire-chief' },
+        { label: 'Drone', href: '/simulator/drone' },
       ],
     },
     {
@@ -185,13 +187,14 @@ test('menu: a simulator, a season or a category added later appears in the dropd
   const season2027 = {
     label: 'Season 2027',
     href: '/simulator#season-2027',
-    description: '5 simulators',
+    description: '6 simulators',
     children: [
       { label: 'Fire Cadet', href: '/simulator/fire-cadet' },
       { label: 'Fire Fighter', href: '/simulator/fire-fighter' },
       { label: 'Fire Rescue Junior', href: '/simulator/fire-rescue-junior' },
       { label: 'Fire Rescue Senior', href: '/simulator/fire-rescue-senior' },
       { label: 'Fire Chief', href: '/simulator/fire-chief' },
+      { label: 'Drone', href: '/simulator/drone' },
     ],
   };
   const season2026 = {
@@ -216,7 +219,7 @@ test('menu: a simulator, a season or a category added later appears in the dropd
   // a simulator of an older season gets a group of its own, after the newer ones; a mission added to a season, its line at the end of its group
   assert.deepEqual(simulatorMenu(simulatorSeasons(added, missions)), [
     { label: 'All simulators', href: '/simulator' },
-    { ...season2027, description: '6 simulators', children: [...season2027.children, { label: 'Later Mission', href: '/simulator/later' }] },
+    { ...season2027, description: '7 simulators', children: [...season2027.children, { label: 'Later Mission', href: '/simulator/later' }] },
     season2026,
     { label: 'Season 2025', href: '/simulator#season-2025', description: '1 simulator', children: [{ label: first2025, href: '/simulator/new' }] },
     // (the category of its own stays at the end, after every season)
@@ -299,8 +302,8 @@ test('menu: every line of the Simulator dropdown opens a page of the website (a 
   assert.ok(simulator?.children?.length);
   const html = await simulatorPageHtml();
   const links = linksOf(simulator.children);
-  // ("All simulators", three group rows, and their 5 + 2 + 2 simulators)
-  assert.equal(links.length, 13);
+  // ("All simulators", three group rows, and their 6 + 2 + 2 simulators)
+  assert.equal(links.length, 14);
   for (const { href } of links) {
     const [address, id] = href.split('#');
     const page = `src/app${address}/page.tsx`;
@@ -325,7 +328,7 @@ test('README: the Simulator menu and the Simulator page as they are - a group pe
     "the menu and the Training card take this order from it; the page's description, written by hand in `src/app/simulator/page.tsx`, lists them in the same order and must be edited when a simulator is added",
     // a category without a simulator: no part and no group (one rule, simulatorCategories())
     'if it has a simulator: `simulatorCategories()`, which the menu takes too, so a category without one has neither a part nor a group',
-    'Each group also says how many simulators it holds ("5 simulators")',
+    'Each group also says how many simulators it holds ("6 simulators")',
     // the computer: the aim, the keyboard both ways, Escape, and the dropdown that closes once clicked
     "the group's **aim**, a see-through triangle from where the pointer last was on the row to the edge of the list",
     'and Shift+Tab goes back the same way, through the lines of the group above',
@@ -491,9 +494,9 @@ test('menu on a computer: a line picked in a dropdown lets go of the focus, so t
         lines += 1;
       }
     }
-    // (the Simulator dropdown: "All simulators", three rows of groups and their nine simulators)
+    // (the Simulator dropdown: "All simulators", three rows of groups and their ten simulators)
     assert.equal(lines, nav.reduce((sum, item) => sum + linksOf(item.children ?? []).length, 0));
-    assert.equal(linksOf(nav.find((item) => item.label === 'Simulator')?.children ?? []).length, 13);
+    assert.equal(linksOf(nav.find((item) => item.label === 'Simulator')?.children ?? []).length, 14);
     // the menu item itself keeps the focus after a click: on a touch screen, which has no hover, a tap on
     // "Simulator" opens the Simulator page and shows its list, from which a game is then picked
     const simulator = groupOf('Simulator').querySelector<HTMLAnchorElement>(':scope > a');
@@ -549,8 +552,8 @@ test('menu on a computer: the Simulator dropdown closes as soon as one of its li
     const focusOn = (element: HTMLElement) => act(async () => element.focus());
     const simulator = itemOf('Simulator');
     const links = [...simulator.querySelectorAll<HTMLAnchorElement>(':scope > div a')];
-    // ("All simulators", three rows of groups and their nine simulators)
-    assert.equal(links.length, 13);
+    // ("All simulators", three rows of groups and their ten simulators)
+    assert.equal(links.length, 14);
     for (const link of links) {
       // the pointer comes onto the item, then onto the line (or the row), and clicks it: the dropdown closes at once,
       // and the focus is let go (from 1024 to 1279 px its lists lie over a game's Start, Stop and Pause buttons)
@@ -799,8 +802,8 @@ test('menu on a computer: the Simulator dropdown shows "All simulators" and a ro
   }
   // (each description has its own id)
   assert.equal(new Set(groups.map((group) => /aria-describedby="([^"]+)"/.exec(group[3])?.[1])).size, 3);
-  // the Simulator dropdown is "All simulators" and the three groups, nothing else (5 + 2 + 2 lines)
-  assert.equal(simulator.match(/<li/g)?.length, 1 + 3 + 9);
+  // the Simulator dropdown is "All simulators" and the three groups, nothing else (6 + 2 + 2 lines)
+  assert.equal(simulator.match(/<li/g)?.length, 1 + 3 + 10);
   // the other dropdowns keep their markup exactly: same box, same list (overflow-hidden), same lines, no group
   const line = (label: string, href: string) => `<li><a class="block px-4 py-2 text-sm text-ink-700 hover:bg-brand-50 hover:text-brand-700" href="${href}">${label}</a></li>`;
   const box = (lines: string) =>
@@ -944,6 +947,7 @@ test('pages: every simulator is /simulator/<game>, with its page folder, its add
   assert.deepEqual(
     SIMULATOR_HREFS.map((simulator) => simulator.href).sort(),
     [
+      '/simulator/drone',
       '/simulator/fire-cadet',
       '/simulator/fire-chief',
       '/simulator/fire-fighter',
@@ -975,34 +979,36 @@ test('pages: every simulator is /simulator/<game>, with its page folder, its add
   const folders = readdirSync(fromRoot('src/app/simulator'), { withFileTypes: true });
   assert.deepEqual(
     folders.map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name)).sort(),
-    ['fire-cadet/', 'fire-chief/', 'fire-fighter/', 'fire-rescue-junior/', 'fire-rescue-senior/', 'locker-room/', 'logistique-intelligente/', 'page.tsx', 'tri-entrepot/', 'warehouse-sort/'],
+    ['drone/', 'fire-cadet/', 'fire-chief/', 'fire-fighter/', 'fire-rescue-junior/', 'fire-rescue-senior/', 'locker-room/', 'logistique-intelligente/', 'page.tsx', 'tri-entrepot/', 'warehouse-sort/'],
   );
   assert.ok(!existsSync(fromRoot('src/app/training/simulator')), 'the old folder is gone');
   assert.ok(!existsSync(fromRoot('src/app/simulator/fire-rescue')), 'the page of before the split is gone: its address is a redirect');
 });
 
-test('Simulator page: seven simulators - Season 2027 (Fire Cadet, Fire Fighter, Fire Rescue Junior, Fire Rescue Senior, Fire Chief), then Season 2026 (Locker Room, Warehouse Sort): the newest season first', () => {
+test('Simulator page: eight simulators - Season 2027 (Fire Cadet, Fire Fighter, Fire Rescue Junior, Fire Rescue Senior, Fire Chief, Drone), then Season 2026 (Locker Room, Warehouse Sort): the newest season first', () => {
   assert.deepEqual(
     simulatorSeasons().map((section) => [section.year, section.simulators.map((simulator) => simulator.name)]),
     [
-      [2027, ['Fire Cadet', 'Fire Fighter', 'Fire Rescue Junior', 'Fire Rescue Senior', 'Fire Chief']],
+      [2027, ['Fire Cadet', 'Fire Fighter', 'Fire Rescue Junior', 'Fire Rescue Senior', 'Fire Chief', 'Drone']],
       [2026, ['Capelli Starter — Locker Room', 'Warehouse Sort']],
     ],
   );
-  assert.equal(simulatorSeasons().flatMap((section) => section.simulators).length, 7);
+  assert.equal(simulatorSeasons().flatMap((section) => section.simulators).length, 8);
   const [season2027, season2026] = simulatorSeasons();
   // (the category first, with its age group, its season and its "About" link; then the mission of the local event)
   assert.deepEqual(season2026.simulators.map((card) => [card.href, card.labels, card.about]), [
     ['/simulator/locker-room', ['13–15 years', 'Season 2026'], '/season/2026/locker-room'],
     ['/simulator/warehouse-sort', ['MakeX Inspire · Beginner', 'Local event'], undefined],
   ]);
-  // (Fire Cadet first: the first category of Season 2027 in content/seasons.ts; Fire Fighter, the second, next)
+  // (Fire Cadet first: the first category of Season 2027 in content/seasons.ts; Fire Fighter, the second, next; the
+  // Drone, a mission entry of Season 2027, after the categories - with its two labels, and no "About" link)
   assert.deepEqual(season2027.simulators.map((card) => [card.href, card.labels, card.about]), [
     ['/simulator/fire-cadet', ['4–7 years', 'Season 2027'], '/season/2027/fire-cadet'],
     ['/simulator/fire-fighter', ['8–10 years', 'Season 2027'], '/season/2027/fire-fighter'],
     ['/simulator/fire-rescue-junior', ['10–12 years', 'Season 2027'], '/season/2027/fire-rescue-junior'],
     ['/simulator/fire-rescue-senior', ['13–15 years', 'Season 2027'], '/season/2027/fire-rescue-senior'],
     ['/simulator/fire-chief', ['14–17 years', 'Season 2027'], '/season/2027/fire-chief'],
+    ['/simulator/drone', ['All ages', 'Season 2027'], undefined],
   ]);
 });
 
@@ -1084,6 +1090,71 @@ test('Fire Fighter: the second category of Season 2027 has a simulator (the mBot
   assert.ok(!html.includes('/downloads/'), 'no file');
 });
 
+test('Drone: a simulator of Season 2027 that is not one of its categories (lead decision D6) - its entry after Warehouse Sort, the one card whose picture is a field, and its page', async () => {
+  const drone = missionSimulators.find((mission) => mission.href === '/simulator/drone');
+  assert.deepEqual(drone, {
+    name: 'Drone',
+    season: 2027,
+    label: 'All ages',
+    event: 'Season 2027',
+    href: '/simulator/drone',
+    summary:
+      'Fly the drone through the four windows, make the three red balls fall and land on the helipad: by hand ' +
+      'with the keys or two on-screen sticks, or with a program of blocks, doubled when nobody steers. It runs ' +
+      'in the browser: no drone and no installation needed.',
+    mat: '/simulator/drone/mat.webp',
+    matAlt: 'The field of the Drone simulator, seen from above',
+  });
+  assert.deepEqual(
+    missionSimulators.map((mission) => mission.name),
+    ['Warehouse Sort', 'Drone'],
+  );
+  // (the source says why it is listed here and not as a category of the season, for the organiser to confirm)
+  const source = readFileSync(fromRoot('content/seasons.ts'), 'utf8');
+  const block = source.slice(source.indexOf("name: 'Drone',"), source.indexOf("href: '/simulator/drone',"));
+  assert.match(block.replace(/\s+\/\/\s*/g, ' '), /TO CONFIRM WITH THE ORGANISER: the Drone is a new category of Season 2027 \(the launch deck\), but the season pages still list only its five fire categories\. Lead decision D6/);
+  // no category, season page or category page of its own: Season 2027 keeps its five fire categories
+  assert.deepEqual(
+    getSeason('2027')?.categories.map((category) => category.name),
+    ['Fire Cadet', 'Fire Fighter', 'Fire Rescue Junior', 'Fire Rescue Senior', 'Fire Chief'],
+  );
+  assert.equal(getCategory('2027', 'drone'), undefined);
+  // the one card whose picture is not a mat: only the Drone says what its picture shows
+  assert.deepEqual(
+    missionSimulators.filter((mission) => 'matAlt' in mission).map((mission) => mission.href),
+    ['/simulator/drone'],
+  );
+  const cards = simulatorSeasons().flatMap((section) => section.simulators);
+  assert.deepEqual(
+    cards.filter((card) => 'matAlt' in card).map((card) => card.href),
+    ['/simulator/drone'],
+  );
+  assert.equal(cards.find((card) => card.href === '/simulator/drone')?.matAlt, 'The field of the Drone simulator, seen from above');
+  // its picture: the field seen from above (the simulator's own top-view painter, paintCardPicture), 1280 x 1280,
+  // a lossless WebP (its one picture chunk is VP8L) - and no other file in its folder
+  assert.deepEqual(readdirSync(fromRoot('public/simulator/drone')), ['mat.webp']);
+  const webp = readFileSync(fromRoot('public/simulator/drone/mat.webp'));
+  assert.deepEqual(
+    [webp.toString('latin1', 0, 4), webp.toString('latin1', 8, 12), webp.toString('latin1', 12, 16), webp[20]],
+    ['RIFF', 'WEBP', 'VP8L', 0x2f],
+  );
+  const bits = webp.readUInt32LE(21);
+  assert.deepEqual([(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1], [1280, 1280]);
+  // its page (design 9.6): its title and description, written out as they are; the address of the page and of its
+  // share card are checked for every simulator by "pages: every simulator ..."
+  const { metadata } = (await import('../../app/simulator/drone/page')) as { metadata: { title?: string; description?: string } };
+  assert.equal(metadata.title, 'Drone simulator — fly by hand or with blocks');
+  assert.equal(
+    metadata.description,
+    'Fly a drone through the four windows of the MakeX Lebanon Season 2027 drone field, make the three red balls ' +
+      'fall and land on the helipad: by hand with the keys or two on-screen sticks, or with a program of blocks that ' +
+      'flies it for you, scored as the draft rules propose, a coded run doubled. Free, in the browser.',
+  );
+  const page = readFileSync(fromRoot('src/app/simulator/drone/page.tsx'), 'utf8');
+  assert.ok(page.includes("import { DroneLoader } from '@/simulator/ui/drone/DroneLoader';"));
+  assert.match(page, /export default function DroneSimulatorPage\(\) \{\s+return <DroneLoader \/>;\s+\}/);
+});
+
 test('Simulator page: a simulator added to a season appears in its part by itself; a season without one has no part', () => {
   const withSummary = { summary: 'Two sentences.', mat: '/simulator/new/mat.webp' };
   const added: Season[] = seasons.map((season) =>
@@ -1099,7 +1170,7 @@ test('Simulator page: a simulator added to a season appears in its part by itsel
   assert.deepEqual(
     simulatorSeasons(added, missions).map((section) => [section.year, section.simulators.map((simulator) => simulator.href)]),
     [
-      [2027, ['/simulator/fire-cadet', '/simulator/fire-fighter', '/simulator/fire-rescue-junior', '/simulator/fire-rescue-senior', '/simulator/fire-chief', '/simulator/later']],
+      [2027, ['/simulator/fire-cadet', '/simulator/fire-fighter', '/simulator/fire-rescue-junior', '/simulator/fire-rescue-senior', '/simulator/fire-chief', '/simulator/drone', '/simulator/later']],
       [2026, ['/simulator/locker-room', '/simulator/warehouse-sort']],
       [2025, ['/simulator/new']],
     ],
@@ -1120,17 +1191,22 @@ test('Simulator page: each card is one link (picture, name, sentences) that name
   };
   assert.equal(metadata.alternates?.canonical, '/simulator');
   assert.equal(metadata.openGraph?.url, '/simulator');
-  // the page is about every simulator, so it names both robots, not only the mBot2
+  // the page is about every simulator, so it names both robots and the drone, not only the mBot2
   assert.equal(metadata.title, 'Robot simulators');
-  assert.match(metadata.description ?? '', /^Program a Makeblock mBot2 with mBlock-style blocks, or lay mTiny coding cards, /);
-  // ... in the order of the page: the 2027 categories, then the Season 2026 ones, then Robot en fête 2027
+  assert.match(metadata.description ?? '', /^Program a Makeblock mBot2 with mBlock-style blocks, lay mTiny coding cards, or fly a drone by hand or with blocks, /);
+  // ... in the order of the page: the 2027 categories and the Drone, then the Season 2026 ones, then Robot en fête 2027
   assert.match(
     metadata.description ?? '',
-    /: the 2027 categories Fire Cadet \(mTiny, ages 4–7\), Fire Fighter \(ages 8–10\), Fire Rescue Junior \(ages 10–12\), Fire Rescue Senior \(ages 13–15\) and Fire Chief \(ages 14–17\), and the Season 2026 category Locker Room \(Capelli, ages 13–15\) and Warehouse Sort, the beginner mission of the Inspire category \(Season 2026\)\. And Robot en fête 2027 /,
+    /: the 2027 categories Fire Cadet \(mTiny, ages 4–7\), Fire Fighter \(ages 8–10\), Fire Rescue Junior \(ages 10–12\), Fire Rescue Senior \(ages 13–15\) and Fire Chief \(ages 14–17\), the 2027 Drone \(all ages\), and the Season 2026 category Locker Room \(Capelli, ages 13–15\) and Warehouse Sort, the beginner mission of the Inspire category \(Season 2026\)\. And Robot en fête 2027 /,
   );
   const html = renderToStaticMarkup(createElement(SimulatorPage));
-  assert.ok(html.includes('mBot2 · mTiny · In the browser'), 'the eyebrow');
-  assert.ok(html.includes('Build a program with blocks for the mBot2, or a row of coding cards for the mTiny, and watch the robot run it'), 'the lead');
+  assert.ok(html.includes('mBot2 · mTiny · Drone · In the browser'), 'the eyebrow');
+  assert.ok(
+    html.includes(
+      'Build a program with blocks for the mBot2, or a row of coding cards for the mTiny, and watch the robot run it on the competition mat — or fly the drone through its windows, by hand or with blocks. No robot, no drone and nothing to install.',
+    ),
+    'the lead',
+  );
   // the breadcrumb of the hero: Home / Simulator
   assert.match(html, /<nav aria-label="Breadcrumb"[^>]*><ol[^>]*><li[^>]*><a[^>]*href="\/">Home<\/a>.*?<\/li><li[^>]*><span[^>]*>Simulator<\/span><\/li><\/ol><\/nav>/);
   assert.match(html, /<h1[^>]*>Simulator<\/h1>/);
@@ -1146,7 +1222,11 @@ test('Simulator page: each card is one link (picture, name, sentences) that name
       assert.match(link, new RegExp(`href="${card.href}"`));
       assert.ok(!link.slice(2).includes('<a '), `${card.name}: no link inside the link`);
       // the picture, the name, the sentences (which also describe the link) and the visible hint are all inside it
-      assert.match(link, /<img [^>]*alt="The mat of the [^"]+ simulator, seen from above"/);
+      assert.match(link, /<img [^>]*alt="The (?:mat|field) of the [^"]+ simulator, seen from above"/);
+      // (the picture of the Drone is its field, which its entry says (matAlt); every other card shows its simulator's mat)
+      const alt = /<img [^>]*alt="([^"]+)"/.exec(link)?.[1];
+      if (card.href === '/simulator/drone') assert.equal(alt, 'The field of the Drone simulator, seen from above');
+      else assert.ok(alt?.startsWith('The mat of the '), `${card.name}: ${alt}`);
       assert.ok(link.includes(`>${card.name} simulator</h3>`), card.name);
       const describedBy = /aria-describedby="([^"]+)"/.exec(link)?.[1];
       assert.ok(describedBy && link.includes(`<p id="${describedBy}"`), `${card.name}: described by its sentences`);
@@ -1172,7 +1252,8 @@ test('title row of a game: Home / Simulator, not Training', () => {
   // after the title, the robot: the mBot2 when the screen names none, else the one it names
   assert.match(html, /<h1[^>]*>Fire Rescue simulator <span[^>]*>· mBot2<\/span><\/h1>/);
   assert.match(renderToStaticMarkup(createElement(TitleBar, { title: 'Fire Cadet', robot: 'mTiny' })), /<h1[^>]*>Fire Cadet simulator <span[^>]*>· mTiny<\/span><\/h1>/);
-  // the seven simulators show the same row: the six mBot2 ones hand only their title to it, Fire Cadet its title and its robot
+  // the eight simulators show the same row: the six mBot2 ones hand only their title to it, Fire Cadet its title and its
+  // robot, the Drone its title and how it is flown
   const loaders: Array<[loader: string, title: string, robot: string | null]> = [
     ['fire-rescue-junior/FireRescueJuniorLoader.tsx', 'Fire Rescue Junior', null],
     ['fire-rescue/FireRescueLoader.tsx', 'Fire Rescue Senior', null],
@@ -1181,13 +1262,14 @@ test('title row of a game: Home / Simulator, not Training', () => {
     ['locker-room/LockerRoomLoader.tsx', 'Locker Room', null],
     ['fire-cadet/FireCadetLoader.tsx', 'Fire Cadet', 'mTiny'],
     ['fire-fighter/FireFighterLoader.tsx', 'Fire Fighter', null],
+    ['drone/DroneLoader.tsx', 'Drone', 'manual or coded'],
   ];
   for (const [loader, title, robot] of loaders) {
     const source = readFileSync(fromRoot(`src/simulator/ui/${loader}`), 'utf8');
     const bars = [...source.matchAll(/<TitleBar\b[^>]*>/g)].map((match) => match[0]);
     assert.equal(bars.length, 1, `${loader}: one title row`);
     assert.match(bars[0], new RegExp(`^<TitleBar title="${title}"`), loader);
-    // (no robot named: the row says "· mBot2"; Fire Cadet's says "· mTiny")
+    // (no robot named: the row says "· mBot2"; Fire Cadet's says "· mTiny", the Drone's "· manual or coded")
     assert.equal(/\brobot="([^"]*)"/.exec(bars[0])?.[1] ?? null, robot, loader);
   }
 });
@@ -1273,9 +1355,9 @@ test('Training page: the card names the seasons and the simulators of the Simula
   assert.equal(card?.name, 'Robot simulators');
   assert.equal(
     card?.summary,
-    'Program the robot with blocks (mBot2) or coding cards (mTiny) and watch it play on the competition mat: ' +
-      'Fire Cadet, Fire Fighter, Fire Rescue Junior, Fire Rescue Senior and Fire Chief (Season 2027), Capelli Starter — Locker Room and Warehouse Sort (Season 2026). ' +
-      'Works in the browser, no robot needed.',
+    'Program the robot with blocks (mBot2) or coding cards (mTiny), or fly the drone by hand or with blocks, and watch it play on the competition field: ' +
+      'Fire Cadet, Fire Fighter, Fire Rescue Junior, Fire Rescue Senior, Fire Chief and Drone (Season 2027), Capelli Starter — Locker Room and Warehouse Sort (Season 2026). ' +
+      'Works in the browser, no robot or drone needed.',
   );
   // a simulator added later is named on the card too, in its season
   const missions: MissionSimulator[] = [
@@ -1284,7 +1366,7 @@ test('Training page: the card names the seasons and the simulators of the Simula
   ];
   assert.match(
     simulatorTrack(simulatorSeasons(seasons, missions)).summary,
-    /: Fire Cadet, Fire Fighter, Fire Rescue Junior, Fire Rescue Senior, Fire Chief and Later Mission \(Season 2027\), Capelli Starter — Locker Room and Warehouse Sort \(Season 2026\)\. /,
+    /: Fire Cadet, Fire Fighter, Fire Rescue Junior, Fire Rescue Senior, Fire Chief, Drone and Later Mission \(Season 2027\), Capelli Starter — Locker Room and Warehouse Sort \(Season 2026\)\. /,
   );
   // one season only: "Season", not "Seasons"
   const only2027 = simulatorTrack(simulatorSeasons(seasons.filter((season) => season.year !== 2026), []));
@@ -1512,6 +1594,47 @@ test('README: the Fire Fighter section, after Fire Cadet\'s - the organiser\'s t
   assert.deepEqual(rows.map((row) => row[4].replace(/\*\*/g, '').replace(/ \(.*\)$/, '')), ['0', '0', '20', '40', '40', '100']);
   // "voided run" and "two runs" are Locker Room's words, not these rules'
   assert.ok(!/voided|two runs/i.test(section));
+});
+
+test('README: the Drone section, after Fire Cadet\'s and before Fire Fighter\'s - its address, its ten sub-sections, the six examples as measured and the eight questions for the organiser', () => {
+  const readme = readFileSync(fromRoot('README.md'), 'utf8');
+  const start = readme.indexOf('\n## The Drone simulator\n');
+  const end = readme.indexOf('\n## ', start + 1);
+  assert.ok(start > readme.indexOf('\n## The Fire Cadet simulator\n') && readme.indexOf('\n## The Fire Cadet simulator\n') > 0, 'after the Fire Cadet section');
+  assert.ok(readme.startsWith('\n## The Fire Fighter simulator\n', end), 'and before the Fire Fighter section');
+  const section = readme.slice(start, end);
+  const flat = section.replace(/\s+/g, ' ');
+  assert.ok(flat.includes('https://www.makexlebanon.com/simulator/drone'));
+  // its sub-sections, in this order (design 9.4)
+  assert.deepEqual(
+    [...section.matchAll(/^### (.+)$/gm)].map((match) => match[1]),
+    [
+      'Where it is on the website',
+      'How the game is put together',
+      'The field (from the rules\' figures)',
+      'Flying it: keys, sticks and blocks',
+      'The referee',
+      'The examples, as measured',
+      'What this simulator assumes',
+      'Questions for the organiser',
+      'What to change, and where',
+      'Known limits of the Drone simulator',
+    ],
+  );
+  // the six examples of its catalog, each with its level and its title, in catalog order, and the points they score
+  // (a coded run, doubled: measured by drone/samples.test.ts)
+  const rows = [...section.matchAll(/^\| `(drone-[a-z-]+)` \| (starter|intermediate|advanced) \| ([^|]+) \| ([^|]+) \| ([^|]+) \|/gm)];
+  assert.deepEqual(
+    rows.map((row) => [row[1], row[2], row[3].trim()]),
+    DRONE_CATALOG.map((card) => [card.id, card.level, card.title]),
+  );
+  assert.deepEqual(
+    rows.map((row) => row[4].trim()),
+    ['20', '60', '80', '110', '120', '300'],
+  );
+  // the eight questions of the design (its section 11), numbered
+  for (let q = 1; q <= 8; q++) assert.match(section, new RegExp(`^${q}\\. \\*\\*`, 'm'), `question ${q}`);
+  assert.ok(!/^9\. \*\*/m.test(section));
 });
 
 test('sitemap: both new simulator pages and both new category pages; neither old address', async () => {
@@ -1792,7 +1915,7 @@ test('Simulator page: after the seasons, a part of its own for Robot en fête 20
   assert.ok(markup.includes('>Simulateur Tri d’entrepôt</h3>') && markup.includes('>Simulateur Logistique intelligente</h3>') && markup.includes('>À propos de Robot en fête 2027<'));
 });
 
-test('sitemap: the page of Robot en fête 2027 and its two simulators, Tri d’entrepôt then Logistique intelligente, after the seasons, each once - 47 addresses in all', async () => {
+test('sitemap: the page of Robot en fête 2027 and its two simulators, Tri d’entrepôt then Logistique intelligente, after the seasons, each once - 48 addresses in all', async () => {
   const { default: sitemap } = (await import('../../app/sitemap')) as { default: () => Array<{ url: string; priority?: number }> };
   const entries = sitemap().map((entry) => [entry.url.slice(site.url.length), entry.priority]);
   assert.deepEqual(entries.slice(-3), [
@@ -1802,8 +1925,8 @@ test('sitemap: the page of Robot en fête 2027 and its two simulators, Tri d’e
   ]);
   const urls = entries.map(([url]) => url);
   assert.equal(urls.length, new Set(urls).size, 'no address twice');
-  // (46 before Logistique intelligente: its page is the one new address)
-  assert.equal(urls.length, 47);
+  // (46 before Logistique intelligente, 47 before the Drone: each brought its page as the one new address)
+  assert.equal(urls.length, 48);
 });
 
 test('README: the section of Tri d’entrepôt (Robot en fête 2027), after Warehouse Sort\'s and before Logistique intelligente\'s - its two addresses, its entry outside the seasons, the six examples, the five questions - and every place that counts the games', () => {
@@ -1835,10 +1958,10 @@ test('README: the section of Tri d’entrepôt (Robot en fête 2027), after Ware
   assert.ok(!/^6\. \*\*/m.test(section));
   // every place of the README that counts the games or the simulators counts both simulators of Robot en fête 2027
   const all = readme.replace(/\s+/g, ' ');
-  assert.ok(all.includes('The simulators have eight games with examples:'));
-  assert.ok(all.includes('**One set of codes for all eight games.**') && all.includes('the ids of all eight games are listed at the top of the file:'));
-  assert.ok(all.includes('Lists 1 and 2 hold the ids of all eight games together') && all.includes('- **One address, eight games.**'));
-  assert.ok(all.includes('`/simulator` lists the nine simulators') && all.includes('lists the nine simulators of two robots'));
+  assert.ok(all.includes('The simulators have nine games with examples:'));
+  assert.ok(all.includes('**One set of codes for all nine games.**') && all.includes('the ids of all nine games are listed at the top of the file:'));
+  assert.ok(all.includes('Lists 1 and 2 hold the ids of all nine games together') && all.includes('- **One address, nine games.**'));
+  assert.ok(all.includes('`/simulator` lists the ten simulators: eight by season') && all.includes('lists the ten simulators of two robots and a drone'));
   assert.ok(all.includes("- Tri d’entrepôt (Robot en fête 2027): `'fete-leave-start'`, `'fete-white-line'`, `'fete-cube-colour'`, `'fete-one-cube'`, `'fete-two-cubes'`, `'fete-all-cubes'`"));
   assert.ok(
     all.includes(
@@ -1846,7 +1969,10 @@ test('README: the section of Tri d’entrepôt (Robot en fête 2027), after Ware
     ),
   );
   assert.ok(all.includes('every id of Tri d’entrepôt with `fete-` and every id of Logistique intelligente with `logi-`'));
-  assert.ok(all.includes('Pictures of the seven mats'));
+  // (the Drone, the ninth game: its ids, its prefix and its field)
+  assert.ok(all.includes("- Drone: `'drone-first-hop'`, `'drone-hop-helipad'`, `'drone-window-one'`, `'drone-two-windows'`, `'drone-red-hover'`, `'drone-every-window'`"));
+  assert.ok(all.includes('`logi-`, and every id of the Drone with `drone-`'));
+  assert.ok(all.includes('Pictures of the seven mats and of the Drone field'));
   // the menu as it is: the group of Robot en fête 2027 lists both, by their name
   assert.ok(all.includes('"Locker Room", "Warehouse Sort"; « Tri d’entrepôt », « Logistique intelligente »)'));
   for (const old of [
@@ -1861,6 +1987,10 @@ test('README: the section of Tri d’entrepôt (Robot en fête 2027), after Ware
     'Pictures of the six mats',
     '- Robot en fête 2027: `',
     'every id of Robot en fête 2027 with',
+    'eight games with examples',
+    'all eight games',
+    'One address, eight games',
+    'the nine simulators',
   ]) {
     assert.ok(!all.includes(old), old);
   }

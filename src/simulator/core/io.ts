@@ -10,6 +10,10 @@
  *   fire-rescue/game.ts    export const fireRescueGame: Game<FireRescueScenario>
  *   fire-chief/game.ts     export const fireChiefGame: Game<FireChiefScenario>
  *   blocks/                Blockly block definitions + toolbox (browser only)
+ *
+ * The drone of the Drone simulator is a robot too: its RobotIO has one more member, `drone`
+ * (DroneIO below), which the drone blocks use. Every other robot leaves it out, and a drone block
+ * on such a robot says so and does nothing (vm/handlers.ts).
  */
 import type {
   ButtonName,
@@ -22,6 +26,41 @@ import type {
   ServoPort,
   Wheel,
 } from './types';
+
+/** The six ways a drone block can fly, as seen from the drone (up and down are straight up and down). */
+export type DroneDirection = 'forward' | 'back' | 'left' | 'right' | 'up' | 'down';
+
+/**
+ * A drone (the Drone simulator): what its blocks ask of it. Nothing here blocks; "until done" polls
+ * moveDone(). (Its robot reads stopWheel('all') - what "stop all" and vm.stopAll() call - as hover().)
+ *
+ * takeOff, land, move and turn answer true when they gave the drone a new command (it replaces the
+ * one under way: the block takes the drive and waits until moveDone()), false when there was
+ * nothing to do - on the ground, busy taking off or landing, the motors already running: the drone
+ * says why, and the block lets the next one run without touching the command under way (nor the
+ * wait of the block that gave it). `blockId` is the block that asks: what the drone says about a
+ * request goes to the console with it.
+ */
+export interface DroneIO {
+  /** start the motors and climb to the take-off height (nothing when the motors already run) */
+  takeOff(blockId?: string): boolean;
+  /** go straight down and stop the motors once it rests on the floor or on something (nothing when it stands with its motors stopped) */
+  land(blockId?: string): boolean;
+  /** fly `cm` in a straight line, seen from the drone; a negative `cm` flies the other way */
+  move(direction: DroneDirection, cm: number, blockId?: string): boolean;
+  /** turn on the spot; positive = clockwise, to the right */
+  turn(degreesClockwise: number, blockId?: string): boolean;
+  /** the last command given (take-off, land, move or turn) has finished, was replaced or cancelled, or gave up */
+  moveDone(): boolean;
+  /** speed of the moves from now on (the one under way too), cm/s (the drone keeps it within 10..100; up and down at most 60) */
+  setSpeed(cmPerSecond: number, blockId?: string): void;
+  /** cancel the current command and hover where it is */
+  hover(): void;
+  /** height of the drone's underside above the floor, cm */
+  heightCm(): number;
+  /** true from take-off until the motors stop */
+  flying(): boolean;
+}
 
 export interface RobotIO {
   /** fixed simulation step, seconds */
@@ -108,4 +147,8 @@ export interface RobotIO {
   /** deterministic random number in [0, 1) */
   random(): number;
   log(level: 'info' | 'warn' | 'error', text: string, blockId?: string): void;
+
+  // ------------------------------------------------------------------ drone
+  /** the drone, on the Drone simulator's robot only (left out: an mBot2) */
+  readonly drone?: DroneIO;
 }

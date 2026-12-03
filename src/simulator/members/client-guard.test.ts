@@ -4,17 +4,17 @@
  *
  * Every game of the simulator has examples of its own: Fire Rescue, Fire Chief, Warehouse Sort,
  * Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt (Robot en fête 2027: Warehouse Sort in
- * French) and Logistique intelligente (Robot en fête 2027). The programs and descriptions
- * (samples.ts in ../fire-rescue, ../fire-chief, ../warehouse-sort, ../locker-room, ../fire-cadet,
- * ../fire-fighter, ../robot-en-fete and ../logistique-intelligente) and the lists of the titles
- * (sample-catalog.ts, next to them) stay on the server. They leave it only through
- * /api/simulator/unlock, which decides for every request what that visitor may see: an example
- * the owner keeps for advanced codes only must not show anywhere - not even its title, not
- * even the heading of its level - before an advanced code was checked. If a file of the
- * simulator screen - or any page of the website - started to import one of those files, or to
- * hold a title itself, the build would quietly put it into what everybody downloads. This test
- * reads the source files, follows every import, and fails when that could happen. It names the
- * chain of files, so the import to take out is easy to find.
+ * French), Logistique intelligente (Robot en fête 2027) and the Drone. The programs and
+ * descriptions (samples.ts in ../fire-rescue, ../fire-chief, ../warehouse-sort, ../locker-room,
+ * ../fire-cadet, ../fire-fighter, ../robot-en-fete, ../logistique-intelligente and ../drone)
+ * and the lists of the titles (sample-catalog.ts, next to them) stay on the server. They leave
+ * it only through /api/simulator/unlock, which decides for every request what that visitor may
+ * see: an example the owner keeps for advanced codes only must not show anywhere - not even its
+ * title, not even the heading of its level - before an advanced code was checked. If a file of
+ * the simulator screen - or any page of the website - started to import one of those files, or
+ * to hold a title itself, the build would quietly put it into what everybody downloads. This
+ * test reads the source files, follows every import, and fails when that could happen. It names
+ * the chain of files, so the import to take out is easy to find.
  *
  * What it treats as "holding programs, descriptions or titles":
  *   - the files listed in HOLDERS below;
@@ -63,6 +63,7 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
+import { EXAMPLE_LEVELS as DRONE_LEVELS, SAMPLE_CATALOG as DRONE_CATALOG } from '../drone/sample-catalog';
 import { cardsToText } from '../fire-cadet/cards';
 import { EXAMPLE_LEVELS as CADET_LEVELS, SAMPLE_CATALOG as CADET_CATALOG } from '../fire-cadet/sample-catalog';
 import { SAMPLE_PROGRAMS as CADET_PROGRAMS } from '../fire-cadet/samples';
@@ -91,8 +92,10 @@ const CADET_CATALOG_FILE = 'src/simulator/fire-cadet/sample-catalog.ts';
 const FIGHTER_CATALOG_FILE = 'src/simulator/fire-fighter/sample-catalog.ts';
 /** ... for Robot en fête 2027's Tri d'entrepôt (its titles and headings are French) ... */
 const FETE_CATALOG_FILE = 'src/simulator/robot-en-fete/sample-catalog.ts';
-/** ... and for Robot en fête 2027's Logistique intelligente (French too). */
+/** ... for Robot en fête 2027's Logistique intelligente (French too) ... */
 const LOGI_CATALOG_FILE = 'src/simulator/logistique-intelligente/sample-catalog.ts';
+/** ... and for the Drone (its examples are block programs too, under the drone's own hat). */
+const DRONE_CATALOG_FILE = 'src/simulator/drone/sample-catalog.ts';
 /** The list of every game, with the number of examples it holds. */
 const CATALOGS: ReadonlyArray<{ file: string; samples: string; game: string; examples: number }> = [
   { file: CATALOG, samples: 'src/simulator/fire-rescue/samples.ts', game: 'Fire Rescue', examples: 7 },
@@ -103,17 +106,18 @@ const CATALOGS: ReadonlyArray<{ file: string; samples: string; game: string; exa
   { file: FIGHTER_CATALOG_FILE, samples: 'src/simulator/fire-fighter/samples.ts', game: 'Fire Fighter', examples: 6 },
   { file: FETE_CATALOG_FILE, samples: 'src/simulator/robot-en-fete/samples.ts', game: 'Robot en fête 2027', examples: 6 },
   { file: LOGI_CATALOG_FILE, samples: 'src/simulator/logistique-intelligente/samples.ts', game: 'Logistique intelligente', examples: 6 },
+  { file: DRONE_CATALOG_FILE, samples: 'src/simulator/drone/samples.ts', game: 'Drone', examples: 6 },
 ];
 
 /** The cards of every game: what the titles and the ids are taken from. */
-const SAMPLE_CATALOG = [...RESCUE_CATALOG, ...CHIEF_CATALOG, ...SORT_CATALOG, ...LOCKER_CATALOG, ...CADET_CATALOG, ...FIGHTER_CATALOG, ...FETE_CATALOG, ...LOGI_CATALOG];
+const SAMPLE_CATALOG = [...RESCUE_CATALOG, ...CHIEF_CATALOG, ...SORT_CATALOG, ...LOCKER_CATALOG, ...CADET_CATALOG, ...FIGHTER_CATALOG, ...FETE_CATALOG, ...LOGI_CATALOG, ...DRONE_CATALOG];
 /**
- * The headings of every game. (The six English games call their levels the same - Starter,
+ * The headings of every game. (The seven English games call their levels the same - Starter,
  * Intermediate, Advanced - and the two games of Robot en fête 2027 call them Premiers pas,
- * Intermédiaire, Avancé; the few words after a heading are a game's own, and all twenty-four are
+ * Intermédiaire, Avancé; the few words after a heading are a game's own, and all twenty-seven are
  * looked for.)
  */
-const EXAMPLE_LEVELS = [...RESCUE_LEVELS, ...CHIEF_LEVELS, ...SORT_LEVELS, ...LOCKER_LEVELS, ...CADET_LEVELS, ...FIGHTER_LEVELS, ...FETE_LEVELS, ...LOGI_LEVELS];
+const EXAMPLE_LEVELS = [...RESCUE_LEVELS, ...CHIEF_LEVELS, ...SORT_LEVELS, ...LOCKER_LEVELS, ...CADET_LEVELS, ...FIGHTER_LEVELS, ...FETE_LEVELS, ...LOGI_LEVELS, ...DRONE_LEVELS];
 
 /** The files that hold the examples (paths from the repository's folder), and what they hold. */
 const HOLDERS: Record<string, string> = {
@@ -126,6 +130,7 @@ const HOLDERS: Record<string, string> = {
   'src/simulator/fire-fighter/samples.ts': 'holds example programs and descriptions',
   'src/simulator/robot-en-fete/samples.ts': 'holds example programs and descriptions',
   'src/simulator/logistique-intelligente/samples.ts': 'holds example programs and descriptions',
+  'src/simulator/drone/samples.ts': 'holds example programs and descriptions',
   'src/simulator/members/all-examples.ts': 'holds example programs and descriptions',
   [CATALOG]: 'holds the titles of the examples',
   [CHIEF_CATALOG_FILE]: 'holds the titles of the examples',
@@ -135,6 +140,7 @@ const HOLDERS: Record<string, string> = {
   [FIGHTER_CATALOG_FILE]: 'holds the titles of the examples',
   [FETE_CATALOG_FILE]: 'holds the titles of the examples',
   [LOGI_CATALOG_FILE]: 'holds the titles of the examples',
+  [DRONE_CATALOG_FILE]: 'holds the titles of the examples',
 };
 
 /** Files that belong to the server for other reasons: the lists of codes and the code that checks one. */
@@ -897,7 +903,7 @@ describe('the examples stay on the server', () => {
     // the examples of every game: its list of titles and its programs
     assert.deepEqual(
       CATALOGS.map((catalog) => catalog.game),
-      ['Fire Rescue', 'Fire Chief', 'Warehouse Sort', 'Locker Room', 'Fire Cadet', 'Fire Fighter', 'Robot en fête 2027', 'Logistique intelligente'],
+      ['Fire Rescue', 'Fire Chief', 'Warehouse Sort', 'Locker Room', 'Fire Cadet', 'Fire Fighter', 'Robot en fête 2027', 'Logistique intelligente', 'Drone'],
     );
     for (const catalog of CATALOGS) {
       assert.match(forbidden.get(catalog.file) ?? '', /titles/, catalog.file);
@@ -935,11 +941,12 @@ describe('the examples stay on the server', () => {
       6 + 1 + 6,
       'Logistique intelligente: six French titles, the first half of one ("Toute la mission"), six ids of more than one word',
     );
-    assert.equal(TITLE_MARKERS.length, 15 + 12 + 12 + 12 + 12 + 15 + 12 + 13, 'and the guard looks for all of them');
-    assert.equal(SAMPLE_CATALOG.length, 7 + 6 + 6 + 6 + 6 + 6 + 6 + 6);
-    // ... and for the sentences of every description: of all forty-nine examples, several each
+    assert.equal(exampleMarkers(DRONE_CATALOG).length, 6 + 0 + 6, 'the Drone: six titles (none with a colon), six ids of more than one word');
+    assert.equal(TITLE_MARKERS.length, 15 + 12 + 12 + 12 + 12 + 15 + 12 + 13 + 12, 'and the guard looks for all of them');
+    assert.equal(SAMPLE_CATALOG.length, 7 + 6 + 6 + 6 + 6 + 6 + 6 + 6 + 6);
+    // ... and for the sentences of every description: of all fifty-five examples, several each
     const everyExample = ALL_GAMES.flatMap((game) => game.examples);
-    assert.equal(everyExample.length, 7 + 6 + 6 + 6 + 6 + 6 + 6 + 6);
+    assert.equal(everyExample.length, 7 + 6 + 6 + 6 + 6 + 6 + 6 + 6 + 6);
     for (const example of everyExample) {
       const mine = descriptionMarkers([example]);
       assert.ok(mine.length >= 2, `${example.id}: ${mine.length} sentences of its description are looked for`);
@@ -1139,8 +1146,8 @@ describe('the examples stay on the server', () => {
         'must not get the word "Advanced" either.\n',
     );
     // the headings of every game are looked for: the names of the three levels, and the words after each heading
-    assert.equal(EXAMPLE_LEVELS.length, 3 + 3 + 3 + 3 + 3 + 3 + 3 + 3);
-    assert.equal(new Set(EXAMPLE_LEVELS.map((level) => level.about)).size, 24, 'twenty-four different texts');
+    assert.equal(EXAMPLE_LEVELS.length, 3 + 3 + 3 + 3 + 3 + 3 + 3 + 3 + 3);
+    assert.equal(new Set(EXAMPLE_LEVELS.map((level) => level.about)).size, 27, 'twenty-seven different texts');
     assert.deepEqual(
       [...new Set(EXAMPLE_LEVELS.map((level) => level.title))],
       ['Starter', 'Intermediate', 'Advanced', 'Premiers pas', 'Intermédiaire', 'Avancé'],
@@ -1218,6 +1225,8 @@ describe('the examples stay on the server', () => {
     assert.deepEqual(importers('src/simulator/robot-en-fete/samples.ts'), ['src/simulator/members/all-examples.ts']);
     assert.deepEqual(importers(LOGI_CATALOG_FILE), ['src/simulator/logistique-intelligente/samples.ts', 'src/simulator/members/all-examples.ts']);
     assert.deepEqual(importers('src/simulator/logistique-intelligente/samples.ts'), ['src/simulator/members/all-examples.ts']);
+    assert.deepEqual(importers(DRONE_CATALOG_FILE), ['src/simulator/drone/samples.ts', 'src/simulator/members/all-examples.ts']);
+    assert.deepEqual(importers('src/simulator/drone/samples.ts'), ['src/simulator/members/all-examples.ts']);
     assert.deepEqual(importers('src/simulator/members/all-examples.ts'), ['src/app/api/simulator/unlock/route.ts']);
     assert.deepEqual(importers('src/simulator/members/unlock.ts'), ['src/app/api/simulator/unlock/route.ts']);
     assert.deepEqual(importers('content/simulator-codes.ts'), ['src/app/api/simulator/unlock/route.ts']);

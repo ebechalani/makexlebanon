@@ -1,0 +1,449 @@
+/*
+ * Styles of the Drone simulator's screen (design 6.2) that Tailwind classes cannot reach well: the
+ * sizes that follow the height of the window, the three layouts and their grid areas, the stage and
+ * what lies on it, the pads. Every class name begins with "drone-".
+ *
+ * Loaded together with the screen (DroneSimulator.tsx imports it), not with the page. Colours come
+ * from the site's palette (src/app/globals.css) and Tailwind's; the value after the comma is the
+ * same colour written out.
+ *
+ * --mbot2-window is the height of the window under the site's header and --mbot2-site-header the
+ * height of that header; both are set on the frame of the page (../page-frame.ts).
+ *
+ * PHONE AND TABLET HELD UPRIGHT (under 64rem): one column, the page scrolls - the switches, the
+ * flight (the run buttons, the stage as wide as the column, the banner, the two pads side by side),
+ * the key hint, the Score sheet and the Console, then the block editor with a height of its own
+ * (in a column that scrolls, an editor that only fills its box would be 0 px tall).
+ *
+ * PHONE HELD SIDEWAYS (under 64rem wide and under 35rem high): the flight deck - a pad on each side
+ * of the stage, the run buttons above it and the banner under all three, all within the window
+ * under the site's header (Go scrolls the flight to the top of the window).
+ *
+ * DESKTOP (from 64rem): two columns as tall as the window. On the left the switches, the flight,
+ * the key hint and the sections, which scroll; on the right the block editor. On a touch screen of
+ * that width (a tablet held sideways) the pads stand under the stage, and the stage shrinks so that
+ * the switches, the buttons, the stage, the banner and both pads fit in the window.
+ *
+ * The same elements are placed with grid areas, so the order of the page - and of the Tab key - is
+ * the same in every layout.
+ */
+
+.drone-app {
+  /* the numbers of the screen (design 6.2) */
+  --drone-buttons: 52px; /* the row of run buttons */
+  --drone-banner: 47px; /* the banner: room for two lines (2 x 18.2 px, the padding and the border), so it does not grow */
+  --drone-pad: 132px; /* a touch pad */
+  --drone-knob: 52px; /* its knob */
+  --drone-gauge: 28px; /* the height gauge along the left edge of the stage */
+}
+@media (min-width: 64rem) {
+  .drone-app {
+    --drone-gauge: 36px;
+  }
+}
+
+/* ---------------------------------------------------------------- phone and tablet held upright: one column */
+.drone-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.drone-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.drone-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.drone-flight {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    'buttons buttons'
+    'stage stage'
+    'banner banner'
+    'padl padr';
+  gap: 6px 10px;
+  /* Go brings the flight to the top of the window: under the site's header, not behind it */
+  scroll-margin-top: var(--mbot2-site-header);
+}
+/* Go gives the flight area the focus (a Space meant for the drone is then no Finished): an area, not a control - no ring */
+.drone-flight:focus {
+  outline: none;
+}
+
+.drone-buttons {
+  grid-area: buttons;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--drone-buttons);
+  container-type: inline-size;
+}
+/* a narrow row (a phone): the words without their pictures and a little smaller, so that every button fits on one line -
+   Finished, Take off, Land, Stop and Restart with its badge too, on a phone 390 px wide (a row of 366 px) */
+@container (max-width: 30rem) {
+  .drone-buttons > button {
+    gap: 4px;
+    padding-left: 6px;
+    padding-right: 6px;
+    font-size: 0.8125rem;
+  }
+  .drone-buttons > button > svg {
+    display: none;
+  }
+  .drone-buttons > button > span {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+/* a still narrower row (a phone 360 px wide: a row of 336 px): a little less room inside the buttons, so that the five buttons
+   of a running run stay on one line there too (Finished is wider than Go) */
+@container (max-width: 21.5rem) {
+  .drone-buttons > button {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
+
+/* the stage: 16:9, as wide as the column; the 3D view fills it, the rest lies on top (a container: what lies on a narrow
+   stage stands elsewhere - see the camera switch) */
+.drone-stage {
+  grid-area: stage;
+  position: relative;
+  justify-self: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--color-ink-800, #121a2e);
+  container-type: inline-size;
+}
+.drone-stage > canvas[data-view3d] {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* the height gauge: along the left edge, as tall as the stage */
+.drone-gauge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--drone-gauge);
+  pointer-events: none;
+}
+.drone-gauge > svg {
+  display: block;
+}
+
+/* the clock (top left, right of the gauge) and the points (top right) */
+.drone-chip {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  padding: 0 8px;
+  line-height: 1.5rem;
+  pointer-events: none;
+}
+.drone-chip[data-chip='clock'] {
+  left: calc(var(--drone-gauge) + 6px);
+}
+.drone-chip[data-chip='points'] {
+  right: 6px;
+}
+
+/* the camera switch: bottom left, right of the gauge */
+.drone-stage [data-camera-switch] {
+  position: absolute;
+  z-index: 1;
+  bottom: 6px;
+  left: calc(var(--drone-gauge) + 6px);
+}
+/* ... but on a narrow stage (a phone either way up, a tablet with the pads) at the top, right of the clock: the pilot view
+   shows the start pad in the bottom left corner, and there a switch of 32 px would hide the drone standing on it (on a
+   stage 366 px wide the drone at rest is drawn 34 to 47 px from the left and 22 px above the bottom - inside the switch).
+   The clock chip is always as wide ("m:ss" in figures of one width), about 54 px. */
+@container (max-width: 33.999rem) {
+  .drone-stage [data-camera-switch] {
+    top: 6px;
+    bottom: auto;
+    left: calc(var(--drone-gauge) + 4.25rem);
+  }
+}
+
+/* the map from above: bottom right, 26 % of the stage's width (96 to 220 px), 600 : 400 */
+.drone-inset {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: clamp(96px, 26%, 220px);
+  aspect-ratio: 3 / 2;
+  border: 1px solid var(--color-ink-300, #adb9ce);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
+/* the banner: one sentence, three lines at most on a phone held upright, two elsewhere; always as tall as its lines can be,
+   so that a longer sentence never moves the pads under the thumbs */
+.drone-banner {
+  grid-area: banner;
+  display: flex;
+  align-items: center;
+  min-height: var(--drone-banner);
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--color-slate-200, #e2e8f0);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--color-ink-800, #121a2e);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.drone-banner[data-tone='run'] {
+  border-color: var(--color-brand-200, #ade8ff);
+  background: var(--color-brand-50, #ecfaff);
+  color: var(--color-ink-900, #0a1020);
+}
+.drone-banner[data-tone='end'] {
+  border-color: var(--color-emerald-300, #6ee7b7);
+  background: var(--color-emerald-50, #ecfdf5);
+  color: var(--color-emerald-950, #022c22);
+}
+.drone-banner[data-tone='note'] {
+  border-color: var(--color-amber-300, #fcd34d);
+  background: var(--color-amber-50, #fffbeb);
+  color: var(--color-amber-950, #461901);
+}
+.drone-banner > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  animation: drone-fade-in 160ms ease-out;
+}
+/* a phone or a tablet held upright, with the pads under the banner: room for three lines (3 x 18.2 px, the padding, the border) */
+@media (max-width: 63.999rem) {
+  .drone-app[data-pads] .drone-banner {
+    min-height: 65px;
+  }
+}
+@keyframes drone-fade-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* the two touch pads, side by side under the banner, each with its label */
+.drone-pad-left,
+.drone-pad-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.drone-pad-left {
+  grid-area: padl;
+}
+.drone-pad-right {
+  grid-area: padr;
+}
+.drone-pad-left > span,
+.drone-pad-right > span {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-ink-600, #2c3a5c);
+  white-space: nowrap;
+}
+.drone-pad {
+  position: relative;
+  width: var(--drone-pad);
+  height: var(--drone-pad);
+  flex-shrink: 0;
+  border: 2px solid var(--color-slate-300, #cbd5e1);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--color-slate-100, #f1f5f9) 0 34%, #ffffff 35% 100%);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.drone-pad:not([data-enabled]) {
+  opacity: 0.45;
+}
+.drone-knob {
+  position: absolute;
+  top: calc(50% - var(--drone-knob) / 2);
+  left: calc(50% - var(--drone-knob) / 2);
+  width: var(--drone-knob);
+  height: var(--drone-knob);
+  border-radius: 50%;
+  background: var(--color-brand-600, #0084c2);
+  box-shadow: 0 2px 6px rgba(10, 16, 32, 0.35);
+  pointer-events: none;
+  /* back to the middle when the finger lifts (while a finger holds it, it follows at once) */
+  transition: transform 140ms ease-out;
+}
+.drone-pad[data-held] .drone-knob {
+  transition: none;
+}
+
+.drone-keys {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--color-ink-500, #5a6a89);
+}
+
+.drone-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* the block editor: a height of its own in the scrolling column (../BlocklyEditor.tsx fills its box) */
+.drone-program {
+  display: flex;
+  flex-direction: column;
+  height: 72dvh;
+  min-height: 26rem;
+  overflow: hidden;
+  border: 1px solid var(--color-slate-300, #cbd5e1);
+  border-radius: 12px;
+  background: #ffffff;
+}
+[data-drone-editor] {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/*
+ * The editor's toolbar (../EditorToolbar.tsx) on a phone: the card is 26px narrower than the
+ * window (the gutters, its border), and at 390px the toolbar's last button would wrap onto a row
+ * of its own. Without the space between the buttons and with less at its ends, it keeps one row
+ * from a window of about 380px (a narrower phone still wraps it, as the general screen does).
+ */
+@media (max-width: 39.999rem) {
+  .drone-program [role='toolbar'] {
+    column-gap: 0;
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+}
+
+/* the focus of the screen's own controls: dark blue on the light page (5.5 : 1), light blue on the dark stage */
+.drone-buttons > button:focus-visible,
+.drone-options [role='radio']:focus-visible {
+  outline: 2px solid var(--color-brand-700, #00699d);
+  outline-offset: 2px;
+}
+.drone-stage [role='radio']:focus-visible {
+  outline: 2px solid var(--color-brand-400, #2cc4ff);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- a phone held sideways: the flight deck */
+@media (max-width: 63.999rem) and (max-height: 34.999rem) and (orientation: landscape) {
+  .drone-flight {
+    /* the stage as tall as the window leaves under the buttons and a banner of 32 px (and two gaps of 6 px), 16:9 -
+       or narrower, when the window is too narrow for it and the two pads */
+    --drone-deck: min(calc((var(--mbot2-window) - var(--drone-buttons) - 32px - 12px) * 16 / 9), calc(100vw - 48px - 2 * var(--drone-pad)));
+    grid-template-columns: var(--drone-pad) var(--drone-deck) var(--drone-pad);
+    /* the banner under the pads too: as wide as the deck, its two small lines hold every sentence (under the stage alone a
+       phone 667 to 740 px wide cut the longer ones) */
+    grid-template-areas:
+      'padl buttons padr'
+      'padl stage padr'
+      'banner banner banner';
+    justify-content: center;
+    gap: 6px 12px;
+  }
+  .drone-buttons {
+    height: var(--drone-buttons);
+    min-height: 0;
+  }
+  .drone-banner,
+  .drone-app[data-pads] .drone-banner {
+    height: 32px;
+    min-height: 0;
+    padding: 2px 8px;
+    font-size: 0.75rem;
+    line-height: 14px;
+  }
+  .drone-banner > span {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .drone-pad-left,
+  .drone-pad-right {
+    align-self: center;
+  }
+}
+
+/* ---------------------------------------------------------------- desktop: two columns as tall as the window */
+@media (min-width: 64rem) {
+  .drone-screen {
+    /* the left column: at most 60 % of the width, and narrow enough that its 16:9 stage and 9.5rem more fit in the window */
+    --drone-left: min(60%, calc((var(--mbot2-window) - 3rem - 9.5rem) * 16 / 9));
+    display: grid;
+    grid-template-columns: var(--drone-left) minmax(24rem, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: calc(var(--mbot2-window) - 3rem);
+    gap: 0;
+    padding: 0;
+  }
+  .drone-left {
+    overflow-y: auto;
+    padding: 10px 12px;
+  }
+  .drone-program {
+    height: auto;
+    min-height: 0;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+  }
+  .drone-banner > span {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  /* a touch screen this wide (a tablet held sideways): the pads under the stage, and the stage small enough for all of it
+     (25rem = the 3rem title row + 22rem for the switches 48, the buttons 52, the banner 47, the pads 132 with their labels
+     18, the gaps and the padding) */
+  .drone-app[data-pads] .drone-stage {
+    width: min(100%, calc((var(--mbot2-window) - 25rem) * 16 / 9));
+    margin-inline: auto;
+  }
+}
+
+/* ---------------------------------------------------------------- "reduce motion": the knob jumps back, the banner does not fade */
+@media (prefers-reduced-motion: reduce) {
+  .drone-knob {
+    transition: none;
+  }
+  .drone-banner > span {
+    animation: none;
+  }
+}

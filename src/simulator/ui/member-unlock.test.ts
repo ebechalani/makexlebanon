@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { before, describe, test } from 'node:test';
 
 import { readCards } from '../fire-cadet/cards';
-import { ALL_GAMES, FIRE_CADET, FIRE_CHIEF, FIRE_FIGHTER, FIRE_RESCUE, LOCKER_ROOM, LOGISTIQUE_INTELLIGENTE, ROBOT_EN_FETE, WAREHOUSE_SORT } from '../members/all-examples';
+import { ALL_GAMES, DRONE, FIRE_CADET, FIRE_CHIEF, FIRE_FIGHTER, FIRE_RESCUE, LOCKER_ROOM, LOGISTIQUE_INTELLIGENTE, ROBOT_EN_FETE, WAREHOUSE_SORT } from '../members/all-examples';
 import { fingerprintOf } from '../members/code-fingerprint.mjs';
 import { normalizeCode } from '../members/code-format.mjs';
 import { GAME_WHEN_NONE_IS_NAMED, handleUnlockRequest, type UnlockSetup } from '../members/unlock';
@@ -53,6 +53,8 @@ const CADET: ExamplesSource = { unlockUrl: '/u', game: 'fire-cadet' };
 const FIGHTER: ExamplesSource = { unlockUrl: '/u', game: 'fire-fighter' };
 const FETE: ExamplesSource = { unlockUrl: '/u', game: 'robot-en-fete' };
 const LOGI: ExamplesSource = { unlockUrl: '/u', game: 'logistique-intelligente' };
+/** (DRONE is the Drone's examples on the server, ../members/all-examples.ts) */
+const DRONE_SOURCE: ExamplesSource = { unlockUrl: '/u', game: 'drone' };
 
 const STARTER = { id: 'starter', title: 'Starter', about: 'first steps' };
 const HARDER = { id: 'harder', title: 'Harder', about: 'one whole mission' };
@@ -686,6 +688,71 @@ describe('two games behind one address', () => {
     // ... and the other seven pages are answered by that server as by today's
     for (const from of [RESCUE, CHIEF, SORT, LOCKER, CADET, FIGHTER, FETE]) {
       for (const code of [null, CODE, ADVANCED_CODE]) assert.deepEqual(await requestUnlock(from, code, beforeLogi.fetch), await requestUnlock(from, code, server.fetch), `${from.game}, ${code ?? 'no code'}`);
+    }
+    // the code is kept in the one place of every game: a code typed in another game works here too
+    assert.equal(SAVED_CODE_KEY, storageKey('fire-rescue', 'member-code'));
+  });
+
+  test('the Drone: the page names its game; a visitor gets 5 cards and 3 to open, a member code opens all 5, an advanced code shows 6 - the same codes as every game, and never a word of another game', async () => {
+    const server = pretendServer(setup);
+    const counts: string[] = [];
+    const all = ids(DRONE.examples);
+    const others = ALL_GAMES.filter((game) => game !== DRONE);
+    assert.equal(others.length, 8);
+    for (const code of [null, CODE, ADVANCED_CODE]) {
+      const outcome = await requestUnlock(DRONE_SOURCE, code, server.fetch);
+      assert.ok(outcome.kind === 'examples');
+      assert.equal(outcome.member, code !== null);
+      counts.push(`${outcome.cards.length} / ${outcome.examples.length}`);
+      // the organiser's rule, as in every game: the three starters open to everyone, the advanced one for advanced codes only
+      assert.deepEqual(ids(outcome.cards), code === ADVANCED_CODE ? all : all.slice(0, 5));
+      assert.deepEqual(ids(outcome.examples), code === null ? all.slice(0, 3) : code === CODE ? all.slice(0, 5) : all);
+      const got = JSON.stringify(outcome);
+      for (const example of others.flatMap((game) => game.examples)) {
+        assert.ok(!got.includes(`"${example.id}"`) && !got.includes(example.title), `nothing about ${example.id}`);
+      }
+      // ... and the answers to the other pages hold nothing of these examples - not even the word "drone"
+      for (const page of [RESCUE, CADET, FIGHTER, LOGI]) {
+        const theirs = await requestUnlock(page, code, server.fetch);
+        assert.ok(theirs.kind === 'examples');
+        const text = JSON.stringify(theirs);
+        for (const example of DRONE.examples) assert.ok(!text.includes(`"${example.id}"`) && !text.includes(example.title), `${page.game}: nothing about ${example.id}`);
+        assert.ok(!/drone/i.test(text), `${page.game}: not a word about a drone`);
+      }
+      if (code !== ADVANCED_CODE) {
+        for (const secret of ['drone-every-window', DRONE.examples[5].title, 'dvanced', DRONE.levels[2].about]) {
+          assert.ok(!got.includes(secret), `${code ?? 'a visitor'} does not get "${secret}"`);
+        }
+        assert.deepEqual(
+          outcome.levels.map((level) => level.title),
+          ['Starter', 'Intermediate'],
+        );
+      }
+      // every opened example arrives whole: its card, its description, and its blocks as samples.ts wrote them
+      for (const opened of outcome.examples) assert.deepEqual(opened, DRONE.examples.find((example) => example.id === opened.id), opened.id);
+    }
+    assert.deepEqual(counts, ['5 / 3', '5 / 5', '6 / 6']);
+    // (each request of this page names the game, then come the same requests of four other pages)
+    assert.deepEqual(
+      server.sent.filter((sent) => sent.includes('"drone"')),
+      ['{"game":"drone"}', `{"game":"drone","code":"${CODE}"}`, `{"game":"drone","code":"${ADVANCED_CODE}"}`],
+    );
+    assert.equal(server.sent.length, 3 * 5);
+    // a wrong code is a wrong code here too
+    assert.deepEqual(await requestUnlock(DRONE_SOURCE, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected' });
+    // an answer about another game, or one without a name, is no answer for this page
+    for (const named of [...others.map((game) => ({ game: game.game })), {}]) {
+      const other = (async () => Response.json({ ...answer(false, [], []), ...named })) as unknown as typeof fetch;
+      assert.deepEqual(await requestUnlock(DRONE_SOURCE, null, other), { kind: 'unreachable' }, JSON.stringify(named));
+    }
+    // a server of before the Drone does not know the game: "unknown-game" is no "wrong code"
+    const before = (async () => Response.json({ ok: false, reason: 'unknown-game' }, { status: 400 })) as unknown as typeof fetch;
+    assert.deepEqual(await requestUnlock(DRONE_SOURCE, CODE, before), { kind: 'unreachable' });
+    const beforeDrone = pretendServer({ ...setup, games: [FIRE_RESCUE, FIRE_CHIEF, WAREHOUSE_SORT, LOCKER_ROOM, FIRE_CADET, FIRE_FIGHTER, ROBOT_EN_FETE, LOGISTIQUE_INTELLIGENTE] });
+    for (const code of [CODE, ADVANCED_CODE, null]) assert.deepEqual(await requestUnlock(DRONE_SOURCE, code, beforeDrone.fetch), { kind: 'unreachable' }, String(code));
+    // ... and the other eight pages are answered by that server as by today's
+    for (const from of [RESCUE, CHIEF, SORT, LOCKER, CADET, FIGHTER, FETE, LOGI]) {
+      for (const code of [null, CODE, ADVANCED_CODE]) assert.deepEqual(await requestUnlock(from, code, beforeDrone.fetch), await requestUnlock(from, code, server.fetch), `${from.game}, ${code ?? 'no code'}`);
     }
     // the code is kept in the one place of every game: a code typed in another game works here too
     assert.equal(SAVED_CODE_KEY, storageKey('fire-rescue', 'member-code'));

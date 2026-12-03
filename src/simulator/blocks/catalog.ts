@@ -14,6 +14,9 @@
  * blocks and of the blocks of the colour sensor that looks forward are not confirmed yet: they
  * are kept apart, in ./mblock-wording.ts.
  *
+ * The drone blocks (category Drone, the Drone simulator) are the simulator's own, worded like
+ * the commands of small classroom drones.
+ *
  * Not every game shows every category: which categories a game's palette holds is written in
  * ./palettes.ts.
  *
@@ -32,6 +35,7 @@ import { DC_MOTOR_MENU, DC_MOTOR_STOP_MENU, UNCONFIRMED_BLOCK_TEXTS, UNCONFIRMED
 export type BlockShape = 'hat' | 'statement' | 'reporter' | 'boolean';
 
 export type CategoryId =
+  | 'drone'
   | 'cyberpi'
   | 'sensing'
   | 'events'
@@ -140,9 +144,13 @@ export const LIST_VARIABLE_TYPE = 'list';
 
 /**
  * Every category of the block language. A game shows only some of them (./palettes.ts): the
- * Fire Rescue robot has a gripper and no fan, the Fire Chief robot a fan and no gripper.
+ * Fire Rescue robot has a gripper and no fan, the Fire Chief robot a fan and no gripper, the
+ * drone its own blocks and the Scratch basics. (Device blocks first: the Drone comes before the
+ * CyberPi; no palette shows both.)
  */
 export const CATEGORIES: CategoryDef[] = [
+  // (the colour of the site, brand-600)
+  { id: 'drone', name: 'Drone', colour: '#0084C2' },
   { id: 'cyberpi', name: 'CyberPi', colour: '#9966FF' },
   { id: 'sensing', name: 'Sensing', colour: '#5CB1D6' },
   { id: 'events', name: 'Events', colour: '#FFBF00' },
@@ -259,6 +267,82 @@ const variableField = (name = 'VARIABLE'): VariableFieldArg => ({
 // =============================================================================================
 
 export const BLOCKS: BlockDef[] = [
+  // ------------------------------------------------------------------------------- Drone (the Drone simulator)
+  // (what they do: vm/handlers.ts, through the robot's DroneIO, core/io.ts; the numbers of the
+  // hover texts and the default values are the drone's own, drone/numbers.ts: a test there checks them)
+  {
+    type: 'drone_when_start',
+    category: 'drone',
+    shape: 'hat',
+    message: 'when the run starts',
+    args: [],
+    tooltip: 'The blocks below run when the run starts. After a restart they run again from the first block.',
+  },
+  {
+    type: 'drone_take_off',
+    category: 'drone',
+    shape: 'statement',
+    message: 'take off',
+    args: [],
+    tooltip:
+      'Starts the motors and climbs straight up to 80 cm above the floor (from the top of a frame or the rail: at least 20 cm higher), then hovers. The next block waits until the drone hovers.',
+    gapBefore: true,
+  },
+  {
+    type: 'drone_land',
+    category: 'drone',
+    shape: 'statement',
+    message: 'land',
+    args: [],
+    tooltip:
+      'Goes straight down and stops the motors when the drone rests on the ground (or on what is under it). The next block waits until the motors have stopped.',
+  },
+  {
+    type: 'drone_fly',
+    category: 'drone',
+    shape: 'statement',
+    message: 'fly %1 %2 cm',
+    // (the six DroneDirection of core/io.ts: the words shown are the values stored)
+    args: [pick('DIRECTION', ['forward', 'back', 'left', 'right', 'up', 'down']), num('DISTANCE', 50)],
+    tooltip:
+      'Flies this many cm in a straight line, then hovers. Forward, back, left and right are seen from the drone: forward is where its orange front points. The next block waits until the drone is there (it gives up after 1 second without getting closer).',
+    gapBefore: true,
+  },
+  {
+    type: 'drone_turn',
+    category: 'drone',
+    shape: 'statement',
+    message: 'turn %1 %2 °',
+    args: [pick('DIRECTION', ['left', 'right']), num('ANGLE', 90)],
+    tooltip: 'Turns on the spot by this many degrees, then hovers. The next block waits until the turn is done.',
+  },
+  {
+    type: 'drone_set_speed',
+    category: 'drone',
+    shape: 'statement',
+    message: 'set speed to %1 cm/s',
+    args: [num('SPEED', 50)],
+    tooltip: 'How fast the fly blocks go from now on: 10 to 100 cm/s (50 at the start of a run), up and down at most 60 cm/s. Turns always go at 60 degrees per second.',
+    gapBefore: true,
+  },
+  {
+    type: 'drone_height',
+    category: 'drone',
+    shape: 'reporter',
+    message: 'height (cm)',
+    args: [],
+    tooltip: 'How high the bottom of the drone is above the floor, in cm (0 when it stands on the floor).',
+    gapBefore: true,
+  },
+  {
+    type: 'drone_flying',
+    category: 'drone',
+    shape: 'boolean',
+    message: 'flying?',
+    args: [],
+    tooltip: 'True while the motors run: from take off until the drone has landed.',
+  },
+
   // ------------------------------------------------------------------------------- CyberPi
   {
     type: 'cyberpi_led_color',

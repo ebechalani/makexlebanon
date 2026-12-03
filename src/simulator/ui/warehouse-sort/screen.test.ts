@@ -646,7 +646,11 @@ test('site: the Simulator page lists the page in Season 2026, and the sitemap na
   assert.ok(read('../../../app/sitemap.ts').includes("{ path: '/simulator/warehouse-sort', priority: 0.7 },"));
   assert.deepEqual(
     missionSimulators.map((mission) => [mission.name, mission.season, mission.label, mission.event, mission.href, mission.mat]),
-    [['Warehouse Sort', 2026, 'MakeX Inspire · Beginner', 'Local event', '/simulator/warehouse-sort', '/simulator/warehouse-sort/mat.webp']],
+    [
+      ['Warehouse Sort', 2026, 'MakeX Inspire · Beginner', 'Local event', '/simulator/warehouse-sort', '/simulator/warehouse-sort/mat.webp'],
+      // (and after it the Drone of Season 2027, lead decision D6: its entry is pinned in full by site-section.test.ts)
+      ['Drone', 2027, 'All ages', 'Season 2027', '/simulator/drone', '/simulator/drone/mat.webp'],
+    ],
   );
   // (its card in the part "Season 2026", with its own two labels and no "About" link: it is not the category Smart Logistics)
   const card = simulatorSeasons().find((section) => section.year === 2026)?.simulators.find((simulator) => simulator.name === 'Warehouse Sort');
