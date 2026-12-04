@@ -1,11 +1,10 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { kits } from '@content/outreach';
-import { currentSeason } from '@content/seasons';
-import { shopText } from '@content/shop';
-import { site } from '@content/site';
+import { getSeason } from '@content/seasons';
+import { reducedSeasons, shopSectionHref, shopText } from '@content/shop';
 import { PageHero } from '@/components/PageHero';
-import { Badge, Button, ExternalIcon, Section, SectionHeading } from '@/components/ui';
-import { whatsappUrl } from '@/shop/cart';
+import { ArrowIcon, Badge, Button, Section, SectionHeading } from '@/components/ui';
 import { ShopMapsTeaser } from '@/shop/ShopMapsTeaser';
 
 export const metadata: Metadata = {
@@ -15,10 +14,6 @@ export const metadata: Metadata = {
 };
 
 export default function KitsPage() {
-  const maps = currentSeason.categories.filter((c) => c.hasMap);
-  // (the maps of an older season are not in the field map shop: a WhatsApp enquiry, with its text written in)
-  const enquiry = whatsappUrl(site.contact.phoneHref, shopText.kitsEnquiry(currentSeason.year));
-
   return (
     <>
       <PageHero
@@ -57,55 +52,57 @@ export default function KitsPage() {
         </div>
       </Section>
 
-      <Section className="bg-slate-50">
-        <SectionHeading
-          eyebrow={`Season ${currentSeason.year}`}
-          title={`Season ${currentSeason.year} field maps`}
-          lead={`Printed competition mats of the ${currentSeason.year} season, sold to participating schools and academies.`}
-        />
+      {/* the seasons sold at a reduced price (2026): their maps, and the way to their part of the shop */}
+      {reducedSeasons.map((season) => {
+        const maps = getSeason(String(season.year))?.categories.filter((category) => category.hasMap) ?? [];
+        return (
+          <Section key={season.year} className="bg-slate-50">
+            <SectionHeading eyebrow={`Season ${season.year}`} title={`Season ${season.year} field maps`} lead={shopText.sale.pages(season)} />
 
-        <div className="mt-10 overflow-x-auto">
-          <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-300 text-xs uppercase tracking-wider text-ink-500">
-                <th scope="col" className="py-3 pr-4 font-semibold">
-                  Map
-                </th>
-                <th scope="col" className="py-3 pr-4 font-semibold">
-                  Platform
-                </th>
-                <th scope="col" className="py-3 pr-4 font-semibold">
-                  Mission type
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {maps.map((category) => (
-                <tr key={category.slug} className="border-b border-slate-200">
-                  <td className="py-4 pr-4 font-medium text-ink-800">{category.name}</td>
-                  <td className="py-4 pr-4 text-ink-500">{category.platform ?? '—'}</td>
-                  <td className="py-4 pr-4 text-ink-500">{category.mapMode ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            <div className="mt-10 overflow-x-auto">
+              <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-300 text-xs uppercase tracking-wider text-ink-500">
+                    <th scope="col" className="py-3 pr-4 font-semibold">
+                      Map
+                    </th>
+                    <th scope="col" className="py-3 pr-4 font-semibold">
+                      Platform
+                    </th>
+                    <th scope="col" className="py-3 pr-4 font-semibold">
+                      Mission type
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {maps.map((category) => (
+                    <tr key={category.slug} className="border-b border-slate-200">
+                      <td className="py-4 pr-4 font-medium text-ink-800">{category.name}</td>
+                      <td className="py-4 pr-4 text-ink-500">{category.platform ?? '—'}</td>
+                      <td className="py-4 pr-4 text-ink-500">{category.mapMode ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-        <div className="mt-8 flex flex-wrap gap-3">
-          <a
-            href={enquiry}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-800"
-          >
-            {`Ask about a ${currentSeason.year} map on WhatsApp`}
-            <ExternalIcon />
-          </a>
-          <Button href="/contact" variant="secondary">
-            Contact the organisers
-          </Button>
-        </div>
-      </Section>
+            <div className="mt-8 flex flex-wrap gap-3">
+              {/* (never fetched ahead: the shop's script stays on the shop; NavLink in content/site.ts) */}
+              <Link
+                href={shopSectionHref(season.year)}
+                prefetch={false}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-800"
+              >
+                {shopText.sale.link(season.year)}
+                <ArrowIcon />
+              </Link>
+              <Button href="/contact" variant="secondary">
+                Contact the organisers
+              </Button>
+            </div>
+          </Section>
+        );
+      })}
     </>
   );
 }

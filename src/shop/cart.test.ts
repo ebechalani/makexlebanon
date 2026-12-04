@@ -10,8 +10,23 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { getCategory } from '../../content/seasons';
-import { cardLines, mapName, mapTitle, shop, shopMap, shopMaps, shopProducts, shopText, toShopMap, type ShopProductId } from '../../content/shop';
+import { getCategory, getSeason } from '../../content/seasons';
+import {
+  cardLines,
+  checkShopData,
+  mapName,
+  mapTitle,
+  reducedSeasons,
+  shop,
+  shopMap,
+  shopMaps,
+  shopProducts,
+  shopText,
+  toShopMap,
+  worldSeasonMaps,
+  type ShopProductId,
+  type ShopSeasonYear,
+} from '../../content/shop';
 import { site } from '../../content/site';
 import {
   LONG_LINK,
@@ -49,12 +64,18 @@ import {
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const fromRoot = (file: string): string => path.join(REPO_ROOT, file);
 
-const IDS: ShopProductId[] = ['fire-cadet', 'fire-fighter', 'fire-rescue', 'fire-chief'];
+/** The four maps of Season 2027, in the shop order. */
+const IDS_2027: ShopProductId[] = ['fire-cadet', 'fire-fighter', 'fire-rescue', 'fire-chief'];
+/** The six maps of Season 2026, sold at a reduced price, in the shop order (after the 2027 maps). */
+const IDS_2026: ShopProductId[] = ['2026-sportswonderland', '2026-smart-logistics', '2026-locker-room', '2026-football', '2026-code-courier', '2026-signal-rise'];
+/** Every map of the shop, in its order: ten. */
+const IDS: ShopProductId[] = shopProducts.map((product) => product.id);
 const NO_BUYER: Buyer = { name: '', school: '', city: '', note: '' };
 const PHONE = site.contact.phoneHref;
 const chars = (...codePoints: number[]): string => String.fromCodePoint(...codePoints);
 
-// The cases of the design (3.2): the example, the smallest message, and cleaning at work.
+// The cases of the design: the example, the smallest message, cleaning at work (Season 2027 maps only), an order of
+// Season 2026 maps only, and an order of both seasons with frames and a note of two lines.
 const EXAMPLE_CART: Cart = [
   { product: 'fire-cadet', maps: 2, frames: 0 },
   { product: 'fire-rescue', maps: 1, frames: 1 },
@@ -62,6 +83,18 @@ const EXAMPLE_CART: Cart = [
 const EXAMPLE_BUYER: Buyer = { name: 'Rania Haddad', school: 'Al Amal School', city: 'Zahle', note: 'We need them before the regional training.' };
 const SMALLEST_CART: Cart = [{ product: 'fire-chief', maps: 1, frames: 0 }];
 const CLEANING_CART: Cart = [{ product: 'fire-fighter', maps: 3, frames: 3 }];
+const SEASON_2026_CART: Cart = [
+  { product: '2026-smart-logistics', maps: 2, frames: 0 },
+  { product: '2026-locker-room', maps: 1, frames: 1 },
+];
+const SEASON_2026_BUYER: Buyer = { name: 'Nour Saad', school: 'Tripoli Robotics Club', city: 'Tripoli', note: '' };
+const MIXED_CART: Cart = [
+  { product: 'fire-fighter', maps: 1, frames: 1 },
+  { product: 'fire-chief', maps: 2, frames: 0 },
+  { product: '2026-sportswonderland', maps: 3, frames: 2 },
+  { product: '2026-signal-rise', maps: 1, frames: 0 },
+];
+const MIXED_BUYER: Buyer = { name: 'Rania Haddad', school: 'Al Amal School', city: 'Zahle', note: 'We need them by 15 January.\nWe can pick them up in Beirut.' };
 const CLEANING_BUYER: Buyer = {
   name: '  Karim \n\n Nassar\t',
   // (a right-to-left override before "Evil", a zero-width space after it)
@@ -129,7 +162,55 @@ const CLEANING_MESSAGE = [
   ...AGREE_AND_CLOSE,
 ].join('\n');
 
-/** 4 lines of 99 maps, each with a frame: the largest order there can be. */
+// (one season: the season in the header, no heading over the lines)
+const SEASON_2026_MESSAGE = [
+  '*Field map order (Season 2026)*',
+  'Hello MakeX Lebanon, I would like to order:',
+  '',
+  '1. Smart Logistics field map: 2 maps, no frame ($70)',
+  '2. Locker Room field map: 1 map, 1 with a frame ($50)',
+  '',
+  '*Total: $120* (3 maps, 1 frame)',
+  '',
+  'Name: Nour Saad',
+  'School, academy or club: Tripoli Robotics Club',
+  'City or area: Tripoli',
+  '',
+  ...AGREE_AND_CLOSE,
+].join('\n');
+
+// (two seasons: both in the header, a heading over each season's lines, one numbering for the whole order)
+const MIXED_MESSAGE = [
+  '*Field map order (Seasons 2027 and 2026)*',
+  'Hello MakeX Lebanon, I would like to order:',
+  '',
+  'Season 2027:',
+  '1. Fire Fighter field map: 1 map, 1 with a frame ($75)',
+  '2. Fire Chief field map: 2 maps, no frame ($120)',
+  '',
+  'Season 2026:',
+  '3. SportsWonderland field map: 3 maps, 2 with a frame ($135)',
+  '4. Signal Rise field map: 1 map, no frame ($35)',
+  '',
+  '*Total: $365* (7 maps, 3 frames)',
+  '',
+  'Name: Rania Haddad',
+  'School, academy or club: Al Amal School',
+  'City or area: Zahle',
+  'Note:',
+  'We need them by 15 January.',
+  'We can pick them up in Beirut.',
+  '',
+  ...AGREE_AND_CLOSE,
+].join('\n');
+
+/** The order kept in a tab by the shop as it was before the Season 2026 maps (this morning's live shop). */
+const STORED_BEFORE = '{"season":2027,"lines":[{"product":"fire-cadet","maps":2,"frames":0},{"product":"fire-rescue","maps":1,"frames":1}]}';
+/** The order of both seasons, as the tab keeps it: the newest season on sale, whatever the seasons of the lines. */
+const STORED_MIXED =
+  '{"season":2027,"lines":[{"product":"fire-fighter","maps":1,"frames":1},{"product":"fire-chief","maps":2,"frames":0},{"product":"2026-sportswonderland","maps":3,"frames":2},{"product":"2026-signal-rise","maps":1,"frames":0}]}';
+
+/** 10 lines of 99 maps, each with a frame: the largest order there can be. */
 const WORST_CART: Cart = IDS.map((product) => ({ product, maps: shop.maxMaps, frames: shop.maxMaps }));
 
 /** A storage of its own for each test, which counts what it was asked. */
@@ -156,38 +237,66 @@ function fakeStorage(initial: Record<string, string> = {}) {
 
 // ---- 1. the catalogue
 
-test('catalogue: four maps in the shop order, their facts taken from the Season 2027 categories, their pictures on disk', () => {
+test('catalogue: ten maps in the shop order, their facts taken from the categories of their season, their prices from their season, their pictures on disk', () => {
   const maps = shopMaps();
   assert.deepEqual(
     maps.map((map) => map.id),
-    IDS,
+    [...IDS_2027, ...IDS_2026],
   );
+  assert.deepEqual(IDS, [...IDS_2027, ...IDS_2026]);
   assert.equal(new Set(shopProducts.map((product) => product.id)).size, shopProducts.length, 'ids are unique');
   assert.deepEqual(
     maps.map((map) => map.title),
-    ['Fire Cadet field map', 'Fire Fighter field map', 'Fire Rescue field map', 'Fire Chief field map'],
+    [
+      'Fire Cadet field map',
+      'Fire Fighter field map',
+      'Fire Rescue field map',
+      'Fire Chief field map',
+      'SportsWonderland field map',
+      'Smart Logistics field map',
+      'Locker Room field map',
+      'Football field map',
+      'Code Courier field map',
+      'Signal Rise field map',
+    ],
   );
   for (const product of shopProducts) {
     const map = shopMap(product.id);
-    const categories = product.categories.map((slug) => getCategory(String(shop.season), slug));
+    const categories = product.categories.map((slug) => getCategory(String(product.season), slug));
     for (const category of categories) assert.ok(category, `${product.id}: its category is in content/seasons.ts`);
     const names = categories.map((category) => category?.name ?? '');
-    // the title, the alt text and the "for" line are built from the categories' names
-    assert.equal(map.name, mapName(names));
-    assert.equal(map.title, `${mapName(names)} field map`);
-    assert.equal(map.alt, `The ${map.title}, seen from above`);
+    // the name is the product's short name, else it is built from the categories' names; the title, the "for" line too
+    const name = 'name' in product ? product.name : mapName(names);
+    assert.equal(map.name, name);
+    assert.equal(map.title, `${name} field map`);
     assert.equal(map.forLine, names.length === 1 ? `For the ${names[0]} category.` : `One field for ${names.join(' and ')}.`);
     assert.deepEqual(map.categories, categories.map((category) => ({ name: category?.name, ageRange: category?.ageRange })));
     assert.deepEqual(map.ages, [...new Set(categories.map((category) => category?.ageRange))]);
-    assert.deepEqual(map.platforms, [...new Set(categories.map((category) => category?.platform))]);
-    assert.equal(map.picture, categories[0]?.simulator?.mat);
-    assert.ok(map.picture.startsWith('/simulator/') && existsSync(fromRoot(path.join('public', map.picture))), `${map.picture} exists under public/`);
+    // (a category with no platform gives none: Code Courier and Signal Rise)
+    assert.deepEqual(map.platforms, [...new Set(categories.flatMap((category) => (category?.platform ? [category.platform] : [])))]);
+    // the season and the price of the map: its season's
+    assert.equal(map.season, product.season);
+    assert.equal(map.price, shop.seasons.find((season) => season.year === product.season)?.mapPrice, `${product.id}: the price of its season`);
+    // the picture: the mat of its categories for 'mat', with its alt text; none for the 2026 maps (and so no watermark)
+    if ('picture' in product && product.picture === 'mat') {
+      assert.deepEqual(map.picture, { src: categories[0]?.simulator?.mat, alt: `The ${map.title}, seen from above` });
+    } else {
+      assert.equal(map.picture, undefined, `${product.id}: no picture`);
+    }
+    // every picture is a file under public/, whatever its kind
+    if (map.picture) assert.ok(map.picture.src.startsWith('/') && existsSync(fromRoot(path.join('public', map.picture.src))), `${map.picture.src} exists under public/`);
     // No size, game items or frame until the organiser confirms them: a wrong one would be a false claim about what
     // is sold (README, "Details to add when the organiser confirms them"). Adding a confirmed one changes this pin.
     for (const detail of ['size', 'includes', 'frameText']) {
       assert.ok(!(detail in product) && !(detail in map), `${product.id}: no ${detail} yet`);
     }
   }
+  assert.deepEqual(
+    maps.filter((map) => map.picture).map((map) => map.id),
+    IDS_2027,
+    'the four 2027 maps have a picture; the six 2026 maps have none',
+  );
+  assert.ok(shopMap('fire-cadet').picture?.src.startsWith('/simulator/'));
   // Fire Rescue: one map for two categories, which share the Fire Rescue picture
   const rescue = shopMap('fire-rescue');
   assert.deepEqual(rescue.ages, ['10–12 years', '13–15 years']);
@@ -198,11 +307,129 @@ test('catalogue: four maps in the shop order, their facts taken from the Season 
     [shopMap('fire-cadet').ages, shopMap('fire-cadet').platforms, shopMap('fire-cadet').forLine],
     [['4–7 years'], ['mTiny'], 'For the Fire Cadet category.'],
   );
-  // the prices, the limit and the season
-  assert.deepEqual([shop.season, shop.mapPrice, shop.framePrice, shop.maxMaps], [2027, 60, 15, 99]);
+  // the seasons on sale with their prices, the frame, the limit
+  assert.deepEqual(shop.seasons, [
+    { year: 2027, mapPrice: 60 },
+    { year: 2026, mapPrice: 35 },
+  ]);
+  assert.deepEqual([shop.framePrice, shop.maxMaps], [15, 99]);
+  assert.deepEqual(
+    maps.map((map) => map.price),
+    [60, 60, 60, 60, 35, 35, 35, 35, 35, 35],
+  );
   assert.equal(isShopProductId('fire-chief'), true);
+  assert.equal(isShopProductId('2026-locker-room'), true);
+  assert.equal(isShopProductId('locker-room'), false, 'a 2026 map is named by its season and its category');
   assert.equal(isShopProductId('fire-rescue-junior'), false);
   assert.equal(isShopProductId(undefined), false);
+});
+
+test('catalogue: the Season 2026 maps are the season categories with a map, in their order, each with a short plain ASCII name', () => {
+  // the maps of every season sold at a reduced price are the categories that /kits and /season/<year> list
+  // (hasMap), in their order, with the ids <year>-<category slug>
+  assert.deepEqual(
+    reducedSeasons.map((season) => season.year),
+    [2026],
+  );
+  for (const season of reducedSeasons) {
+    const withMap = (getSeason(String(season.year))?.categories ?? []).filter((category) => category.hasMap).map((category) => category.slug);
+    assert.ok(withMap.length > 0, `Season ${season.year} has categories with a map`);
+    const products = shopProducts.filter((product) => product.season === season.year);
+    assert.deepEqual(
+      products.map((product) => product.categories),
+      withMap.map((slug) => [slug]),
+      `Season ${season.year}: one map for each category with hasMap, in their order`,
+    );
+    assert.deepEqual(
+      products.map((product) => product.id),
+      withMap.map((slug) => `${season.year}-${slug}`),
+    );
+  }
+  // the title, the line "For the ... category." (with the full name and its dash) and the badges of each map
+  assert.deepEqual(
+    IDS_2026.map((id) => {
+      const map = shopMap(id);
+      return [map.title, map.forLine, [...map.ages, ...map.platforms].join(', ')];
+    }),
+    [
+      ['SportsWonderland field map', 'For the Capelli SportsWonderland category.', '4–7 years, mTiny'],
+      ['Smart Logistics field map', 'For the Capelli Inspire — Smart Logistics category.', '8–12 years, mBot2'],
+      ['Locker Room field map', 'For the Capelli Starter — Locker Room category.', '13–15 years, mBot2'],
+      ['Football field map', 'For the Capelli Sport — Football category.', '8–12 years, mBot2'],
+      ['Code Courier field map', 'For the MakeX Inspire — Code Courier category.', '8–12 years'],
+      ['Signal Rise field map', 'For the MakeX Starter — Signal Rise category.', '10–13 years'],
+    ],
+  );
+  // (the dash of the category names: U+2014 with a space on each side)
+  assert.ok(shopMap('2026-locker-room').forLine.includes(` ${String.fromCodePoint(0x2014)} `));
+  for (const map of shopMaps()) assert.match(map.title, /^[ -~]+$/, `${map.id}: a plain ASCII title`);
+  // the two official maps of the MakeX world season, and only they, are marked: the notice names them
+  assert.deepEqual(
+    shopMaps().filter((map) => map.worldSeason).map((map) => map.id),
+    ['2026-code-courier', '2026-signal-rise'],
+  );
+  assert.deepEqual(worldSeasonMaps(), { names: ['Code Courier', 'Signal Rise'], season: 2026 });
+});
+
+test('catalogue: the data checks refuse broken data, each case with the message of the rule it breaks, and pass the real data', () => {
+  const seasons = [
+    { year: 2027, mapPrice: 60 },
+    { year: 2026, mapPrice: 35 },
+  ];
+  const products = [
+    { id: 'a', season: 2027 },
+    { id: 'b', season: 2026 },
+  ];
+  /** "Field map shop: <problem> (content/shop.ts).", with the problem of the rule that refuses the case */
+  const refused = (problem: RegExp): RegExp => new RegExp(`^Field map shop: .*${problem.source}.* \\(content/shop\\.ts\\)\\.$`);
+  assert.doesNotThrow(() => checkShopData(seasons, 15, products));
+  assert.doesNotThrow(() => checkShopData(shop.seasons, shop.framePrice, shopProducts), 'the real data');
+  // Each case breaks one rule, and must be refused with that rule's message: with the rule weakened or removed, the
+  // case passes or another rule refuses it, and the test fails.
+  const cases: Array<[string, () => void, RegExp]> = [
+    ['no season', () => checkShopData([], 15, []), /no season is on sale/],
+    ['a map price of 0', () => checkShopData([{ year: 2027, mapPrice: 0 }], 15, [products[0]]), /the map price 0 of Season 2027 is not a whole number of dollars above 0/],
+    ['a map price of 35.5', () => checkShopData([seasons[0], { year: 2026, mapPrice: 35.5 }], 15, products), /the map price 35\.5 of Season 2026 is not a whole number of dollars above 0/],
+    ['a frame price of 0', () => checkShopData(seasons, 0, products), /the frame price 0 is not a whole number of dollars above 0/],
+    // (the maps in the order of these seasons: only the order of the seasons is wrong)
+    ['the seasons oldest first', () => checkShopData([{ year: 2026, mapPrice: 60 }, { year: 2027, mapPrice: 35 }], 15, [products[1], products[0]]), /the seasons must be newest first, each once/],
+    // (and every map of a season on sale)
+    ['one season twice', () => checkShopData([seasons[0], { year: 2027, mapPrice: 35 }], 15, [products[0]]), /the seasons must be newest first, each once/],
+    ['an older season at the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 60 }], 15, products), /Season 2026 is sold at a reduced price: its map price must be below the map price of Season 2027/],
+    ['an older season above the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 70 }], 15, products), /Season 2026 is sold at a reduced price: its map price must be below the map price of Season 2027/],
+    ['a season with no map', () => checkShopData(seasons, 15, [products[0]]), /Season 2026 has no map/],
+    ['an id used twice', () => checkShopData(seasons, 15, [...products, { id: 'a', season: 2026 }]), /the id "a" is used twice/],
+    ['a map of a season not on sale', () => checkShopData(seasons, 15, [...products, { id: 'c', season: 2025 }]), /the map "c" is of Season 2025, which is not in shop\.seasons/],
+    // (the cart, the order panel and the message keep the order of the maps: the newest season first, as the page)
+    ['the maps of an older season first', () => checkShopData(seasons, 15, [products[1], products[0]]), /the map "a" comes after maps of an older season: list the maps of each season together, the newest season first/],
+    ['maps of the world season of two seasons', () => checkShopData(seasons, 15, [{ id: 'a', season: 2027, worldSeason: true }, { id: 'b', season: 2026, worldSeason: true }]), /the maps of the MakeX world season must all be of one season/],
+  ];
+  for (const [label, check, problem] of cases) assert.throws(check, { message: refused(problem) }, label);
+
+  // a map: its category, its season, its short name, its title and its picture
+  const lockerRoom = { id: '2026-locker-room', season: 2026, categories: ['locker-room'], name: 'Locker Room' } as const;
+  assert.equal(toShopMap(lockerRoom).title, 'Locker Room field map');
+  const notTheEnd = (name: string, id: string): RegExp => new RegExp(`the name "${name}" of the map "${id}" must be the end of its category name`);
+  const maps: Array<[string, () => unknown, RegExp]> = [
+    ['an unknown category', () => toShopMap({ ...lockerRoom, categories: ['locker-rooms'] }), /the map "2026-locker-room" names the category "locker-rooms", which Season 2026 does not have/],
+    ['a season not on sale', () => toShopMap({ ...lockerRoom, season: 2025 as ShopSeasonYear }), /the map "2026-locker-room" is of Season 2025, which is not in shop\.seasons/],
+    ['the name "Room"', () => toShopMap({ ...lockerRoom, name: 'Room' }), notTheEnd('Room', '2026-locker-room')],
+    ['the name "ball"', () => toShopMap({ id: '2026-football', season: 2026, categories: ['football'], name: 'ball' }), notTheEnd('ball', '2026-football')],
+    ['the name "Wonderland"', () => toShopMap({ id: '2026-sportswonderland', season: 2026, categories: ['sportswonderland'], name: 'Wonderland' }), notTheEnd('Wonderland', '2026-sportswonderland')],
+    ['the name "Lockers"', () => toShopMap({ ...lockerRoom, name: 'Lockers' }), notTheEnd('Lockers', '2026-locker-room')],
+    // (Junior is the end of the name Fire Rescue Junior: only the rule of one category refuses it)
+    ['a name on a map of two categories', () => toShopMap({ id: 'fire-rescue', season: 2027, categories: ['fire-rescue-junior', 'fire-rescue-senior'], name: 'Junior' }), /the map "fire-rescue" has a name, so it must have exactly one category/],
+    // (its title would be "Capelli Starter — Locker Room field map": not plain ASCII)
+    ['a 2026 map with no name', () => toShopMap({ id: '2026-locker-room', season: 2026, categories: ['locker-room'] }), /the title "Capelli Starter — Locker Room field map" is not plain ASCII/],
+    ['the picture of the mat, for a category with no mat', () => toShopMap({ id: '2026-football', season: 2026, categories: ['football'], name: 'Football', picture: 'mat' }), /the categories of the map "2026-football" must share one picture/],
+    ['a picture on a map of the world season', () => toShopMap({ id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', worldSeason: true, picture: '/shop/code-courier.webp' }), /the map "2026-code-courier" is a map of the MakeX world season: it never has a picture/],
+    ['the picture of the mat on a map of the world season', () => toShopMap({ id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', worldSeason: true, picture: 'mat' }), /the map "2026-signal-rise" is a map of the MakeX world season: it never has a picture/],
+  ];
+  for (const [label, make, problem] of maps) assert.throws(make, { message: refused(problem) }, label);
+  // a picture given as a path is used as it is; Locker Room has a mat on the site (README, "A picture for a Season 2026 map")
+  assert.deepEqual(toShopMap({ ...lockerRoom, picture: 'mat' }).picture, { src: '/simulator/locker-room/mat.webp', alt: 'The Locker Room field map, seen from above' });
+  assert.deepEqual(toShopMap({ ...lockerRoom, picture: '/shop/locker-room.webp' }).picture, { src: '/shop/locker-room.webp', alt: 'The Locker Room field map, seen from above' });
+  assert.doesNotThrow(() => shopMaps());
 });
 
 test('catalogue: a map name is the words its categories share at the start, else their names joined with "and"', () => {
@@ -228,7 +455,9 @@ test('catalogue: once the organiser confirms a size, the game items or the frame
   // (the drafts kept in content/shop.ts, as an example: they are not confirmed)
   const confirmed = toShopMap({
     id: 'fire-cadet',
+    season: 2027,
     categories: ['fire-cadet'],
+    picture: 'mat',
     size: '1.25 × 1.25 m',
     includes: ['the fire', '4 rescue items (water, cat, person, equipment)', '3 obstacles (Road Closed, Fallen Tree, Broken Vehicle)'],
     frameText: 'the wooden border that goes around the map.',
@@ -246,20 +475,31 @@ test('catalogue: once the organiser confirms a size, the game items or the frame
   assert.deepEqual(cardLines({ forLine, includes: ['4 buckets', '4 people'] }), [forLine, 'Includes: 4 buckets and 4 people.', 'Frame (optional): $15 more per map.']);
   assert.deepEqual(cardLines({ forLine, frameText: 'a wooden border.' }), [forLine, 'The printed map with its game items.', 'Frame (optional, $15 more per map): a wooden border.']);
   // a detail that is not set is not on the map at all
-  const sizeOnly = toShopMap({ id: 'fire-chief', categories: ['fire-chief'], size: '1.5 × 1.5 m' });
+  const sizeOnly = toShopMap({ id: 'fire-chief', season: 2027, categories: ['fire-chief'], picture: 'mat', size: '1.5 × 1.5 m' });
   assert.deepEqual([sizeOnly.size, 'includes' in sizeOnly, 'frameText' in sizeOnly], ['1.5 × 1.5 m', false, false]);
 });
 
-test('catalogue: the price line, the buttons and the description, with "per map" prices', () => {
+test('catalogue: the price line, the buttons and the description, with "per map" prices of each season', () => {
   // (the card keeps "$75 with a frame" on one line: ShopCard)
-  assert.deepEqual([shopText.card.price, shopText.card.priceWithFrame], ['$60 per map', '$75 with a frame']);
-  assert.deepEqual([shopText.card.add, shopText.card.addWithFrame], ['Add map $60', 'Add map with frame $75']);
-  assert.equal(shopText.card.addLabel('Fire Cadet field map'), 'Add map $60: Fire Cadet field map, no frame');
-  assert.equal(shopText.card.addWithFrameLabel('Fire Cadet field map'), 'Add map with frame $75: Fire Cadet field map');
+  assert.deepEqual([shopText.card.price(60), shopText.card.priceWithFrame(60)], ['$60 per map', '$75 with a frame']);
+  assert.deepEqual([shopText.card.price(35), shopText.card.priceWithFrame(35)], ['$35 per map', '$50 with a frame']);
+  assert.deepEqual([shopText.card.add(60), shopText.card.addWithFrame(60)], ['Add map $60', 'Add map with frame $75']);
+  assert.deepEqual([shopText.card.add(35), shopText.card.addWithFrame(35)], ['Add map $35', 'Add map with frame $50']);
+  assert.equal(shopText.card.addLabel(60, 'Fire Cadet field map'), 'Add map $60: Fire Cadet field map, no frame');
+  assert.equal(shopText.card.addWithFrameLabel(60, 'Fire Cadet field map'), 'Add map with frame $75: Fire Cadet field map');
+  assert.equal(shopText.card.addLabel(35, 'Locker Room field map'), 'Add map $35: Locker Room field map, no frame');
+  assert.equal(shopText.card.addWithFrameLabel(35, 'Locker Room field map'), 'Add map with frame $50: Locker Room field map');
+  // every map's button names the price of its season
+  for (const map of shopMaps()) assert.equal(shopText.card.add(map.price), map.season === 2027 ? 'Add map $60' : 'Add map $35', map.id);
+  assert.equal(shopText.prices(35), '$35 per map with the game items, $15 more per map with a frame');
+  // the metadata description gives each season with its number of maps and its price (ten names would be far too long)
   assert.equal(
-    shopText.page.description(shopMaps().map((map) => map.name)),
-    'Order the printed field maps of four Season 2027 missions (Fire Cadet, Fire Fighter, Fire Rescue and Fire Chief): $60 per map with the game items, $15 more per map with a frame. Send your order on WhatsApp.',
+    shopText.page.description,
+    'Order the printed field maps of four Season 2027 missions at $60 per map and six Season 2026 missions at $35 per map, each with its game items. A frame is $15 more per map. Send your order on WhatsApp.',
   );
+  // the teaser of /kits and /season/2027 stays about the four maps of the newest season
+  assert.ok(shopText.teaser.lead.startsWith('The printed field maps of four Season 2027 missions'), shopText.teaser.lead);
+  assert.equal(shopText.teaser.title, 'Season 2027 field maps');
 });
 
 // ---- 2. and 3. the lines
@@ -326,18 +566,30 @@ test('setFrames: whole numbers from 0 to the maps; NaN changes nothing. remove: 
 
 // ---- 4. money
 
-test('money: a line is maps × $60 plus frames × $15; whole dollars with a thousands comma', () => {
+test('money: a line is maps × the price of its season plus frames × $15; whole dollars with a thousands comma', () => {
   assert.equal(lineTotal({ product: 'fire-cadet', maps: 2, frames: 1 }), 135);
+  assert.equal(lineTotal({ product: '2026-locker-room', maps: 2, frames: 1 }), 85);
+  assert.equal(lineTotal({ product: '2026-code-courier', maps: 1, frames: 0 }), 35);
   assert.deepEqual(totals(EXAMPLE_CART), { maps: 3, frames: 1, total: 195 });
+  assert.deepEqual(totals(SEASON_2026_CART), { maps: 3, frames: 1, total: 120 });
+  assert.deepEqual(totals(MIXED_CART), { maps: 7, frames: 3, total: 365 });
   assert.deepEqual(totals([]), { maps: 0, frames: 0, total: 0 });
-  assert.deepEqual(totals(WORST_CART), { maps: 396, frames: 396, total: 29_700 });
+  // ten lines of 99 maps, each with a frame: 4 × 99 × $75 + 6 × 99 × $50
+  assert.deepEqual(totals(WORST_CART), { maps: 990, frames: 990, total: 59_400 });
   assert.equal(formatDollars(60), '$60');
   assert.equal(formatDollars(1500), '$1,500');
-  assert.equal(formatDollars(29700), '$29,700');
+  assert.equal(formatDollars(59400), '$59,400');
   assert.equal(summary(SMALLEST_CART), '1 map · $60');
   assert.equal(summary([{ product: 'fire-cadet', maps: 3, frames: 0 }]), '3 maps · $180');
   assert.equal(summary(EXAMPLE_CART), '3 maps, 1 frame · $195');
   assert.equal(summary([{ product: 'fire-cadet', maps: 3, frames: 2 }]), '3 maps, 2 frames · $210');
+  assert.equal(
+    summary([
+      { product: 'fire-cadet', maps: 2, frames: 0 },
+      { product: '2026-locker-room', maps: 1, frames: 1 },
+    ]),
+    '3 maps, 1 frame · $170',
+  );
 });
 
 // ---- 5. the helpers of the islands
@@ -348,6 +600,9 @@ test('helpers: the card line, the limit, the focus after Remove, the phone bar',
   assert.equal(cardFeedback(EXAMPLE_CART, 'fire-rescue'), 'In your order: 1 map, 1 with a frame.');
   assert.equal(cardFeedback([{ product: 'fire-cadet', maps: 3, frames: 1 }], 'fire-cadet'), 'In your order: 3 maps, 1 with a frame.');
   assert.equal(cardFeedback([{ product: 'fire-cadet', maps: 1, frames: 0 }], 'fire-cadet'), 'In your order: 1 map, no frame.');
+  assert.equal(cardFeedback(SEASON_2026_CART, '2026-smart-logistics'), 'In your order: 2 maps, no frame.');
+  assert.equal(cardFeedback(SEASON_2026_CART, '2026-locker-room'), 'In your order: 1 map, 1 with a frame.');
+  assert.equal(cardFeedback(SEASON_2026_CART, '2026-football'), '');
 
   assert.equal(atLimit([{ product: 'fire-cadet', maps: 99, frames: 0 }], 'fire-cadet'), true);
   assert.equal(atLimit([{ product: 'fire-cadet', maps: 98, frames: 0 }], 'fire-cadet'), false);
@@ -362,6 +617,13 @@ test('helpers: the card line, the limit, the focus after Remove, the phone bar',
   assert.equal(focusAfterRemove(three, 'fire-chief'), 'fire-rescue', 'else the previous one');
   assert.equal(focusAfterRemove(SMALLEST_CART, 'fire-chief'), 'heading', 'else the heading');
   assert.equal(focusAfterRemove(SMALLEST_CART, 'fire-cadet'), 'heading');
+  // across the two seasons, as across any two lines
+  const twoSeasons: Cart = [
+    { product: 'fire-chief', maps: 1, frames: 0 },
+    { product: '2026-locker-room', maps: 1, frames: 1 },
+  ];
+  assert.equal(focusAfterRemove(twoSeasons, 'fire-chief'), '2026-locker-room');
+  assert.equal(focusAfterRemove(twoSeasons, '2026-locker-room'), 'fire-chief');
 
   assert.equal(barShown(true, false, 640), true);
   assert.equal(barShown(false, false, 640), false, 'an empty order');
@@ -387,6 +649,17 @@ test('helpers: what the status region says', () => {
   );
   assert.equal(announce.removed([{ product: 'fire-rescue', maps: 1, frames: 1 }], 'fire-cadet'), 'Removed: Fire Cadet field map. Your order: 1 map, 1 frame, $75.');
   assert.equal(announce.removed([], 'fire-cadet'), 'Removed: Fire Cadet field map. Your order is empty.');
+  // a map of Season 2026, alone and with a map of Season 2027: each line at the price of its season
+  assert.equal(announce.added([{ product: '2026-locker-room', maps: 1, frames: 0 }], '2026-locker-room', false), 'Added: 1 Locker Room field map. Your order: 1 map, $35.');
+  assert.equal(
+    announce.added([{ product: 'fire-cadet', maps: 2, frames: 0 }, { product: '2026-locker-room', maps: 1, frames: 1 }], '2026-locker-room', true),
+    'Added: 1 Locker Room field map with a frame. Your order: 3 maps, 1 frame, $170.',
+  );
+  assert.equal(
+    announce.line([{ product: 'fire-cadet', maps: 2, frames: 0 }, { product: '2026-locker-room', maps: 2, frames: 1 }], '2026-locker-room'),
+    'Locker Room field map: 2 maps, 1 with a frame. Your order: 4 maps, 1 frame, $205.',
+  );
+  assert.equal(announce.removed([{ product: '2026-locker-room', maps: 1, frames: 1 }], 'fire-cadet'), 'Removed: Fire Cadet field map. Your order: 1 map, 1 frame, $50.');
   assert.equal(announce.limit(), 'You can add up to 99 of this map.');
   assert.equal(announce.emptied(), 'Your order is empty.');
   assert.equal(shopText.card.limit, 'You can add up to 99 of this map. Need more? Write how many in the note.');
@@ -398,8 +671,15 @@ test('storage: the stored text, and back', () => {
   const two: Cart = [{ product: 'fire-cadet', maps: 2, frames: 0 }];
   assert.equal(STORAGE_KEY, 'makexlebanon:shop-order:v1');
   assert.equal(serializeCart(two), '{"season":2027,"lines":[{"product":"fire-cadet","maps":2,"frames":0}]}');
-  for (const cart of [two, EXAMPLE_CART, WORST_CART, [] as Cart]) assert.deepEqual(parseCart(serializeCart(cart)), cart);
+  for (const cart of [two, EXAMPLE_CART, SEASON_2026_CART, MIXED_CART, WORST_CART, [] as Cart]) assert.deepEqual(parseCart(serializeCart(cart)), cart);
   assert.deepEqual(parseCart(null), []);
+  // an order kept in a tab by the shop of this morning (Season 2027 maps only) loads as it was, and is written back
+  // byte for byte: the same maps at the same prices
+  assert.deepEqual(parseCart(STORED_BEFORE), EXAMPLE_CART);
+  assert.equal(serializeCart(parseCart(STORED_BEFORE)), STORED_BEFORE);
+  // an order of both seasons is saved with the newest season on sale (its lines name their maps by id)
+  assert.equal(serializeCart(MIXED_CART), STORED_MIXED);
+  assert.deepEqual(parseCart(STORED_MIXED), MIXED_CART);
 });
 
 test('storage: anything else that can be stored gives an empty order, or loses what is wrong in it', () => {
@@ -452,6 +732,16 @@ test('storage: anything else that can be stored gives an empty order, or loses w
     parseCart(stored([{ product: 'fire-cadet', maps: 2, frames: 1 }, { product: 'fire-cadet', maps: 1, frames: 0 }])),
     [{ product: 'fire-cadet', maps: 3, frames: 1 }],
   );
+  // lines of both seasons: in the shop order, the Season 2027 maps first
+  assert.deepEqual(
+    parseCart(stored([{ product: '2026-locker-room', maps: 1, frames: 1 }, { product: 'fire-cadet', maps: 2, frames: 0 }])),
+    [
+      { product: 'fire-cadet', maps: 2, frames: 0 },
+      { product: '2026-locker-room', maps: 1, frames: 1 },
+    ],
+  );
+  // a Season 2026 map is named by its season and its category: a bare category slug is an unknown map
+  assert.deepEqual(parseCart(stored([{ product: 'locker-room', maps: 1, frames: 0 }, valid])), [valid]);
 });
 
 test('storage: reading and writing never throw; an empty order takes the key away; an unchanged one writes nothing', () => {
@@ -564,28 +854,59 @@ test('validation: the cleaned name needs two characters; nothing else is ever an
 
 // ---- 9. to 12. the message and its link
 
-test('message: the three golden messages, character for character, with the line that accepts the rights', () => {
+test('message: the five golden messages, character for character, with the season of every map and the line that accepts the rights', () => {
   assert.equal(orderMessage(EXAMPLE_CART, EXAMPLE_BUYER), EXAMPLE_MESSAGE);
   assert.equal(orderMessage(SMALLEST_CART, { ...NO_BUYER, name: 'Karim' }), SMALLEST_MESSAGE);
   assert.equal(orderMessage(CLEANING_CART, CLEANING_BUYER), CLEANING_MESSAGE);
-  assert.deepEqual([EXAMPLE_MESSAGE.length, SMALLEST_MESSAGE.length, CLEANING_MESSAGE.length], [494, 321, 456]);
-  // the agreement line comes right before the closing sentence
-  assert.ok(EXAMPLE_MESSAGE.endsWith(`\n\n${AGREE_AND_CLOSE.join('\n')}`));
+  assert.equal(orderMessage(SEASON_2026_CART, SEASON_2026_BUYER), SEASON_2026_MESSAGE);
+  assert.equal(orderMessage(MIXED_CART, MIXED_BUYER), MIXED_MESSAGE);
+  const golden = [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE, SEASON_2026_MESSAGE, MIXED_MESSAGE];
+  assert.deepEqual(
+    golden.map((message) => message.length),
+    [494, 321, 456, 455, 658],
+  );
+  // the agreement line comes right before the closing sentence, at the end of every message
+  for (const message of golden) assert.ok(message.endsWith(`\n\n${AGREE_AND_CLOSE.join('\n')}`));
   assert.deepEqual([shopText.message.agree, shopText.message.close], AGREE_AND_CLOSE);
   // no size and no game items in the message: only the maps, the frames and the amounts
-  for (const message of [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE]) assert.ok(!/ × |Includes|game items/.test(message));
+  for (const message of golden) assert.ok(!/ × |Includes|game items/.test(message));
+  // the header names the seasons of the order's maps, newest first; an order with no line (never sent) names none
+  assert.equal(shopText.message.header([]), '*Field map order*');
+  assert.equal(shopText.message.header([2026]), '*Field map order (Season 2026)*');
+  assert.equal(shopText.message.header([2027, 2026]), '*Field map order (Seasons 2027 and 2026)*');
+  assert.equal(orderMessage([], { ...NO_BUYER, name: 'Karim' }).split('\n')[0], '*Field map order*');
+  // a heading over each season's lines only in an order of two seasons; one numbering for the whole order
+  for (const message of [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE, SEASON_2026_MESSAGE]) assert.ok(!/^Season \d{4}:$/m.test(message));
+  assert.deepEqual(MIXED_MESSAGE.match(/^Season \d{4}:$/gm), ['Season 2027:', 'Season 2026:']);
+  assert.deepEqual(MIXED_MESSAGE.match(/^\d+\. /gm), ['1. ', '2. ', '3. ', '4. ']);
 });
 
-test('rights: the notice, the line by Send and the line of the message say "copied or printed", in the organiser\'s terms', () => {
+test('rights: the notice, the line by Send and the line of the message say "copied or printed", in the organiser\'s terms; the world-season maps are their owner\'s', () => {
   assert.equal(shopText.rightsHeading, 'All rights reserved');
-  assert.equal(
-    shopText.rightsNotice(2026, 'MakeX Lebanon'),
+  const notices = [
+    // the two maps of the MakeX world season on sale (as the page shows it)
+    shopText.rightsNotice(2026, 'MakeX Lebanon', worldSeasonMaps()),
+    shopText.rightsNotice(2026, 'MakeX Lebanon', { names: ['Code Courier'], season: 2026 }),
+    shopText.rightsNotice(2026, 'MakeX Lebanon', null),
+  ];
+  assert.deepEqual(notices, [
+    '© 2026 MakeX Lebanon. The field maps are protected by copyright. The Code Courier and Signal Rise maps of Season 2026 are official maps of the MakeX world season, protected by the copyright of their owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for those maps, from their owner.',
+    '© 2026 MakeX Lebanon. The field maps are protected by copyright. The Code Courier map of Season 2026 is an official map of the MakeX world season, protected by the copyright of its owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for that map, from its owner.',
     '© 2026 MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.',
+  ]);
+  assert.deepEqual(
+    notices.map((notice) => notice.length),
+    [365, 343, 187],
   );
+  // the sentence that names the maps of the world season never says they are MakeX Lebanon's
+  for (const notice of notices.slice(0, 2)) {
+    const sentence = notice.split('. ').find((part) => part.includes('MakeX world season'));
+    assert.ok(sentence && !sentence.includes('MakeX Lebanon'), sentence);
+  }
   assert.equal(shopText.send.accept, 'By sending your order, you accept that the maps must not be copied or printed.');
   assert.equal(shopText.message.agree, 'I accept that the maps must not be copied or printed (all rights reserved).');
   assert.equal(shopText.card.watermark('MakeX Lebanon'), '© MakeX Lebanon');
-  for (const text of [shopText.rightsNotice(2026, 'MakeX Lebanon'), shopText.send.accept, shopText.message.agree]) assert.ok(!/reprint/i.test(text), text);
+  for (const text of [...notices, shopText.send.accept, shopText.message.agree]) assert.ok(!/reprint/i.test(text), text);
 });
 
 test('message: pure ASCII but for the buyer\'s own words', () => {
@@ -594,12 +915,20 @@ test('message: pure ASCII but for the buyer\'s own words', () => {
     { ...NO_BUYER, name: 'Al' },
   );
   for (const character of message) assert.ok(character.codePointAt(0)! < 0x80, `U+${character.codePointAt(0)!.toString(16)} in the message`);
-  assert.match(message, /\*Total: \$540\* \(8 maps, 4 frames\)/);
+  // 4 × (2 × $60 + $15) + 6 × (2 × $35 + $15)
+  assert.match(message, /\*Total: \$1,050\* \(20 maps, 10 frames\)/);
 });
 
 test('link: wa.me with the number of site.contact.phoneHref and the message encoded; never the short link', () => {
   assert.equal(PHONE, '+96178859898');
-  for (const message of [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE, orderMessage(EXAMPLE_CART, { ...EXAMPLE_BUYER, note: 'رانيا\n& + = ? # % 🙂' })]) {
+  for (const message of [
+    EXAMPLE_MESSAGE,
+    SMALLEST_MESSAGE,
+    CLEANING_MESSAGE,
+    SEASON_2026_MESSAGE,
+    MIXED_MESSAGE,
+    orderMessage(EXAMPLE_CART, { ...EXAMPLE_BUYER, note: 'رانيا\n& + = ? # % 🙂' }),
+  ]) {
     const href = whatsappUrl(PHONE, message);
     assert.ok(href.startsWith('https://wa.me/96178859898?text='), href.slice(0, 40));
     assert.ok(href.startsWith(`https://wa.me/${PHONE.replace(/\D/g, '')}?text=`));
@@ -615,35 +944,73 @@ test('link: wa.me with the number of site.contact.phoneHref and the message enco
   assert.ok(href.includes('%0A%0AI%20accept%20that%20the%20maps%20must%20not%20be%20copied%20or%20printed%20(all%20rights%20reserved).%0APlease'));
   assert.equal(whatsappUrl(PHONE, SMALLEST_MESSAGE).length, 502);
   assert.equal(whatsappUrl(PHONE, CLEANING_MESSAGE).length, 693);
+  // the orders of Season 2026 maps, and of both seasons
+  const season2026 = whatsappUrl(PHONE, SEASON_2026_MESSAGE);
+  const mixed = whatsappUrl(PHONE, MIXED_MESSAGE);
+  assert.deepEqual([season2026.length, mixed.length], [696, 1_001]);
+  assert.ok(
+    mixed.startsWith(
+      'https://wa.me/96178859898?text=*Field%20map%20order%20(Seasons%202027%20and%202026)*%0AHello%20MakeX%20Lebanon%2C%20I%20would%20like%20to%20order%3A%0A%0ASeason%202027%3A%0A1.%20Fire%20Fighter%20field',
+    ),
+    mixed.slice(0, 220),
+  );
 });
 
-test('bounds: the largest orders stay within 950 characters and 5,500 link characters; long links are told apart', () => {
+test('bounds: the largest orders stay within 1,350 characters and 5,600 link characters; long links are told apart', () => {
   const fill = (character: string, count: number): string => character.repeat(count);
-  const full = (character: string): Buyer => ({
-    name: fill(character, shop.limits.name),
-    school: fill(character, shop.limits.school),
-    city: fill(character, shop.limits.city),
-    note: fill(character, shop.limits.note),
+  const fullOf = (make: (count: number) => string): Buyer => ({
+    name: make(shop.limits.name),
+    school: make(shop.limits.school),
+    city: make(shop.limits.city),
+    note: make(shop.limits.note),
   });
+  const full = (character: string): Buyer => fullOf((count) => fill(character, count));
+  // ('word ' repeated and cut to the limit; Arabic with a space every sixth letter, as in the design)
+  const words = (count: number): string => Array.from({ length: count }, (_, i) => 'word '[i % 5]).join('');
+  const arabic = (count: number): string => Array.from({ length: count }, (_, i) => (i % 6 === 5 ? ' ' : 'ب')).join('');
+  const link = (cart: Cart, buyer: Buyer): string => whatsappUrl(PHONE, orderMessage(cart, buyer));
   const cases: Array<[string, Buyer]> = [
+    ['a name only', { ...NO_BUYER, name: 'Al' }],
     ['ASCII', full('W')],
+    ['words', fullOf(words)],
+    ['commas', full(',')],
+    ['Arabic with spaces', fullOf(arabic)],
     ['Arabic', full('ب')],
     ['emoji', full(chars(0x1f642))],
     ['a note of short lines', { name: fill('W', 60), school: fill('W', 80), city: fill('W', 40), note: 'ab\n'.repeat(80) }],
   ];
+  // ten lines of 99 maps, each with a frame: the largest order there can be
+  const links = new Map<string, number>();
   for (const [label, buyer] of cases) {
     const message = orderMessage(WORST_CART, buyer);
     const href = whatsappUrl(PHONE, message);
-    assert.ok(Array.from(message).length <= 950, `${label}: ${Array.from(message).length} characters`);
-    assert.ok(href.length <= 5_500, `${label}: a link of ${href.length}`);
-    assert.match(message, /\*Total: \$29,700\* \(396 maps, 396 frames\)/);
+    assert.ok(Array.from(message).length <= 1_350, `${label}: ${Array.from(message).length} characters`);
+    assert.ok(href.length <= 5_600, `${label}: a link of ${href.length}`);
+    assert.match(message, /\*Total: \$59,400\* \(990 maps, 990 frames\)/);
+    links.set(label, href.length);
   }
-  assert.equal(Array.from(orderMessage(WORST_CART, full('W'))).length, 905);
-  // against LONG_LINK (Arabic with a space every sixth letter, as in the design)
+  assert.equal(links.get('a name only'), 1_415);
+  // every field full of W: the longest message, and its link is not long
+  assert.equal(Array.from(orderMessage(WORST_CART, full('W'))).length, 1_310);
+  assert.equal(links.get('ASCII'), 1_831);
+  assert.equal(isLongLink(link(WORST_CART, full('W'))), false);
+  // with ten lines, plain ASCII details can make a link long too: words, or punctuation (a comma is %2C)
+  assert.equal(links.get('words'), 1_955);
+  assert.equal(isLongLink(link(WORST_CART, fullOf(words))), true);
+  assert.equal(links.get('commas'), 2_511);
+  assert.equal(isLongLink(link(WORST_CART, full(','))), true);
+  assert.equal(links.get('a note of short lines'), 1_937);
+  // emoji give the largest link
+  assert.equal(links.get('emoji'), 5_571);
+  assert.equal(Math.max(...links.values()), 5_571);
+  // ten lines of 1 map each
+  const tenLines: Cart = IDS.map((product) => ({ product, maps: 1, frames: 0 }));
+  assert.equal(link(tenLines, fullOf(words)).length, 1_767);
+  assert.equal(isLongLink(link(tenLines, fullOf(words))), false);
+  assert.equal(isLongLink(link(tenLines, full(','))), true);
+  // against LONG_LINK, with the four Season 2027 maps as before
   assert.equal(LONG_LINK, 1_900);
-  const arabic = (count: number): string => Array.from({ length: count }, (_, i) => (i % 6 === 5 ? ' ' : 'ب')).join('');
-  const fourLines: Cart = IDS.map((product) => ({ product, maps: 3, frames: 2 }));
-  const link = (cart: Cart, buyer: Buyer): string => whatsappUrl(PHONE, orderMessage(cart, buyer));
+  const fourLines: Cart = IDS_2027.map((product) => ({ product, maps: 3, frames: 2 }));
   assert.equal(isLongLink(EXAMPLE_LINK), false);
   assert.equal(isLongLink(link(EXAMPLE_CART, { name: arabic(10), school: arabic(15), city: arabic(5), note: arabic(100) })), false);
   assert.equal(isLongLink(link(EXAMPLE_CART, { name: arabic(10), school: arabic(15), city: arabic(5), note: arabic(160) })), false);

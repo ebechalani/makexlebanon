@@ -91,6 +91,41 @@ test('reading a damaged or out-of-date order puts the cleaned one in its place, 
   assert.deepEqual(clean.writes, { set: 0, remove: 0 });
 });
 
+test('an order kept by the shop before the Season 2026 maps loads as it was, and writes nothing', () => {
+  // (the text of this morning's live shop, letter for letter: the same maps, at the same prices)
+  const before = fakeStorage();
+  before.items.set(STORAGE_KEY, '{"season":2027,"lines":[{"product":"fire-cadet","maps":2,"frames":0},{"product":"fire-rescue","maps":1,"frames":1}]}');
+  assert.deepEqual(createOrderStore(() => before.storage, new EventTarget()).getSnapshot(), [
+    { product: 'fire-cadet', maps: 2, frames: 0 },
+    { product: 'fire-rescue', maps: 1, frames: 1 },
+  ]);
+  assert.deepEqual(before.writes, { set: 0, remove: 0 });
+});
+
+test('an order of both seasons loads in the shop order (the Season 2027 maps first), and is written back once in that order', () => {
+  const mixed = fakeStorage();
+  mixed.items.set(
+    STORAGE_KEY,
+    JSON.stringify({
+      season: 2027,
+      lines: [
+        { product: '2026-locker-room', maps: 1, frames: 1 },
+        { product: 'fire-cadet', maps: 2, frames: 0 },
+      ],
+    }),
+  );
+  const store = createOrderStore(() => mixed.storage, new EventTarget());
+  const inShopOrder: Cart = [
+    { product: 'fire-cadet', maps: 2, frames: 0 },
+    { product: '2026-locker-room', maps: 1, frames: 1 },
+  ];
+  assert.deepEqual(store.getSnapshot(), inShopOrder);
+  assert.equal(mixed.writes.set, 1);
+  assert.equal(mixed.items.get(STORAGE_KEY), serializeCart(inShopOrder));
+  store.getSnapshot();
+  assert.equal(mixed.writes.set, 1, 'once');
+});
+
 test('a page shown again from the back/forward cache reads storage again; any other pageshow does nothing', () => {
   const { storage, items } = fakeStorage(TWO_CADETS);
   const events = new EventTarget();

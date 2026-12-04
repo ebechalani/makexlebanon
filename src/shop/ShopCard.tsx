@@ -13,33 +13,36 @@ const WATERMARK =
   'text-white/75 [text-shadow:0_0_1px_rgb(5_8_15/0.55),0_0_2px_rgb(5_8_15/0.35),0_1px_6px_rgb(5_8_15/0.25)]';
 
 /**
- * One map of the field map shop, drawn on the server: the picture with its watermark, the title,
- * the ages and platform, what the map is for, what comes with it (cardLines) and the price. Only
- * the two Add buttons and the line under them run in the browser.
+ * One map of the field map shop, drawn on the server: the picture with its watermark (only when the
+ * map has a picture: a map without one has no picture block and no watermark), the title, the ages
+ * and platform, what the map is for, what comes with it (cardLines) and the price of its season.
+ * Only the two Add buttons and the line under them run in the browser.
  */
 export function ShopCard({ map }: { map: ShopMap }) {
   return (
     <li data-shop-card={map.id} className="flex flex-col overflow-hidden rounded-card bg-white ring-1 ring-slate-200/80">
-      <div className="bg-slate-100 p-5">
-        <div className="relative mx-auto w-full max-w-xs">
-          {/* (lazy-loaded, never preloaded: the first screen is the hero's text and the scripts that make Add work) */}
-          <Image
-            src={map.picture}
-            alt={map.alt}
-            width={2500}
-            height={2500}
-            sizes="20rem"
-            draggable={false}
-            className="aspect-square w-full rounded-md bg-white ring-1 ring-slate-300"
-          />
-          {/* The watermark asked by the organiser, drawn over the picture (the image files are unchanged). A right-click still reaches the picture. */}
-          <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex select-none items-center justify-center overflow-hidden rounded-md">
-            <span data-shop-watermark="" className={`-rotate-30 whitespace-nowrap text-xl font-semibold tracking-wide sm:text-2xl ${WATERMARK}`}>
-              {shopText.card.watermark(site.name)}
+      {map.picture ? (
+        <div className="bg-slate-100 p-5">
+          <div className="relative mx-auto w-full max-w-xs">
+            {/* (lazy-loaded, never preloaded: the first screen is the hero's text and the scripts that make Add work) */}
+            <Image
+              src={map.picture.src}
+              alt={map.picture.alt}
+              width={2500}
+              height={2500}
+              sizes="20rem"
+              draggable={false}
+              className="aspect-square w-full rounded-md bg-white ring-1 ring-slate-300"
+            />
+            {/* The watermark asked by the organiser, drawn over the picture (the image files are unchanged). A right-click still reaches the picture. */}
+            <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex select-none items-center justify-center overflow-hidden rounded-md">
+              <span data-shop-watermark="" className={`-rotate-30 whitespace-nowrap text-xl font-semibold tracking-wide sm:text-2xl ${WATERMARK}`}>
+                {shopText.card.watermark(site.name)}
+              </span>
             </span>
-          </span>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div className="flex flex-1 flex-col p-5">
         <h3 className="text-xl text-ink-900">{map.title}</h3>
@@ -64,10 +67,10 @@ export function ShopCard({ map }: { map: ShopMap }) {
         <div className="mt-auto pt-4">
           {/* (on a narrow card the line breaks after the dot, never inside "$75 with a frame") */}
           <p>
-            <span className="text-lg font-semibold text-ink-900">{shopText.card.price}</span>
+            <span className="text-lg font-semibold text-ink-900">{shopText.card.price(map.price)}</span>
             <span className="text-base font-normal text-ink-600">
               {' · '}
-              <span className="whitespace-nowrap">{shopText.card.priceWithFrame}</span>
+              <span className="whitespace-nowrap">{shopText.card.priceWithFrame(map.price)}</span>
             </span>
           </p>
           <AddButtons product={map.id} />
