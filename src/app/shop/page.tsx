@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
-import { shopMaps, shopText } from '@content/shop';
+import { reducedSeasons, seasonMaps, shop, shopSectionId, shopText, worldSeasonMaps } from '@content/shop';
 import { site } from '@content/site';
 import { PageHero } from '@/components/PageHero';
-import { Section } from '@/components/ui';
+import { ArrowIcon, Section } from '@/components/ui';
+import { FocusOnArrival, JumpLink } from '@/shop/JumpLink';
 import { LiveRegion } from '@/shop/LiveRegion';
 import { OrderDetails } from '@/shop/OrderDetails';
 import { OrderLines } from '@/shop/OrderLines';
@@ -11,7 +12,7 @@ import { ShopCard } from '@/shop/ShopCard';
 
 const PATH = '/shop';
 const TITLE = shopText.page.title;
-const DESCRIPTION = shopText.page.description(shopMaps().map((map) => map.name));
+const DESCRIPTION = shopText.page.description;
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`
@@ -47,15 +48,16 @@ export const metadata: Metadata = {
 
 /**
  * The field map shop (README, "The field map shop (/shop)"). The page is static: the server draws
- * the hero with its steps, the cards, the notice and the shell of "Your order"; small client
- * islands keep the order (in the tab's sessionStorage) and write the WhatsApp message. Nothing is
- * paid or stored on a server: the buyer sends the order from WhatsApp.
+ * the hero with its steps, the cards (the newest season's maps, then each season sold at a reduced
+ * price in a part of its own, #season-<year>), the notice and the shell of "Your order"; small
+ * client islands keep the order (in the tab's sessionStorage) and write the WhatsApp message.
+ * Nothing is paid or stored on a server: the buyer sends the order from WhatsApp.
  */
 export default function ShopPage() {
-  const maps = shopMaps();
   // the year of the build, as in the footer's line
   const year = new Date().getFullYear();
   const words = shopText.page;
+  const newest = shop.seasons[0].year;
 
   return (
     <>
@@ -88,20 +90,54 @@ export default function ShopPage() {
         {/* (in this order for phones, the keyboard and screen readers: the maps and the notice, then the order, then the details) */}
         <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-x-10 lg:gap-y-0">
           <div>
-            <h2 id="maps-heading" className="text-2xl text-ink-900 sm:text-3xl">
-              {words.mapsHeading}
-            </h2>
-            <ul aria-labelledby="maps-heading" className="mt-6 grid gap-6 md:grid-cols-2">
-              {maps.map((map) => (
-                <ShopCard key={map.id} map={map} />
-              ))}
-            </ul>
+            <section aria-labelledby="maps-heading">
+              {/* (the link to each part at a reduced price sits on the heading's line; under it on phones) */}
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+                <h2 id="maps-heading" className="text-2xl text-ink-900 sm:text-3xl">
+                  {words.mapsHeading}
+                </h2>
+                {reducedSeasons.map((season) => (
+                  <JumpLink
+                    key={season.year}
+                    to={shopSectionId(season.year)}
+                    className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand-700 hover:underline hover:underline-offset-4 sm:min-h-9"
+                  >
+                    {shopText.sale.jump(season.year)}
+                    <ArrowIcon className="rotate-90" />
+                  </JumpLink>
+                ))}
+              </div>
+              <ul aria-labelledby="maps-heading" className="mt-6 grid gap-6 md:grid-cols-2">
+                {seasonMaps(newest).map((map) => (
+                  <ShopCard key={map.id} map={map} />
+                ))}
+              </ul>
+            </section>
+
+            {reducedSeasons.map((season) => {
+              const id = shopSectionId(season.year);
+              return (
+                <section key={id} id={id} aria-labelledby={`${id}-heading`} data-shop-season={season.year} className="mt-12 border-t border-slate-200 pt-10">
+                  {/* (after a link from another page to this part: its heading takes the focus) */}
+                  <FocusOnArrival to={id} />
+                  <h2 id={`${id}-heading`} tabIndex={-1} className="text-2xl text-ink-900 sm:text-3xl">
+                    {shopText.sale.heading(season.year)}
+                  </h2>
+                  <p className="mt-3 text-base leading-relaxed text-ink-600 text-pretty">{shopText.sale.lead(season)}</p>
+                  <ul aria-labelledby={`${id}-heading`} className="mt-6 grid gap-6 md:grid-cols-2">
+                    {seasonMaps(season.year).map((map) => (
+                      <ShopCard key={map.id} map={map} />
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
 
             <section aria-labelledby="rights-heading" className="mt-10 rounded-card bg-slate-50 p-6 ring-1 ring-inset ring-slate-200">
               <h2 id="rights-heading" className="text-lg text-ink-900">
                 {shopText.rightsHeading}
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-ink-600">{shopText.rightsNotice(year, site.name)}</p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-600">{shopText.rightsNotice(year, site.name, worldSeasonMaps())}</p>
             </section>
           </div>
 

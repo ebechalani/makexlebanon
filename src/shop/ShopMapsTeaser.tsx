@@ -1,14 +1,14 @@
-import { shopMaps, shopText } from '@content/shop';
+import { seasonMaps, shop, shopText } from '@content/shop';
 import { Button, Section, SectionHeading } from '@/components/ui';
 
 /**
- * The "Season 2027 field maps" block of /kits and /season/2027: one small card per map, with its
- * categories and platform, and the way to the field map shop. Drawn on the server, with no
- * pictures. The category lines are plain text, never links: the test of the season page counts the
- * links to the category pages (README, "The field map shop (/shop)").
+ * The "Season 2027 field maps" block of /kits and /season/2027: one small card per map of the newest
+ * season on sale, with its categories and platform, and the way to the field map shop. Drawn on the
+ * server, with no pictures. The category lines are plain text, never links: the test of the season
+ * page counts the links to the category pages (README, "The field map shop (/shop)").
  */
 export function ShopMapsTeaser({ eyebrow }: { eyebrow: string }) {
-  const maps = shopMaps();
+  const maps = seasonMaps(shop.seasons[0].year);
   if (maps.length === 0) return null;
 
   return (

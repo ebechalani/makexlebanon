@@ -210,8 +210,9 @@ navigation menu.
 
 ### `content/seasons.ts`
 
-Seasons, categories, age ranges, descriptions, which 2026 categories had a printed map
-(`hasMap`), downloadable rules, the international events list, and the training tracks.
+Seasons, categories, age ranges, descriptions, which categories have an official printed map
+(`hasMap`: the six Season 2026 categories, whose maps the field map shop sells at a reduced
+price), downloadable rules, the international events list, and the training tracks.
 
 To add next year's season, copy the `2026` block, change the year, slug, title and categories,
 and move it to the top of the `seasons` array. Then create matching folders under
@@ -237,9 +238,10 @@ simulator (Robot en fête 2027)").
 
 ### `content/shop.ts`
 
-The field map shop: the season whose maps are on sale, the prices, the maps (and, once the
-organiser confirms them, their sizes, game items and frames), and every word of the shop and of
-its WhatsApp message. See "The field map shop (/shop)".
+The field map shop: the seasons whose maps are on sale (Season 2027, and Season 2026 at a reduced
+price) with their map prices, the frame price, the maps (and, once the organiser confirms them,
+their sizes, game items and frames), and every word of the shop and of its WhatsApp message. See
+"The field map shop (/shop)".
 
 ---
 
@@ -297,90 +299,155 @@ Send there. The organiser confirms the order in the chat and says how to pay and
 delivered or picked up. There is no payment on the website, no server code, no database and no
 email: the website keeps no record of the orders; the WhatsApp chat is the record.
 
+On 2026-12-04 the organiser added: "les cartes 2026 existent pour un prix reduit à 35$" (the 2026
+maps exist at a reduced price of $35), and answered three questions: all six maps that `/kits`
+lists for Season 2026 are sold; the $35 includes the game items, as for the 2027 maps; and a frame
+is $15 more per map for them too. So `/shop` also sells the six Season 2026 maps — SportsWonderland,
+Smart Logistics, Locker Room, Football, Code Courier and Signal Rise — at **$35 per map with its
+game items, and $15 more per map with a frame** ($50 with a frame). They are in a second part of
+the page, "Season 2026 maps at a reduced price" (`#season-2026`), after the four 2027 maps and
+before the notice. One order, and one WhatsApp message, can hold maps of both seasons.
+
 **Where it is linked from:** the Training dropdown of the menu and the phone menu ("Field map
 shop", `shopLink` in `content/site.ts`); the footer, after Training; a "Season 2027 field maps"
-block at the top of `/kits` and on `/season/2027` (where a 2026 season page shows its "Official
-field maps" list, from `hasMap`); the field-map card of `/contact`; a button in the Season 2027
-block of the home page and a link in its closing sentence; the sitemap.
+block at the top of `/kits` and on `/season/2027`; the field-map card of `/contact`; a button in
+the Season 2027 block of the home page and a link in its closing sentence; the sitemap. The shop's
+Season 2026 part, `/shop#season-2026` (`shopSectionHref()` in `content/shop.ts`), is linked from
+the "Season 2026 field maps" section of `/kits` ("Order a Season 2026 map"), from "Official field
+maps" on `/season/2026`, and from the second link of the `/contact` card. On `/shop` itself, the
+link "See the Season 2026 maps", beside the "Season 2027 maps" heading, jumps there.
 
 **No link to /shop is fetched ahead.** Next.js fetches the page behind a link as soon as the link
 is in view (or under the pointer), and for `/shop` that also loads the shop's script, about 9 KB
 compressed, on the page that shows the link: through the menu, on every page. So every link to
-`/shop` has `prefetch={false}`: `shopLink.prefetch` in `content/site.ts` (the menu, the phone menu,
-the footer and the field-map card of `/contact`), the `prefetch` of `Button` (the teaser and the
-home page's button) and the home page's link. A new link to `/shop` needs it too; the shop's tests
-check the ones there are.
+`/shop` or to `/shop#season-2026` has `prefetch={false}`: `shopLink.prefetch` in `content/site.ts`
+(the menu, the phone menu, the footer and both links of the field-map card of `/contact`), the
+`prefetch` of `Button` (the teaser, the home page's button and the link of `/season/2026`), and the
+home page's link and the link of `/kits`. "See the Season 2026 maps" on `/shop` is a plain in-page
+link (`#season-2026`), not a Next.js link, so it fetches nothing. A new link to `/shop` needs
+`prefetch={false}` too; the shop's tests check the ones there are.
 
 **Its files:**
 
 | File | What it holds |
 | --- | --- |
-| `content/shop.ts` | The season on sale, the prices, the limits, the maps (ids and categories; sizes, game items and frames once confirmed), what a card says about its map (`cardLines()`), and every word of the shop and of its message (`shopText`) |
+| `content/shop.ts` | The seasons on sale with their map prices, the frame price, the limits, the maps (ids, seasons, categories, short names, pictures; sizes, game items and frames once confirmed), the checks of that data (`checkShopData()`), what a card says about its map (`cardLines()`), and every word of the shop and of its message (`shopText`) |
 | `src/shop/cart.ts` | The logic, with no React: the order's lines and totals, the saved order, cleaning and checking the buyer's details, the message and the WhatsApp link |
-| `src/shop/focus.ts` | Where the focus goes after "Continue: your details" and "See your order": to the heading of the part, once the browser has scrolled to it |
+| `src/shop/focus.ts` | Where the focus goes after "Continue: your details", "See your order" and "See the Season 2026 maps": to the heading of the part, once the browser has scrolled to it |
 | `src/shop/order-store.ts` | The order as one store that the page's parts in the browser share (`useOrder()`), kept in the tab's session storage |
-| `src/shop/*.tsx` | The parts of the page: `ShopCard` and `ShopMapsTeaser` are drawn on the server; `AddButtons`, `CardFeedback`, `OrderLines`, `OrderDetails`, `PhoneBar` and `LiveRegion` run in the browser |
+| `src/shop/*.tsx` | The parts of the page: `ShopCard` and `ShopMapsTeaser` are drawn on the server; `AddButtons`, `CardFeedback`, `OrderLines`, `OrderDetails`, `PhoneBar`, `LiveRegion`, `JumpLink` and `FocusOnArrival` run in the browser |
 | `src/app/shop/page.tsx` | The page |
 | `src/shop/*.test.ts` | The tests (`npm run test:shop`) |
 
-The maps' names, ages, platforms and pictures are not typed in the shop: they come from the Season
-2027 categories in `content/seasons.ts`. The pictures are the simulators' mats
-(`public/simulator/<map>/mat.webp`), shown resized.
+**The Season 2026 part and the focus.** After a link from another page to `/shop#season-2026`,
+Next.js 16 scrolls to the part but leaves the focus where it was, so the next Tab would start again
+at the top of the page. `FocusOnArrival` (`src/shop/JumpLink.tsx`) then moves the focus to the
+part's heading, without scrolling. After a first visit or a reload, the browser has jumped to the
+part itself and set where Tab starts, and the island leaves it alone. `JumpLink` ("See the Season
+2026 maps") works like "See your order" (`focus.ts`).
+
+The maps' names, ages, platforms and pictures are not typed in the shop: they come from the
+categories of each map's season in `content/seasons.ts`. The Season 2026 category names have a
+dash ("Capelli Starter — Locker Room"), which the plain ASCII message must not carry, so each 2026
+map has a short `name`, the end of its category's name ("Locker Room"; the build checks it). Its
+title is "Locker Room field map" on the card, in the order and in the message, and the card's line
+"For the Capelli Starter — Locker Room category." keeps the full name. The 2027 pictures are the
+simulators' mats (`picture: 'mat'`, `public/simulator/<map>/mat.webp`), shown resized. The 2026
+maps have no picture, so their cards have no picture block and no watermark: six cards alike, no
+hint that one map differs, and never a "© MakeX Lebanon" on a map that is not MakeX Lebanon's.
 
 **What to change, and where:**
 
-- **A price:** `mapPrice` or `framePrice` in `shop` (`content/shop.ts`), in whole US dollars.
-  Every text, total and message follows, and an order already in a buyer's tab shows the new price
-  (an order keeps no prices). The shop's tests pin today's prices (`src/shop/*.test.ts`): change
+- **A price:** a season's `mapPrice` in `shop.seasons`, or `framePrice` (`content/shop.ts`), in
+  whole US dollars. Every text, total and message follows, and an order already in a buyer's tab
+  shows the new price (an order keeps no prices). An older season must cost less than the newest
+  one: the build checks it. The shop's tests pin today's prices (`src/shop/*.test.ts`): change
   them in the same commit.
 - **A map's size, game items or frame:** only once the organiser has confirmed them; see "Details
   to add when the organiser confirms them" below.
 - **Any other word:** `shopText`, in the same file.
-- **A new map, or the next season's maps:** set `shop.season`, and give each map of `shopProducts`
-  a **new** id and the slugs of the categories that play it (each needs its `simulator.mat`
-  picture in `content/seasons.ts`). Never rename an id: an order kept in a buyer's tab names its
-  maps by it. An order of another season is dropped when the page reads it.
+- **The next season's maps:** put the new season first in `shop.seasons`, with its `mapPrice`, and
+  give each of its maps in `shopProducts` a **new** id, its `season` and the slugs of the
+  categories that play it (`picture: 'mat'` needs their `simulator.mat` in `content/seasons.ts`).
+  Every season after the first is sold at a reduced price: it gets its own part of `/shop`, its
+  own section on `/kits`, and the "Official field maps" of `/season/<year>` leads to its part. Set
+  `hasMap: true` on its categories: its maps must be exactly those categories, in their order (the
+  shop's tests check it). Never rename an id: an order kept in a buyer's tab names its maps by it.
+  An order saved before a new season was put first is dropped when the page reads it.
+- **Taking a season off:** remove it from `shop.seasons` and its maps from `shopProducts`. Its part
+  of `/shop` and its section on `/kits` go with it, and an order in a tab keeps its other lines.
+  `/season/<year>` then shows its `hasMap` list with "Enquire about field maps" again: check that
+  this is still true, or remove `hasMap`.
+- **A picture for a Season 2026 map:** only a picture that MakeX Lebanon may show. Locker Room has
+  one on the site: set `picture: 'mat'` on `2026-locker-room`. For another map, put the file under
+  `public/shop/` and set `picture: '/shop/<file>.webp'` (the tests check that the file exists).
+  Never on Code Courier or Signal Rise (`worldSeason`): the build refuses it, because the watermark
+  says "© MakeX Lebanon". Add pictures to the four Capelli maps at once: in two columns they then
+  fill the first two rows, and Code Courier and Signal Rise share the last row without pictures, so
+  no row mixes a tall card with a short one. Change the tests that count pictures in the same
+  commit.
 - **The number the orders go to:** `site.contact.phoneHref` in `content/site.ts`, the `tel:` link.
   The order link, `https://wa.me/<its digits>?text=…`, is made from it (`whatsappUrl()` in
   `src/shop/cart.ts`). Never use `site.contact.whatsapp` for orders: that link opens a chat with no
   text.
 
 **The order is kept in this browser tab only.** It is saved in the tab's session storage under
-`makexlebanon:shop-order:v1` (the season and, for each map, how many maps and frames), so it
-survives a reload, a visit to another page of the site and the trip to WhatsApp and back, and it is
-gone when the tab is closed. Prices and titles are not stored, and neither are the buyer's details:
-the name, school, city and note live only in the page, and "Start a new order" clears them. The
-buyer's details travel in the wa.me address: WhatsApp receives them when it opens in a browser, and
-the browser history keeps them. Start a new order does not clear the browser history; on a shared
-computer, use a private window.
+`makexlebanon:shop-order:v1` (the newest season on sale, 2027, and, for each map, how many maps
+and frames), so it survives a reload, a visit to another page of the site and the trip to WhatsApp
+and back, and it is gone when the tab is closed. The saved season is the newest season on sale,
+whatever the seasons of the maps in the order (their ids tell them apart), so an order kept from
+before the 2026 maps loads unchanged. Prices and titles are not stored, and neither are the
+buyer's details: the name, school, city and note live only in the page, and "Start a new order"
+clears them. The buyer's details travel in the wa.me address: WhatsApp receives them when it opens
+in a browser, and the browser history keeps them. Start a new order does not clear the browser
+history; on a shared computer, use a private window.
 
 **Limits:** up to 99 of one map in an order (and as many frames); the name 60 characters (at least
 2), the school 80, the city 40, the note 160. When the link is longer than 1,900 characters
-(`LONG_LINK` in `src/shop/cart.ts`; only a full order with long Arabic details gets there), a line
-under the Send button says "Your message is long. On a computer, if the WhatsApp app does not
-open, choose WhatsApp Web on the WhatsApp page, or make your note shorter." Chrome and Edge on
+(`LONG_LINK` in `src/shop/cart.ts`; only a large order with long details gets there: ten lines
+with long details, or long Arabic details), a line under the Send button says "Your message is
+long. On a computer, if the WhatsApp app does not open, choose WhatsApp Web on the WhatsApp page,
+or make your note shorter." Chrome and Edge on
 Windows have long dropped links to an app that are longer than 2,048 characters, with no message
 (whether the newest versions still do could not be checked: Q5 below); WhatsApp Web, an ordinary
 page, has no such limit.
 
-**The message** is plain English text (WhatsApp shows its first line and the total in bold): a
-numbered line per map with its maps, frames and amount, the total, the buyer's details, the line
-"I accept that the maps must not be copied or printed (all rights reserved).", and a request to
-confirm the order and say how to pay and how to get the maps. The tests pin three examples word
-for word (the golden messages in `src/shop/cart.test.ts`). "Show the WhatsApp message" shows it on
-the page exactly as the link carries it, under the line "In WhatsApp, the words between two *
-signs show in bold.". **The buyer can change the message in WhatsApp before pressing Send**, so
-check every order's lines and total against the prices before confirming it.
+**The message** is plain English text (WhatsApp shows its first line and the total in bold). Its
+first line names the season of the order, or both seasons ("*Field map order (Seasons 2027 and
+2026)*"). Then come a numbered line per map with its maps, frames and amount (in an order of both
+seasons, each season's lines come under "Season 2027:" or "Season 2026:"), the total, the buyer's
+details, the line "I accept that the maps must not be copied or printed (all rights reserved).",
+and a request to confirm the order and say how to pay and how to get the maps. The tests pin five
+examples word for word (the golden messages in `src/shop/cart.test.ts`: a 2027 order, a 2026
+order, an order of both seasons with a note of two lines, the smallest order, and one whose details
+are cleaned). "Show the WhatsApp message" shows it on the page exactly as the link carries it,
+under the line "In WhatsApp, the words between two * signs show in bold.". **The buyer can change
+the message in WhatsApp before pressing Send**, so check every order's lines and total against the
+prices before confirming it.
 
 As the organiser asked ("Add all right reserved restriction of duplicating or printing the map"),
 and in the organiser's terms, copying and printing, the shop shows an "All rights reserved" notice
-under the maps ("© <year> MakeX Lebanon. The field maps are protected by copyright. Copying,
-reproducing or printing a map, in whole or in part, is not allowed without written permission from
-MakeX Lebanon."), a light "© MakeX Lebanon" watermark on each picture (white letters with a thin
-dark edge, so that it shows on white, on black lines and on colours; drawn in CSS: the image files
-are unchanged), the line "By sending your order, you accept that the maps must not be copied or
-printed." by the WhatsApp button, and the buyer's line in the message. The watermark is drawn over
-the pictures only: the full-size mats stay public, because the simulators load them.
+under the maps:
+
+> © <year> MakeX Lebanon. The field maps are protected by copyright. The Code Courier and Signal
+> Rise maps of Season 2026 are official maps of the MakeX world season, protected by the copyright
+> of their owner. Copying, reproducing or printing a map, in whole or in part, is not allowed
+> without written permission from MakeX Lebanon or, for those maps, from their owner.
+
+Code Courier and Signal Rise are not MakeX Lebanon's designs, so the notice must not claim them.
+It says "their owner" and names no one: both rules guides
+(`public/downloads/2026-makex-inspire-code-courier-rules-v1.0.pdf`, section 8.3, and
+`public/downloads/2026-makex-starter-signal-rise-rules-v1.0.pdf`, "Copyright Declaration") say that
+Shenzhen Makeblock Co., Ltd. holds the copyright of the rules guide, but neither says in words who
+owns the printed field map (Q6). The notice is made from the maps marked `worldSeason` in
+`content/shop.ts`; with none on sale, it keeps only its first and last sentences, ending "from
+MakeX Lebanon.". The shop also shows a light "© MakeX Lebanon" watermark on each picture (white
+letters with a thin dark edge, so that it shows on white, on black lines and on colours; drawn in
+CSS: the image files are unchanged), the line "By sending your order, you accept that the maps must
+not be copied or printed." by the WhatsApp button, and the buyer's line in the message. The
+watermark is drawn over the pictures only: the full-size mats stay public, because the simulators
+load them. A card with no picture has no watermark, and Code Courier and Signal Rise never get a
+picture: the build refuses it.
 
 **Why there is no "Shop" item at the top of the menu.** The header must stay on one line (see "If
 you change the site header"). At 1024 px, where the desktop menu starts, today's eight items leave
@@ -389,13 +456,15 @@ So the shop is a line of the Training dropdown, next to "Competition kits".
 
 ### Details to add when the organiser confirms them
 
-The shop is open with what the organiser said: $60 per map with its game items, $15 more per map
-for a frame. A card says nothing more about its map until the organiser confirms it: for now each
-card says "The printed map with its game items." and "Frame (optional): $15 more per map.". Each
-detail below is a change of data in `content/shop.ts`, on the map's entry in `shopProducts`; the
-drafts, which are not confirmed, are in the comment above `shopProducts`. When you add one, change
-the cards that the shop's tests pin (`src/shop/cart.test.ts`, `src/shop/shop-site.test.ts`) in the
-same commit.
+The shop is open with what the organiser said: $60 per Season 2027 map and $35 per Season 2026
+map, each with its game items, and $15 more per map for a frame. A card says nothing more about
+its map until the organiser confirms it: for now each card says "The printed map with its game
+items." and "Frame (optional): $15 more per map.". Each detail below is a change of data in
+`content/shop.ts`, on the map's entry in `shopProducts`; the drafts of the 2027 maps, which are not
+confirmed, are in the comment above `shopProducts`. The same details are needed for the six Season
+2026 maps, which have no drafts: nothing is known yet of their sizes, game items or frames. When
+you add one, change the cards that the shop's tests pin (`src/shop/cart.test.ts`,
+`src/shop/shop-site.test.ts`) in the same commit.
 
 - **The size of each map:** set `size`, for example `size: '1.25 × 1.25 m'`. The card gains the
   line "Printed map, 1.25 × 1.25 m". The drafts are the sizes of the print files named in each
@@ -415,13 +484,9 @@ Other questions for the organiser (none of them keeps the shop closed):
 - **Q1. Delivery or pick-up, and how long it takes.** The shop promises neither: it says that the
   organiser confirms the order, explains how to pay and agrees delivery or pick-up on WhatsApp,
   and the message asks "how I can get the maps". Is that right?
-- **Q2. The 2026 maps.** Are they still sold? Two pages say they are, as before the shop: `/kits`
-  ("Printed competition mats of the 2026 season, sold to participating schools and academies.",
-  with "Ask about a 2026 map on WhatsApp") and `/season/2026` ("Printed competition mats, sold to
-  participating schools and teams. Contact us to place an order.", with "Enquire about field
-  maps"); the field-map card of `/contact` adds "For an older map, email or call us.". If they are
-  no longer sold, change those sentences (`src/app/kits/page.tsx`, `src/app/season/[year]/page.tsx`,
-  `src/app/contact/page.tsx`) and the tests that pin them (`src/shop/shop-site.test.ts`).
+- **Q2. The 2026 maps.** Answered on 2026-12-04: all six Season 2026 maps are sold at $35 with
+  their game items, and the frame is $15 more. They are in the shop's Season 2026 part; `/kits`,
+  `/season/2026` and `/contact` lead there. Older maps: email or call us.
 - **Q3. Fire Chief's platform.** "mBot2" is still to confirm in `content/seasons.ts` (see "Things
   left to fill in"), and its card shows it.
 - **Q4. The two sentences that replaced "revealed soon".** The Season 2027 introduction and the
@@ -430,11 +495,23 @@ Other questions for the organiser (none of them keeps the shop closed):
   Their field maps are in our field map shop; the rules will follow." (`content/seasons.ts`) and
   "The field maps are on sale; the rules will follow." (`src/app/page.tsx`). Other words are a
   change of text only.
-- **Q5. Please try the link on real devices**, with a short order and a long one (4 lines, Arabic
+- **Q5. Please try the link on real devices**, with a short order and a long one (10 lines, Arabic
   details, a full note): an iPhone and an Android phone, from the browser and from the WhatsApp,
   Instagram and Facebook in-app browsers; what the WhatsApp tab leaves behind when the buyer comes
   back to the browser; a Windows PC with WhatsApp Desktop, in Chrome and in Edge, with a link over
   2,048 characters; a Mac; a computer with WhatsApp Web only, and one with neither.
+- **Q6. The owner of the Code Courier and Signal Rise maps.** Both rules guides say that Shenzhen
+  Makeblock Co., Ltd. holds their copyright. Should the notice name Makeblock as the owner of the
+  Code Courier and Signal Rise maps? Today it says "protected by the copyright of their owner";
+  naming Makeblock changes one sentence of `rightsNotice` in `content/shop.ts`, and its test.
+- **Q7. The right to sell Code Courier and Signal Rise.** Please confirm that MakeX Lebanon may
+  print and sell these two maps, the official maps of the MakeX world season. The site says nothing
+  about it.
+- **Q8. Pictures of the 2026 maps.** Should they have pictures? Only pictures that MakeX Lebanon may
+  show, of the four Capelli maps at once; never of Code Courier or Signal Rise (see "A picture for a
+  Season 2026 map" above).
+- **Q9. Until when are the 2026 maps sold?** Taking them off is a change of data: see "Taking a
+  season off" above.
 
 ---
 
@@ -4503,9 +4580,9 @@ old page's headings, text, downloads, outbound links and embedded media.
 2025 and international photo archives; the logo; the 2025 category rules; the "Victory in Abu
 Dhabi" newsletter; the printable brochure; all seven videos (`/media`); the eleven workshops and
 launches (`/workshops`); the competition-kit descriptions (`/kits`); the field-map order list
-including mission type (the WhatsApp ordering link is replaced by the field map shop for Season
-2027 and a WhatsApp enquiry for 2026 maps); the referee/volunteer sign-up; and all
-four social accounts (Facebook, Instagram, YouTube, TikTok).
+including mission type (the WhatsApp ordering link is replaced by the field map shop, which sells
+the Season 2027 maps and, at a reduced price, the Season 2026 maps); the referee/volunteer sign-up;
+and all four social accounts (Facebook, Instagram, YouTube, TikTok).
 
 **Deliberately dropped** — these were faults on the old site, not content:
 
@@ -4577,11 +4654,12 @@ These are marked with `TODO` or `NOTE` comments in `content/seasons.ts`:
   2026, whose scoring is a proposal, and asks the organiser eight questions, each with what the
   simulator does until it is answered: see "Questions for the organiser" in "The Drone simulator".
 - **The field map shop — details to add when the organiser confirms them.** The size and the game
-  items of each map and what the frame is (until then the cards say only what the organiser said:
-  the game items come with each map, and a frame is $15 more), four questions (delivery, the 2026
-  maps, Fire Chief's platform, the two sentences that replaced "revealed soon") and a try on real
-  devices. None of them keeps the shop closed: see "Details to add when the organiser confirms
-  them" in "The field map shop (/shop)".
+  items of each map and what the frame is, for the 2027 and the 2026 maps (until then the cards say
+  only what the organiser said: the game items come with each map, and a frame is $15 more), seven
+  questions (delivery, Fire Chief's platform, the two sentences that replaced "revealed soon", the
+  owner of the Code Courier and Signal Rise maps, the right to sell them, pictures of the 2026
+  maps, and until when they are sold) and a try on real devices. None of them keeps the shop
+  closed: see "Details to add when the organiser confirms them" in "The field map shop (/shop)".
 - **Training tracks** — four of the seven are marked `coming-soon`. Write the content, then
   change `status` to `available` and add an `href` in `content/seasons.ts`. (A track can also
   set `cta` to change the wording of its link — the simulator's card says "Open the simulator"

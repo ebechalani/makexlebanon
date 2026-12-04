@@ -1,8 +1,10 @@
 /**
- * The field map shop on the website: the /shop page as the server sends it, the footer line, the
- * blocks and links on /kits, /season/2027, /contact and the home page, and rules about the sources
- * (a static page, no short WhatsApp link, the simulators never import the shop, the store only in
- * client islands). The menu and the sitemap are pinned in src/simulator/ui/site-section.test.ts.
+ * The field map shop on the website: the /shop page as the server sends it (the Season 2027 maps,
+ * then the Season 2026 maps at a reduced price), the footer line, the blocks and links on /kits,
+ * /season/2027, /season/2026, /contact and the home page, and rules about the sources (a static
+ * page, no short WhatsApp link, the simulators never import the shop, the store only in client
+ * islands, no price written out of the data). The menu and the sitemap are pinned in
+ * src/simulator/ui/site-section.test.ts.
  *
  * Run with:  npm run test:shop
  */
@@ -13,7 +15,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { currentSeason, getSeason } from '../../content/seasons';
+import { getSeason } from '../../content/seasons';
 import { shopMap, shopMaps, toShopMap, type ShopMap } from '../../content/shop';
 import { site } from '../../content/site';
 import { Footer } from '../components/Footer';
@@ -70,46 +72,73 @@ test('footer: "Field map shop" comes right after "Training"', () => {
   assert.equal(links.filter(([, href]) => href === '/shop').length, 1);
 });
 
-test('/shop: the hero and its steps, four cards with all they say, the notice, the shell of "Your order" and the status region', async () => {
+test('/shop: the hero and its steps, the Season 2027 maps and the link to the Season 2026 maps, ten cards with all they say, the notice, the shell of "Your order" and the status region', async () => {
   const html = await shopPageHtml();
+  const at = (part: string): number => html.indexOf(part);
   assert.match(html, /<h1[^>]*>Field map shop<\/h1>/);
-  assert.ok(html.includes('>Season 2027</p>'), 'the eyebrow');
-  assert.ok(html.includes('Printed field maps for four Season 2027 missions. Prices in US dollars.'), 'the lead');
+  assert.ok(html.includes('>Seasons 2027 and 2026</p>'), 'the eyebrow');
+  assert.ok(html.includes('Printed field maps of Seasons 2027 and 2026. Prices in US dollars.'), 'the lead');
   assert.ok(html.includes('<h2 class="sr-only">How to order</h2>'));
   for (const step of [
-    'Add the maps you need: $60 per map with its game items, $15 more per map for a frame.',
+    'Add the maps you need, each with its game items. A frame is $15 more per map.',
     'Send your order on WhatsApp.',
     'We confirm it, tell you how to pay and agree delivery or pick-up. You do not pay on this website.',
   ]) {
     assert.ok(html.includes(`<span>${step}</span>`), step);
   }
-  assert.match(html, /<h2 id="maps-heading"[^>]*>Choose your maps<\/h2>/);
+  // (no link in the hero: it would push the Season 2027 maps down)
+  assert.ok(!html.slice(0, at('aria-labelledby="maps-heading"')).includes('#season-2026'), 'no link in the hero');
+
+  // the Season 2027 maps, with the link to the Season 2026 maps on the line of their heading
+  assert.ok(html.includes('<section aria-labelledby="maps-heading">'));
+  assert.ok(html.includes('<h2 id="maps-heading" class="text-2xl text-ink-900 sm:text-3xl">Season 2027 maps</h2>'));
+  const jump = at('<a href="#season-2026" class="inline-flex min-h-11 ');
+  assert.ok(jump > at('id="maps-heading"') && jump < at('data-shop-card='), 'the link comes after the heading and before the first card');
+  assert.match(html, /<a href="#season-2026" class="inline-flex min-h-11 [^"]*">See the Season 2026 maps<svg/);
   assert.ok(html.includes('<ul aria-labelledby="maps-heading"'));
 
   // the cards, in the shop order
   const titles = [...html.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((match) => match[1]);
-  assert.deepEqual(titles, ['Fire Cadet field map', 'Fire Fighter field map', 'Fire Rescue field map', 'Fire Chief field map']);
+  assert.deepEqual(titles, [
+    'Fire Cadet field map',
+    'Fire Fighter field map',
+    'Fire Rescue field map',
+    'Fire Chief field map',
+    'SportsWonderland field map',
+    'Smart Logistics field map',
+    'Locker Room field map',
+    'Football field map',
+    'Code Courier field map',
+    'Signal Rise field map',
+  ]);
   assert.deepEqual(
-    [...html.matchAll(/data-shop-card="([a-z-]+)"/g)].map((match) => match[1]),
+    [...html.matchAll(/data-shop-card="([a-z0-9-]+)"/g)].map((match) => match[1]),
     shopMaps().map((map) => map.id),
   );
   // what the organiser said, and nothing unconfirmed: no size, no list of game items, no description of the frame
-  assert.equal(count(html, '<p>The printed map with its game items.</p>'), 4);
-  assert.equal(count(html, '<p>Frame (optional): $15 more per map.</p>'), 4);
+  assert.equal(count(html, '<p>The printed map with its game items.</p>'), 10);
+  assert.equal(count(html, '<p>Frame (optional): $15 more per map.</p>'), 10);
   for (const unconfirmed of ['Printed map,', 'Includes:', ' × ', 'wooden', 'Frame (optional, ']) assert.ok(!html.includes(unconfirmed), unconfirmed);
-  // the price line: "$75 with a frame" never breaks across two lines
+  // the price line of each season: "... with a frame" never breaks across two lines
   assert.equal(count(html, '>$60 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$75 with a frame</span></span>'), 4);
+  assert.equal(count(html, '>$35 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$50 with a frame</span></span>'), 6);
   assert.equal(count(html, '>Add map $60</button>'), 4);
   assert.equal(count(html, '>Add map with frame $75</button>'), 4);
+  assert.equal(count(html, '>Add map $35</button>'), 6);
+  assert.equal(count(html, '>Add map with frame $50</button>'), 6);
   assert.ok(html.includes('aria-label="Add map $60: Fire Rescue field map, no frame"'));
   assert.ok(html.includes('aria-label="Add map with frame $75: Fire Chief field map"'));
+  assert.ok(html.includes('aria-label="Add map $35: Locker Room field map, no frame"'));
+  assert.ok(html.includes('aria-label="Add map with frame $50: Locker Room field map"'));
   assert.ok(html.includes('<p>One field for Fire Rescue Junior and Fire Rescue Senior.</p>'));
-  assert.equal(count(html, 'data-shop-feedback=""'), 4);
+  assert.equal(count(html, 'data-shop-feedback=""'), 10);
 
-  // the pictures: their alt texts, lazy, never preloaded; the watermark over each, hidden from screen readers
+  // the pictures of the Season 2027 maps: their alt texts, lazy, never preloaded; the watermark over each, hidden from screen readers
   const images = [...html.matchAll(/<img [^>]*>/g)].map((match) => match[0]);
   assert.equal(images.length, 4);
-  for (const map of shopMaps()) assert.ok(images.some((image) => image.includes(`alt="${map.alt}"`)), map.alt);
+  const alts = shopMaps().flatMap((map) => (map.picture ? [map.picture.alt] : []));
+  assert.equal(alts.length, 4);
+  for (const alt of alts) assert.ok(images.some((image) => image.includes(`alt="${alt}"`)), alt);
   for (const image of images) {
     assert.ok(image.includes('loading="lazy"'), 'lazy');
     assert.ok(image.includes('draggable="false"'));
@@ -127,11 +156,49 @@ test('/shop: the hero and its steps, four cards with all they say, the notice, t
     assert.ok(halo && /rgb\(5_8_15\//.test(halo), `a dark halo (ink-950): ${halo}`);
   }
 
-  // the notice, under the maps and before "Your order", in the organiser's terms (copying or printing)
+  // the part of the Season 2026 maps: its anchor, its heading (focused on arrival), its lead and its list
+  assert.ok(
+    html.includes(
+      '<section id="season-2026" aria-labelledby="season-2026-heading" data-shop-season="2026" class="mt-12 border-t border-slate-200 pt-10">' +
+        '<h2 id="season-2026-heading" tabindex="-1" class="text-2xl text-ink-900 sm:text-3xl">Season 2026 maps at a reduced price</h2>' +
+        '<p class="mt-3 text-base leading-relaxed text-ink-600 text-pretty">The printed field maps of six Season 2026 missions: $35 per map with the game items, $15 more per map with a frame.</p>' +
+        '<ul aria-labelledby="season-2026-heading"',
+    ),
+    'the part of the Season 2026 maps',
+  );
+  // after the Season 2027 maps, before the notice and "Your order"
+  assert.ok(at('aria-labelledby="maps-heading"') < at('id="season-2026"'));
+  assert.ok(at('id="season-2026"') < at('rights-heading'));
+  assert.ok(at('rights-heading') < at('id="order"'));
+  const part = html.slice(at('id="season-2026"'), at('rights-heading'));
+  assert.deepEqual(
+    [...part.matchAll(/data-shop-card="([a-z0-9-]+)"/g)].map((match) => match[1]),
+    ['2026-sportswonderland', '2026-smart-logistics', '2026-locker-room', '2026-football', '2026-code-courier', '2026-signal-rise'],
+  );
+  for (const forLine of [
+    'For the Capelli SportsWonderland category.',
+    'For the Capelli Inspire — Smart Logistics category.',
+    'For the Capelli Starter — Locker Room category.',
+    'For the Capelli Sport — Football category.',
+    'For the MakeX Inspire — Code Courier category.',
+    'For the MakeX Starter — Signal Rise category.',
+  ]) {
+    assert.ok(part.includes(`<p>${forLine}</p>`), forLine);
+  }
+  // no picture and so no watermark; no word that would make the maps sound second-hand, damaged or limited
+  for (const absent of ['<img', 'data-shop-watermark', '©']) assert.ok(!part.includes(absent), absent);
+  const words = part.replace(/<[^>]+>/g, ' ');
+  for (const word of ['second-hand', 'used', 'damaged', 'limited', 'stock', 'last', 'clearance', 'sale']) {
+    assert.ok(!new RegExp(`\\b${word}\\b`, 'i').test(words), word);
+  }
+  for (const unconfirmed of ['Printed map,', 'Includes:', ' × ', 'wooden', 'Frame (optional, ']) assert.ok(!words.includes(unconfirmed), unconfirmed);
+
+  // the notice, under the maps and before "Your order", in the organiser's terms (copying or printing); the two maps
+  // of the MakeX world season are their owner's
   assert.match(html, /<h2 id="rights-heading"[^>]*>All rights reserved<\/h2>/);
   assert.ok(
     html.includes(
-      `© ${new Date().getFullYear()} MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.`,
+      `© ${new Date().getFullYear()} MakeX Lebanon. The field maps are protected by copyright. The Code Courier and Signal Rise maps of Season 2026 are official maps of the MakeX world season, protected by the copyright of their owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for those maps, from their owner.`,
     ),
     'the notice',
   );
@@ -147,7 +214,7 @@ test('/shop: the hero and its steps, four cards with all they say, the notice, t
   assert.match(html, /<p role="status" data-shop-live="" class="sr-only"><\/p>/);
   assert.match(html, /<div data-shop-bar="hidden" hidden=""/);
   // what appears only in the browser, and what is gone
-  for (const absent of ['wa.me', 'Your order is empty.', 'Your details', 'How ordering works', 'revealed soon', 'data-shop-lines']) {
+  for (const absent of ['wa.me', 'Your order is empty.', 'Your details', 'How ordering works', 'revealed soon', 'data-shop-lines', 'Choose your maps']) {
     assert.ok(!html.includes(absent), absent);
   }
 });
@@ -163,7 +230,9 @@ test('a card: what the organiser said while a detail is not confirmed, the confi
   assert.equal(draw(shopMap('fire-fighter')), 'For the Fire Fighter category. | The printed map with its game items. | Frame (optional): $15 more per map.');
   const confirmed = toShopMap({
     id: 'fire-fighter',
+    season: 2027,
     categories: ['fire-fighter'],
+    picture: 'mat',
     size: '1.25 × 1.25 m',
     includes: ['5 cubes (4 red, 1 yellow)', '5 letter towers (M, A, K, E, X)'],
     frameText: 'the wooden border that goes around the map.',
@@ -172,7 +241,16 @@ test('a card: what the organiser said while a detail is not confirmed, the confi
     draw(confirmed),
     'For the Fire Fighter category. | Printed map, 1.25 × 1.25 m | Includes: 5 cubes (4 red, 1 yellow) and 5 letter towers (M, A, K, E, X). | Frame (optional, $15 more per map): the wooden border that goes around the map.',
   );
-  assert.equal(draw(toShopMap({ id: 'fire-chief', categories: ['fire-chief'], size: '1.5 × 1.5 m' })), 'For the Fire Chief category. | Printed map, 1.5 × 1.5 m | The printed map with its game items. | Frame (optional): $15 more per map.');
+  assert.equal(
+    draw(toShopMap({ id: 'fire-chief', season: 2027, categories: ['fire-chief'], picture: 'mat', size: '1.5 × 1.5 m' })),
+    'For the Fire Chief category. | Printed map, 1.5 × 1.5 m | The printed map with its game items. | Frame (optional): $15 more per map.',
+  );
+  // a Season 2026 card: no picture block and so no watermark; the price of its season
+  assert.equal(draw(shopMap('2026-locker-room')), 'For the Capelli Starter — Locker Room category. | The printed map with its game items. | Frame (optional): $15 more per map.');
+  const lockerRoom = renderToStaticMarkup(createElement('ul', null, createElement(ShopCard, { map: shopMap('2026-locker-room') })));
+  for (const absent of ['<img', 'data-shop-watermark', '©']) assert.ok(!lockerRoom.includes(absent), absent);
+  assert.ok(lockerRoom.includes('>$35 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$50 with a frame</span></span>'));
+  assert.ok(lockerRoom.includes('>Add map $35</button>') && lockerRoom.includes('>Add map with frame $50</button>'));
 });
 
 test('/shop: metadata with its own title, description, address and share card', async () => {
@@ -182,7 +260,7 @@ test('/shop: metadata with its own title, description, address and share card', 
   assert.equal(metadata.title, 'Field map shop');
   assert.equal(
     metadata.description,
-    'Order the printed field maps of four Season 2027 missions (Fire Cadet, Fire Fighter, Fire Rescue and Fire Chief): $60 per map with the game items, $15 more per map with a frame. Send your order on WhatsApp.',
+    'Order the printed field maps of four Season 2027 missions at $60 per map and six Season 2026 missions at $35 per map, each with its game items. A frame is $15 more per map. Send your order on WhatsApp.',
   );
   assert.equal(metadata.alternates.canonical, '/shop');
   assert.equal(metadata.openGraph.url, '/shop');
@@ -190,7 +268,7 @@ test('/shop: metadata with its own title, description, address and share card', 
   assert.equal(metadata.twitter.images[0]?.url, '/opengraph-image');
 });
 
-test('/kits: the Season 2027 maps first, then the categories, then the Season 2026 maps with a WhatsApp enquiry', async () => {
+test('/kits: the Season 2027 maps first, then the categories, then the Season 2026 maps with the way to their part of the shop', async () => {
   const { default: KitsPage } = (await import('../app/kits/page')) as { default: Page };
   const html = renderToStaticMarkup(createElement(KitsPage));
   const teaser = html.indexOf('>Season 2027 field maps</h2>');
@@ -199,27 +277,33 @@ test('/kits: the Season 2027 maps first, then the categories, then the Season 20
   const shopLink = linkTo(html, '/shop');
   assert.equal(shopLink?.text, 'Go to the field map shop');
   assert.ok(shopLink?.tag.includes('bg-white text-ink-900'), 'the secondary button (not white on brand-500)');
-  // the 2026 list, renamed, with one row per map of that season
-  assert.equal(currentSeason.year, 2026);
+  // the Season 2026 maps: their price, one row per map of the season (the shop sells the same six), and their part of the shop
   assert.ok(html.includes('>Season 2026 field maps</h2>'));
-  assert.ok(html.includes('Printed competition mats of the 2026 season, sold to participating schools and academies.'));
-  const maps = currentSeason.categories.filter((category) => category.hasMap);
-  assert.ok(maps.length > 0);
+  assert.ok(html.includes('The six Season 2026 field maps are in our field map shop at a reduced price: $35 per map with the game items, $15 more per map with a frame.'));
+  const maps = getSeason('2026')?.categories.filter((category) => category.hasMap) ?? [];
+  assert.equal(maps.length, 6);
   assert.equal(count(html, '<td class="py-4 pr-4 font-medium text-ink-800">'), maps.length);
-  // the enquiry: its text written in, on the click-to-chat link of the phone number
-  const enquiry = linkTo(html, 'https://wa.me/96178859898?text=Hello%20MakeX%20Lebanon%2C%20I%20would%20like%20to%20ask%20about%20a%20Season%202026%20field%20map.');
-  assert.equal(enquiry?.text, 'Ask about a 2026 map on WhatsApp');
-  assert.ok(enquiry?.tag.includes('bg-brand-700') && enquiry.tag.includes('target="_blank"') && enquiry.tag.includes('rel="noopener noreferrer"'));
-  assert.ok(!html.includes(site.contact.whatsapp) && !html.includes('wa.me/message'), 'not the short link');
+  const order = linkTo(html, '/shop#season-2026');
+  assert.equal(order?.text, 'Order a Season 2026 map');
+  assert.ok(order?.tag.includes('bg-brand-700'), 'white on brand-700 (not on brand-500)');
+  assert.ok(!order?.tag.includes('target='), 'in the same tab');
+  // no WhatsApp enquiry any more: the shop takes the order
+  assert.ok(!html.includes('wa.me'), 'no WhatsApp link');
+  assert.ok(!html.includes('Ask about'));
+  assert.ok(html.includes('>Contact the organisers</a>'));
+  assert.ok(!html.includes(site.contact.whatsapp), 'not the short link');
   assert.ok(!html.includes('Order on WhatsApp'));
   assert.ok(!html.includes('>Official field maps<'));
+  // (the section comes from the seasons sold at a reduced price, not from the current season of content/seasons.ts)
+  assert.ok(!withoutComments(readFileSync(fromRoot('src/app/kits/page.tsx'), 'utf8')).includes('currentSeason'));
 });
 
-test('/season/2027 shows the block of the shop (plain category lines, no links to category pages); /season/2026 keeps its list', async () => {
+test('/season/2027 shows the block of the shop (plain category lines, no links to category pages); /season/2026 keeps its list, which leads to its part of the shop', async () => {
   const { default: SeasonPage } = (await import('../app/season/[year]/page')) as { default: SeasonPageType };
   const html = renderToStaticMarkup(await SeasonPage({ params: Promise.resolve({ year: '2027' }) }));
   assert.ok(html.includes('>Season 2027 field maps</h2>'), 'the block');
   assert.equal(linkTo(html, '/shop')?.text, 'Go to the field map shop');
+  assert.equal(linkTo(html, '/shop#season-2026'), null);
   assert.ok(!html.includes('Enquire about field maps'), 'no enquiry');
   assert.ok(!html.includes('>Official field maps<'), 'no table');
   const block = /<ul class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '';
@@ -238,9 +322,14 @@ test('/season/2027 shows the block of the shop (plain category lines, no links t
   assert.ok(!comment.includes('TO CONFIRM'), comment);
 
   const past = renderToStaticMarkup(await SeasonPage({ params: Promise.resolve({ year: '2026' }) }));
-  assert.ok(past.includes('>Official field maps</h2>') && past.includes('Enquire about field maps'), 'the 2026 list');
+  assert.ok(past.includes('>Official field maps</h2>'), 'the 2026 list');
   const rows = /<tbody>([\s\S]*?)<\/tbody>/.exec(past)?.[1] ?? '';
   assert.equal(count(rows, '<tr '), 6);
+  assert.ok(past.includes('The six Season 2026 field maps are in our field map shop at a reduced price: $35 per map with the game items, $15 more per map with a frame.'));
+  const order = linkTo(past, '/shop#season-2026');
+  assert.equal(order?.text, 'Order a Season 2026 map');
+  assert.ok(order?.tag.includes('bg-white text-ink-900'), 'the secondary button');
+  assert.ok(!past.includes('Enquire about field maps'), 'the shop, not an enquiry');
   assert.ok(!past.includes('Season 2027 field maps'));
 });
 
@@ -249,9 +338,12 @@ test('/contact and the home page lead to the shop', async () => {
   const contact = renderToStaticMarkup(createElement(ContactPage));
   assert.ok(contact.includes('<h3 class="text-base text-ink-900">Order official field maps</h3>'));
   assert.ok(
-    contact.includes('The Season 2027 field maps are in our field map shop: $60 per map with the game items, $15 more per map with a frame. For an older map, email or call us.'),
+    contact.includes(
+      'Our field map shop sells the Season 2027 field maps at $60 per map and the Season 2026 field maps at a reduced price of $35 per map. Each map comes with its game items, and a frame is $15 more per map. For an older map, email or call us.',
+    ),
   );
   assert.match(contact, /<a [^>]*href="\/shop"[^>]*>Go to the field map shop<svg/);
+  assert.match(contact, /<a [^>]*href="\/shop#season-2026"[^>]*>Order a Season 2026 map<svg/);
 
   const home = readFileSync(fromRoot('src/app/page.tsx'), 'utf8').replace(/\s+/g, ' ');
   // (both never fetched ahead: prefetch.test.ts)
@@ -288,8 +380,25 @@ test('sources: /shop is static; no page uses the short WhatsApp link; the simula
     ['src/shop/AddButtons.tsx', 'src/shop/CardFeedback.tsx', 'src/shop/OrderDetails.tsx', 'src/shop/OrderLines.tsx', 'src/shop/PhoneBar.tsx'],
   );
   for (const file of storeUsers) assert.ok((texts.get(file) ?? '').startsWith("'use client';"), `${file} begins with 'use client'`);
+  // the jump link and the focus on arrival: a client island that does not use the store
+  assert.ok((texts.get('src/shop/JumpLink.tsx') ?? '').startsWith("'use client';"), "src/shop/JumpLink.tsx begins with 'use client'");
   for (const file of ['src/shop/ShopCard.tsx', 'src/shop/ShopMapsTeaser.tsx', 'src/shop/cart.ts', 'src/shop/order-store.ts']) {
     assert.ok(!(texts.get(file) ?? '').startsWith("'use client'"), `${file} is not a client island`);
+  }
+
+  // no price written out in the code: every price comes from the data of content/shop.ts
+  const priced = [
+    'content/shop.ts',
+    ...files.filter((file) => file.startsWith('src/shop/') && !TEST_FILE.test(file)),
+    'src/app/shop/page.tsx',
+    'src/app/kits/page.tsx',
+    'src/app/season/[year]/page.tsx',
+    'src/app/contact/page.tsx',
+  ];
+  assert.ok(priced.includes('src/shop/cart.ts') && priced.includes('src/shop/JumpLink.tsx'));
+  for (const file of priced) {
+    const code = withoutComments(texts.get(file) ?? readFileSync(fromRoot(file), 'utf8'));
+    assert.equal(/\$\d/.exec(code)?.[0], undefined, `${file}: a price written out`);
   }
 });
 

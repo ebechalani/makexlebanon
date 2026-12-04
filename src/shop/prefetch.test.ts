@@ -2,8 +2,10 @@
  * No link to /shop is fetched ahead of a click (README, "The field map shop (/shop)"). Next.js
  * fetches the page behind a link as soon as the link is in view, and for /shop that also loads the
  * shop's script on the page that shows the link (through the menu: on every page). So every link
- * to /shop has prefetch={false}: the menu, the phone menu and the footer through `shopLink`
- * (content/site.ts), the teaser through `Button`, /contact, and the home page.
+ * to /shop, or to a part of it such as /shop#season-2026, has prefetch={false}: the menu, the phone
+ * menu and the footer through `shopLink` (content/site.ts), the teaser through `Button`, /kits,
+ * /season/2026, /contact, and the home page. The link to the Season 2026 maps on /shop itself is a
+ * plain in-page link (#season-2026), not a Next link: it fetches nothing.
  *
  * Next.js writes nothing of `prefetch` into the page, so these tests draw the pages with a stand-in
  * for next/link that writes the prop down (data-prefetch). Whether the browser really fetches
@@ -58,11 +60,11 @@ function linksOf(html: string): Array<{ href: string; text: string; prefetch: st
   }));
 }
 
-/** The links to /shop of the markup, each with its prefetch; fails when there is none, or when the stand-in was not used. */
+/** The links to /shop (or to a part of it) of the markup, each with its prefetch; fails when there is none, or when the stand-in was not used. */
 function shopLinksOf(html: string, where: string): Array<{ text: string; prefetch: string | null }> {
   const links = linksOf(html);
   assert.ok(links.some((link) => link.prefetch !== null), `${where}: drawn with the stand-in for next/link`);
-  const toShop = links.filter((link) => link.href === '/shop').map(({ text, prefetch }) => ({ text, prefetch }));
+  const toShop = links.filter((link) => link.href === '/shop' || link.href.startsWith('/shop#')).map(({ text, prefetch }) => ({ text, prefetch }));
   assert.ok(toShop.length > 0, `${where}: a link to /shop`);
   return toShop;
 }
@@ -119,7 +121,7 @@ test('the footer: "Field map shop", after Training, is never fetched ahead; the 
   assert.ok(linksOf(html).some((link) => link.href === '/training' && link.prefetch === 'auto'));
 });
 
-test('/kits, /season/2027 (the teaser) and /contact: their links to /shop are never fetched ahead', async () => {
+test('/kits, /season/2027 (the teaser) and /contact: their links to /shop and to the Season 2026 maps are never fetched ahead', async () => {
   const { default: KitsPage } = (await import('../app/kits/page')) as { default: Page };
   const { ShopMapsTeaser } = await import('./ShopMapsTeaser');
   const { default: ContactPage } = (await import('../app/contact/page')) as { default: Page };
@@ -129,9 +131,13 @@ test('/kits, /season/2027 (the teaser) and /contact: their links to /shop are ne
     renderToStaticMarkup(createElement(ShopMapsTeaser, { eyebrow: 'Season 2027' })),
     renderToStaticMarkup(createElement(ContactPage)),
   ]);
-  assert.deepEqual(shopLinksOf(kits, '/kits'), [{ text: 'Go to the field map shop', prefetch: 'false' }]);
+  const both = [
+    { text: 'Go to the field map shop', prefetch: 'false' },
+    { text: 'Order a Season 2026 map', prefetch: 'false' },
+  ];
+  assert.deepEqual(shopLinksOf(kits, '/kits'), both);
   assert.deepEqual(shopLinksOf(teaser, 'the teaser'), [{ text: 'Go to the field map shop', prefetch: 'false' }]);
-  assert.deepEqual(shopLinksOf(contact, '/contact'), [{ text: 'Go to the field map shop', prefetch: 'false' }]);
+  assert.deepEqual(shopLinksOf(contact, '/contact'), both);
   const seasonPage = readFileSync(fromRoot('src/app/season/[year]/page.tsx'), 'utf8');
   assert.match(seasonPage, /<ShopMapsTeaser\b/, 'the season page draws the teaser');
 });
@@ -174,7 +180,7 @@ test('the phone menu: "Field map shop" is never fetched ahead', async (t) => {
   }
 });
 
-test('sources: every link to /shop written in a page or a component says prefetch={false}', () => {
+test('sources: every link to /shop, or to a part of it, written in a page or a component says prefetch={false}', () => {
   const files: string[] = [];
   const walk = (relative: string): void => {
     for (const entry of readdirSync(fromRoot(relative), { withFileTypes: true })) {
@@ -189,11 +195,26 @@ test('sources: every link to /shop written in a page or a component says prefetc
   };
   walk('src');
   const tags = files.flatMap((file) =>
-    [...readFileSync(fromRoot(file), 'utf8').replace(/\s+/g, ' ').matchAll(/<(?:Link|Button)\b[^>]*\bhref=(?:"\/shop[^"]*"|\{shopLink\.href\})[^>]*>/g)].map((match) => `${file}: ${match[0]}`),
+    [
+      ...readFileSync(fromRoot(file), 'utf8')
+        .replace(/\s+/g, ' ')
+        .matchAll(/<(?:Link|Button)\b[^>]*\bhref=(?:"\/shop[^"]*"|\{shopLink\.href\}|\{shopSectionHref\([^)]*\)\})[^>]*>/g),
+    ].map((match) => `${file}: ${match[0]}`),
   );
-  // the home page's two, and the teaser's (the menu, the footer and /contact take shopLink's)
-  assert.equal(tags.length, 3, tags.join('\n'));
+  // the home page's two, the teaser's, and the links of /kits and /season/2026 to the Season 2026 maps (the menu, the
+  // footer and /contact take shopLink's)
+  assert.equal(tags.length, 5, tags.join('\n'));
   for (const tag of tags) assert.ok(tag.includes('prefetch={false}'), tag);
+  assert.deepEqual(
+    tags
+      .filter((tag) => tag.includes('shopSectionHref('))
+      .map((tag) => tag.slice(0, tag.indexOf(':')))
+      .sort(),
+    ['src/app/kits/page.tsx', 'src/app/season/[year]/page.tsx'],
+  );
+  // the link to the Season 2026 maps on /shop itself: a plain in-page link, never a Next link
+  const jumpLink = readFileSync(fromRoot('src/shop/JumpLink.tsx'), 'utf8');
+  assert.ok(!jumpLink.includes('next/link') && jumpLink.includes('<a href={`#${to}`}'), 'JumpLink draws a plain <a>');
 });
 
 /**

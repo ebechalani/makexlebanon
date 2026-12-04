@@ -25,6 +25,13 @@ export const LONG_LINK = 1_900;
 
 const ORDER: readonly string[] = shopProducts.map((product) => product.id);
 
+/**
+ * The season an order is saved with: the newest season on sale (2027), whatever the seasons of its
+ * maps, which their ids tell apart. An order saved with another season is dropped when it is read:
+ * once a new season is put first in shop.seasons, the orders saved before are dropped.
+ */
+const SAVED_SEASON = shop.seasons[0].year;
+
 /** True when the value is the id of a map of the shop. */
 export function isShopProductId(value: unknown): value is ShopProductId {
   return typeof value === 'string' && ORDER.includes(value);
@@ -73,8 +80,9 @@ export function remove(cart: Cart, product: ShopProductId): Cart {
 
 // ---- money and the words around it
 
+/** maps × the map's own price (its season's) + frames × the frame price */
 export function lineTotal(line: CartLine): number {
-  return line.maps * shop.mapPrice + line.frames * shop.framePrice;
+  return line.maps * shopMap(line.product).price + line.frames * shop.framePrice;
 }
 
 export function totals(cart: Cart): { maps: number; frames: number; total: number } {
@@ -84,12 +92,12 @@ export function totals(cart: Cart): { maps: number; frames: number; total: numbe
   );
 }
 
-/** "$195", "$29,700" */
+/** for example "$195", "$59,400" */
 export function formatDollars(amount: number): string {
   return dollars(amount);
 }
 
-/** The phone bar: "3 maps, 1 frame · $195", "1 map · $60". */
+/** The phone bar: for example "3 maps, 1 frame · $195", "1 map · $60". */
 export function summary(cart: Cart): string {
   const { maps, frames, total } = totals(cart);
   return shopText.bar.summary(maps, frames, total);
@@ -121,14 +129,15 @@ export function barShown(hasLines: boolean, isIntersecting: boolean, top: number
 // ---- the order kept in the tab
 
 /**
- * An order from whatever was stored: anything that is not an order of this season's maps gives an
- * empty one; unknown maps and lines whose numbers are not numbers are dropped; numbers are made
- * whole and kept within their limits; the same map twice is one line.
+ * An order from whatever was stored: anything that is not an order saved with the newest season on
+ * sale (SAVED_SEASON) gives an empty one; unknown maps and lines whose numbers are not numbers are
+ * dropped; numbers are made whole and kept within their limits; the same map twice is one line. The
+ * lines can be maps of any season on sale: their ids tell them apart.
  */
 export function normalizeCart(value: unknown): Cart {
   if (typeof value !== 'object' || value === null) return [];
   const { season, lines } = value as { season?: unknown; lines?: unknown };
-  if (season !== shop.season || !Array.isArray(lines)) return [];
+  if (season !== SAVED_SEASON || !Array.isArray(lines)) return [];
   const merged = new Map<ShopProductId, CartLine>();
   for (const line of lines as unknown[]) {
     if (typeof line !== 'object' || line === null) continue;
@@ -146,9 +155,13 @@ export function normalizeCart(value: unknown): Cart {
   return inShopOrder([...merged.values()]);
 }
 
-/** {"season":2027,"lines":[{"product":"fire-cadet","maps":2,"frames":0}]} */
+/**
+ * {"season":2027,"lines":[{"product":"fire-cadet","maps":2,"frames":0}]}: the newest season on sale
+ * (SAVED_SEASON), whatever the seasons of the lines, and for each map how many maps and frames (never
+ * a price or a title).
+ */
 export function serializeCart(cart: Cart): string {
-  return JSON.stringify({ season: shop.season, lines: cart.map(({ product, maps, frames }) => ({ product, maps, frames })) });
+  return JSON.stringify({ season: SAVED_SEASON, lines: cart.map(({ product, maps, frames }) => ({ product, maps, frames })) });
 }
 
 /** The order in a stored text. Never throws: what cannot be read is an empty order. */
@@ -269,16 +282,29 @@ export function buyerErrors(buyer: Buyer): Partial<Record<keyof Buyer, string>> 
 
 // ---- the message and its link
 
-/** The WhatsApp message of an order (README, "The field map shop (/shop)"). */
+/**
+ * The WhatsApp message of an order (README, "The field map shop (/shop)"). Its header names the
+ * season of the order, or its seasons. In an order of two seasons, each season's lines come under a
+ * heading ("Season 2026:"), the second after a blank line, with one numbering for the whole order.
+ */
 export function orderMessage(cart: Cart, buyer: Buyer): string {
   const words = shopText.message;
   const { maps, frames, total } = totals(cart);
   const { name, school, city, note } = cleanBuyer(buyer);
+  // the seasons of the order, newest first (the cart keeps the shop order)
+  const seasons = [...new Set(cart.map((line) => shopMap(line.product).season))];
+  const lines = cart.flatMap((line, index) => {
+    const map = shopMap(line.product);
+    const text = words.line(index + 1, map.title, line.maps, line.frames, formatDollars(lineTotal(line)));
+    // in an order of two seasons, each season's lines come under its heading, the second after a blank line
+    const first = index === 0 || shopMap(cart[index - 1].product).season !== map.season;
+    return seasons.length > 1 && first ? [...(index > 0 ? [''] : []), words.season(map.season), text] : [text];
+  });
   return [
-    words.header(shop.season),
+    words.header(seasons),
     words.hello,
     '',
-    ...cart.map((line, index) => words.line(index + 1, shopMap(line.product).title, line.maps, line.frames, formatDollars(lineTotal(line)))),
+    ...lines,
     '',
     words.total(formatDollars(total), maps, frames),
     '',

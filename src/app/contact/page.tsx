@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { shop, shopText } from '@content/shop';
+import { reducedSeasons, shopSectionHref, shopText } from '@content/shop';
 import { shopLink, site, type NavLink } from '@content/site';
 import { PageHero } from '@/components/PageHero';
 import { ArrowIcon, Button, ExternalIcon, Section, SectionHeading } from '@/components/ui';
@@ -12,15 +12,19 @@ export const metadata: Metadata = {
 };
 
 export default function ContactPage() {
-  const reasons: Array<{ title: string; body: string; link?: NavLink }> = [
+  const reasons: Array<{ title: string; body: string; links?: NavLink[] }> = [
     {
       title: 'Enter a school team',
       body: 'Ask how your school can register for the next season and which category suits your students.',
     },
     {
       title: 'Order official field maps',
-      body: `The Season ${shop.season} field maps are in our field map shop: ${shopText.prices}. For an older map, email or call us.`,
-      link: { ...shopLink, label: shopText.teaser.button },
+      body: shopText.contact,
+      // (the shop, then the part of each season sold at a reduced price: both never fetched ahead, as shopLink)
+      links: [
+        { ...shopLink, label: shopText.teaser.button },
+        ...reducedSeasons.map((season) => ({ ...shopLink, href: shopSectionHref(season.year), label: shopText.sale.link(season.year) })),
+      ],
     },
     {
       title: 'Mentor training',
@@ -116,16 +120,21 @@ export default function ContactPage() {
                   <p className="mt-1.5 text-sm leading-relaxed text-ink-500 text-pretty">
                     {reason.body}
                   </p>
-                  {reason.link ? (
-                    // (prefetch: see NavLink)
-                    <Link
-                      href={reason.link.href}
-                      prefetch={reason.link.prefetch}
-                      className="mt-2 inline-flex items-center gap-2 py-2 text-sm font-semibold text-brand-700 hover:underline hover:underline-offset-4"
-                    >
-                      {reason.link.label}
-                      <ArrowIcon />
-                    </Link>
+                  {reason.links ? (
+                    <div className="mt-2 flex flex-wrap gap-x-6">
+                      {reason.links.map((link) => (
+                        // (prefetch: see NavLink)
+                        <Link
+                          key={link.href}
+                          href={link.href}
+                          prefetch={link.prefetch}
+                          className="inline-flex items-center gap-2 py-2 text-sm font-semibold text-brand-700 hover:underline hover:underline-offset-4"
+                        >
+                          {link.label}
+                          <ArrowIcon />
+                        </Link>
+                      ))}
+                    </div>
                   ) : null}
                 </li>
               ))}

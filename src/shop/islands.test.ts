@@ -3,8 +3,9 @@
  * node tests of cart.ts and order-store.ts cannot see - the islands sharing one order, the order
  * kept in the tab, the jumps to a part of the page (focus and history entry), Send refused without
  * a name, the link with its long-message line and the after-send panel, Remove and "Start a new
- * order". Without jsdom (it comes with blockly, and nothing adds it to package.json) the test is
- * skipped, on purpose: every rule it touches is also tested under node.
+ * order", an order of both seasons, and the focus on arrival at the part of the Season 2026 maps
+ * from another page. Without jsdom (it comes with blockly, and nothing adds it to package.json) the
+ * tests are skipped, on purpose: every rule they touch is also tested under node.
  *
  * Run with:  npm run test:shop
  */
@@ -55,7 +56,7 @@ const describe = (element: Element): string => `${element.tagName.toLowerCase()}
 /** The status region says its text on the next frame. */
 const nextFrame = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
-test('islands in a document: add, keep, jump to a part, refuse a Send without a name, send, change, remove, and start a new order', async (t) => {
+test('islands in a document: add, keep, jump to a part, refuse a Send without a name, send, change, remove, start a new order, and order maps of both seasons', async (t) => {
   const removeDom = withDom();
   if (!removeDom) {
     t.skip('jsdom is not installed');
@@ -93,18 +94,28 @@ test('islands in a document: add, keep, jump to a part, refuse a Send without a 
     const { OrderDetails } = await import('./OrderDetails');
     const { PhoneBar } = await import('./PhoneBar');
     const { LiveRegion } = await import('./LiveRegion');
+    const { JumpLink } = await import('./JumpLink');
     const { STORAGE_KEY, isLongLink, orderMessage, whatsappUrl } = await import('./cart');
     const { site } = await import('../../content/site');
     const { shop, shopText } = await import('../../content/shop');
 
-    const card = (product: 'fire-cadet' | 'fire-chief') =>
+    const card = (product: 'fire-cadet' | 'fire-chief' | '2026-locker-room') =>
       createElement('div', { 'data-card': product }, createElement(AddButtons, { product }), createElement(CardFeedback, { product }));
     const Shop = () =>
       createElement(
         Fragment,
         null,
+        // (as on the page: the link beside the heading of the Season 2027 maps, then their cards, then the part of the
+        // Season 2026 maps, whose heading takes the focus after the jump)
+        createElement(JumpLink, { to: 'season-2026', className: 'jump', children: 'See the Season 2026 maps' }),
         card('fire-cadet'),
         card('fire-chief'),
+        createElement(
+          'section',
+          { id: 'season-2026' },
+          createElement('h2', { id: 'season-2026-heading', tabIndex: -1 }, 'Season 2026 maps at a reduced price'),
+          card('2026-locker-room'),
+        ),
         createElement('section', { id: 'order' }, createElement('h2', { id: 'order-heading', tabIndex: -1 }, 'Your order'), createElement(OrderLines)),
         createElement(OrderDetails),
         createElement(PhoneBar),
@@ -128,16 +139,16 @@ test('islands in a document: add, keep, jump to a part, refuse a Send without a 
     };
     /** The history state that the Next.js router gives the entry of /shop (it restores only entries with __NA). */
     const ROUTER_STATE = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: { tree: ['', { children: ['shop', {}] }], renderedSearch: '' } };
-    /** What the browser does once a click on a link to #order or #details has been handled: a new history entry, with no state. */
-    const browserJump = (part: 'order' | 'details'): void => window.history.pushState(null, '', `#${part}`);
+    /** What the browser does once a click on a link to #order, #details or #season-2026 has been handled: a new history entry, with no state. */
+    const browserJump = (part: 'order' | 'details' | 'season-2026'): void => window.history.pushState(null, '', `#${part}`);
     /**
-     * A link to a part of the page ("See your order", "Continue: your details"): its address is the part's plain
+     * A link to a part of the page ("See your order", "Continue: your details", "See the Season 2026 maps"): its address is the part's plain
      * #id, and the part's heading takes the focus only once the click is over (the browser, which jumps to the part
      * after the click, would take away a focus set during it), without scrolling (the jump has scrolled). The
      * browser's new history entry gets the router's state of the entry the click started from, so that Back and
      * Forward to it show the shop (the router ignores an entry with no state of its own).
      */
-    const jump = async (link: HTMLAnchorElement, part: 'order' | 'details'): Promise<void> => {
+    const jump = async (link: HTMLAnchorElement, part: 'order' | 'details' | 'season-2026'): Promise<void> => {
       const heading = one(`#${part}-heading`);
       assert.equal(link.getAttribute('href'), `#${part}`);
       (document.activeElement as HTMLElement | null)?.blur();
@@ -319,12 +330,126 @@ test('islands in a document: add, keep, jump to a part, refuse a Send without a 
     assert.equal(await status(), 'Removed: Fire Chief field map. Your order is empty.');
     assert.equal(window.sessionStorage.getItem(STORAGE_KEY), null);
 
+    // 6. an order of both seasons: each line at the price of its season, one message with a heading over each season
+    await click(one('[aria-label="Add map $60: Fire Cadet field map, no frame"]'));
+    await click(one('[aria-label="Add map with frame $50: Locker Room field map"]'));
+    assert.equal(await status(), 'Added: 1 Locker Room field map with a frame. Your order: 2 maps, 1 frame, $110.');
+    assert.equal(
+      window.sessionStorage.getItem(STORAGE_KEY),
+      '{"season":2027,"lines":[{"product":"fire-cadet","maps":1,"frames":0},{"product":"2026-locker-room","maps":1,"frames":1}]}',
+    );
+    assert.deepEqual(
+      [...document.querySelectorAll('[data-shop-line]')].map((line) => [line.getAttribute('data-shop-line'), textOf(line.querySelector('.tabular-nums'))]),
+      [
+        ['fire-cadet', '$60'],
+        ['2026-locker-room', '$50'],
+      ],
+    );
+    assert.equal(textOf([...document.querySelectorAll('#order dd')].at(-1)), '$110', 'the total');
+    assert.ok(textOf(one('[data-card="2026-locker-room"] [data-shop-feedback]')).startsWith('In your order: 1 map, 1 with a frame.'));
+    await jump(linkNamed('Continue: your details', one('#order')), 'details');
+    await type(one<HTMLInputElement>('#shop-name'), 'Rania Haddad');
+    const both = [
+      { product: 'fire-cadet' as const, maps: 1, frames: 0 },
+      { product: '2026-locker-room' as const, maps: 1, frames: 1 },
+    ];
+    const bothBuyer = { name: 'Rania Haddad', school: '', city: '', note: '' };
+    const sentText = (): string => new URL(one('[data-shop-send]').getAttribute('href') ?? '').searchParams.get('text') ?? '';
+    assert.equal(sentText(), orderMessage(both, bothBuyer));
+    assert.ok(sentText().startsWith('*Field map order (Seasons 2027 and 2026)*'), sentText());
+    assert.ok(sentText().includes('\nSeason 2026:\n2. Locker Room field map: 1 map, 1 with a frame ($50)\n'), sentText());
+    // Remove across the seasons: the focus moves to the line that is left; the message names one season again
+    await click(removeOf('Fire Cadet field map'));
+    assert.equal(focused(), describe(removeOf('Locker Room field map')));
+    assert.ok(sentText().startsWith('*Field map order (Season 2026)*'), sentText());
+    // the link beside the heading of the Season 2027 maps: a jump to the part of the Season 2026 maps, like the others
+    await jump(linkNamed('See the Season 2026 maps'), 'season-2026');
+
     await act(async () => root.unmount());
   } finally {
     window.HTMLElement.prototype.focus = realFocus;
     if (realScrollIntoView) Object.defineProperty(window.Element.prototype, 'scrollIntoView', realScrollIntoView);
     else delete (window.Element.prototype as Partial<Element>).scrollIntoView;
     window.removeEventListener('click', onWindowClick);
+    removeDom();
+  }
+});
+
+test('the part of the Season 2026 maps, reached from another page: its heading takes the focus only when the router has jumped there', async (t) => {
+  const removeDom = withDom();
+  if (!removeDom) {
+    t.skip('jsdom is not installed');
+    return;
+  }
+  // every focus() asked for, with its options
+  const focusCalls: Array<{ target: string; options: unknown }> = [];
+  const realFocus = window.HTMLElement.prototype.focus;
+  window.HTMLElement.prototype.focus = function focus(this: HTMLElement, options?: FocusOptions): void {
+    focusCalls.push({ target: describe(this), options });
+    realFocus.call(this, options);
+  };
+  // After the router's own jump (history.pushState) the part is not :target, while after the browser's (a first visit
+  // or a reload) it is. jsdom matches :target on the address alone, as after the browser's jump; this stand-in answers
+  // as after the router's.
+  const realMatches = window.Element.prototype.matches;
+  const routerJumped = (on: boolean): void => {
+    window.Element.prototype.matches = on
+      ? function matches(this: Element, selectors: string): boolean {
+          return selectors === ':target' ? false : realMatches.call(this, selectors);
+        }
+      : realMatches;
+  };
+  try {
+    const { act, createElement, Fragment } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const { FocusOnArrival } = await import('./JumpLink');
+    // (a field elsewhere on the page, and the part with its heading; the island mounts with the page, after the jump)
+    const Page = ({ arrived }: { arrived: boolean }) =>
+      createElement(
+        Fragment,
+        null,
+        createElement('input', { id: 'field', 'aria-label': 'A field' }),
+        createElement(
+          'section',
+          { id: 'season-2026' },
+          arrived ? createElement(FocusOnArrival, { to: 'season-2026' }) : null,
+          createElement('h2', { id: 'season-2026-heading', tabIndex: -1 }, 'Season 2026 maps at a reduced price'),
+        ),
+      );
+    const arrive = async (hash: string, before?: () => void): Promise<string> => {
+      const root = createRoot(one('#root'));
+      await act(async () => root.render(createElement(Page, { arrived: false })));
+      window.history.replaceState(null, '', hash);
+      (document.activeElement as HTMLElement | null)?.blur();
+      before?.();
+      focusCalls.length = 0;
+      await act(async () => root.render(createElement(Page, { arrived: true })));
+      const result = document.activeElement === document.body ? 'body' : focused();
+      await act(async () => root.unmount());
+      return result;
+    };
+    const body = 'body';
+
+    const isTarget = (): boolean | undefined => document.getElementById('season-2026')?.matches(':target');
+    // 1. a first visit or a reload of /shop#season-2026: the browser has jumped and set where Tab starts; nothing to do
+    assert.equal(await arrive('#season-2026', () => assert.equal(isTarget(), true, 'the part is :target')), body);
+    assert.deepEqual(focusCalls, [], 'the part is :target: no focus()');
+    // 2. through a link of /kits, /season/2026 or /contact: the router has scrolled there; the heading takes the focus
+    routerJumped(true);
+    assert.equal(
+      await arrive('#season-2026', () => assert.equal(isTarget(), false, 'the part is not :target')),
+      'h2#season-2026-heading "Season 2026 maps at a reduced price"',
+    );
+    assert.deepEqual(focusCalls, [{ target: 'h2#season-2026-heading "Season 2026 maps at a reduced price"', options: { preventScroll: true } }]);
+    // 3. the visitor has already moved the focus: it stays where it is
+    assert.equal(await arrive('#season-2026', () => one('#field').focus()), 'input#field ""');
+    assert.deepEqual(focusCalls, []);
+    // 4. another part of the page (#order, #details): never
+    assert.equal(await arrive('#order'), body);
+    assert.deepEqual(focusCalls, []);
+  } finally {
+    window.Element.prototype.matches = realMatches;
+    window.HTMLElement.prototype.focus = realFocus;
     removeDom();
   }
 });
