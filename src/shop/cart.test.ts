@@ -371,7 +371,7 @@ test('catalogue: the Season 2026 maps are the season categories with a map, in t
   assert.deepEqual(worldSeasonMaps(), { names: ['Code Courier', 'Signal Rise'], season: 2026 });
 });
 
-test('catalogue: the data checks refuse broken data with a message, and pass the real data', () => {
+test('catalogue: the data checks refuse broken data, each case with the message of the rule it breaks, and pass the real data', () => {
   const seasons = [
     { year: 2027, mapPrice: 60 },
     { year: 2026, mapPrice: 35 },
@@ -380,43 +380,52 @@ test('catalogue: the data checks refuse broken data with a message, and pass the
     { id: 'a', season: 2027 },
     { id: 'b', season: 2026 },
   ];
-  const refused = /^Field map shop: .* \(content\/shop\.ts\)\.$/;
+  /** "Field map shop: <problem> (content/shop.ts).", with the problem of the rule that refuses the case */
+  const refused = (problem: RegExp): RegExp => new RegExp(`^Field map shop: .*${problem.source}.* \\(content/shop\\.ts\\)\\.$`);
   assert.doesNotThrow(() => checkShopData(seasons, 15, products));
   assert.doesNotThrow(() => checkShopData(shop.seasons, shop.framePrice, shopProducts), 'the real data');
-  const cases: Array<[string, () => void]> = [
-    ['no season', () => checkShopData([], 15, products)],
-    ['a map price of 0', () => checkShopData([{ year: 2027, mapPrice: 0 }, seasons[1]], 15, products)],
-    ['a map price of 35.5', () => checkShopData([seasons[0], { year: 2026, mapPrice: 35.5 }], 15, products)],
-    ['a frame price of 0', () => checkShopData(seasons, 0, products)],
-    ['the seasons oldest first', () => checkShopData([{ year: 2026, mapPrice: 60 }, { year: 2027, mapPrice: 35 }], 15, products)],
-    ['one season twice', () => checkShopData([seasons[0], { year: 2027, mapPrice: 35 }], 15, products)],
-    ['an older season at the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 60 }], 15, products)],
-    ['an older season above the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 70 }], 15, products)],
-    ['a season with no map', () => checkShopData(seasons, 15, [{ id: 'a', season: 2027 }])],
-    ['an id used twice', () => checkShopData(seasons, 15, [...products, { id: 'a', season: 2026 }])],
-    ['a map of a season not on sale', () => checkShopData(seasons, 15, [...products, { id: 'c', season: 2025 }])],
-    ['maps of the world season of two seasons', () => checkShopData(seasons, 15, [{ id: 'a', season: 2027, worldSeason: true }, { id: 'b', season: 2026, worldSeason: true }])],
+  // Each case breaks one rule, and must be refused with that rule's message: with the rule weakened or removed, the
+  // case passes or another rule refuses it, and the test fails.
+  const cases: Array<[string, () => void, RegExp]> = [
+    ['no season', () => checkShopData([], 15, []), /no season is on sale/],
+    ['a map price of 0', () => checkShopData([{ year: 2027, mapPrice: 0 }], 15, [products[0]]), /the map price 0 of Season 2027 is not a whole number of dollars above 0/],
+    ['a map price of 35.5', () => checkShopData([seasons[0], { year: 2026, mapPrice: 35.5 }], 15, products), /the map price 35\.5 of Season 2026 is not a whole number of dollars above 0/],
+    ['a frame price of 0', () => checkShopData(seasons, 0, products), /the frame price 0 is not a whole number of dollars above 0/],
+    // (the maps in the order of these seasons: only the order of the seasons is wrong)
+    ['the seasons oldest first', () => checkShopData([{ year: 2026, mapPrice: 60 }, { year: 2027, mapPrice: 35 }], 15, [products[1], products[0]]), /the seasons must be newest first, each once/],
+    // (and every map of a season on sale)
+    ['one season twice', () => checkShopData([seasons[0], { year: 2027, mapPrice: 35 }], 15, [products[0]]), /the seasons must be newest first, each once/],
+    ['an older season at the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 60 }], 15, products), /Season 2026 is sold at a reduced price: its map price must be below the map price of Season 2027/],
+    ['an older season above the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 70 }], 15, products), /Season 2026 is sold at a reduced price: its map price must be below the map price of Season 2027/],
+    ['a season with no map', () => checkShopData(seasons, 15, [products[0]]), /Season 2026 has no map/],
+    ['an id used twice', () => checkShopData(seasons, 15, [...products, { id: 'a', season: 2026 }]), /the id "a" is used twice/],
+    ['a map of a season not on sale', () => checkShopData(seasons, 15, [...products, { id: 'c', season: 2025 }]), /the map "c" is of Season 2025, which is not in shop\.seasons/],
+    // (the cart, the order panel and the message keep the order of the maps: the newest season first, as the page)
+    ['the maps of an older season first', () => checkShopData(seasons, 15, [products[1], products[0]]), /the map "a" comes after maps of an older season: list the maps of each season together, the newest season first/],
+    ['maps of the world season of two seasons', () => checkShopData(seasons, 15, [{ id: 'a', season: 2027, worldSeason: true }, { id: 'b', season: 2026, worldSeason: true }]), /the maps of the MakeX world season must all be of one season/],
   ];
-  for (const [label, check] of cases) assert.throws(check, { message: refused }, label);
+  for (const [label, check, problem] of cases) assert.throws(check, { message: refused(problem) }, label);
 
   // a map: its category, its season, its short name, its title and its picture
   const lockerRoom = { id: '2026-locker-room', season: 2026, categories: ['locker-room'], name: 'Locker Room' } as const;
   assert.equal(toShopMap(lockerRoom).title, 'Locker Room field map');
-  const maps: Array<[string, () => unknown]> = [
-    ['an unknown category', () => toShopMap({ ...lockerRoom, categories: ['locker-rooms'] })],
-    ['a season not on sale', () => toShopMap({ ...lockerRoom, season: 2025 as ShopSeasonYear })],
-    ['the name "Room"', () => toShopMap({ ...lockerRoom, name: 'Room' })],
-    ['the name "ball"', () => toShopMap({ id: '2026-football', season: 2026, categories: ['football'], name: 'ball' })],
-    ['the name "Wonderland"', () => toShopMap({ id: '2026-sportswonderland', season: 2026, categories: ['sportswonderland'], name: 'Wonderland' })],
-    ['the name "Lockers"', () => toShopMap({ ...lockerRoom, name: 'Lockers' })],
-    ['a name on a map of two categories', () => toShopMap({ id: 'fire-rescue', season: 2027, categories: ['fire-rescue-junior', 'fire-rescue-senior'], name: 'Senior' })],
+  const notTheEnd = (name: string, id: string): RegExp => new RegExp(`the name "${name}" of the map "${id}" must be the end of its category name`);
+  const maps: Array<[string, () => unknown, RegExp]> = [
+    ['an unknown category', () => toShopMap({ ...lockerRoom, categories: ['locker-rooms'] }), /the map "2026-locker-room" names the category "locker-rooms", which Season 2026 does not have/],
+    ['a season not on sale', () => toShopMap({ ...lockerRoom, season: 2025 as ShopSeasonYear }), /the map "2026-locker-room" is of Season 2025, which is not in shop\.seasons/],
+    ['the name "Room"', () => toShopMap({ ...lockerRoom, name: 'Room' }), notTheEnd('Room', '2026-locker-room')],
+    ['the name "ball"', () => toShopMap({ id: '2026-football', season: 2026, categories: ['football'], name: 'ball' }), notTheEnd('ball', '2026-football')],
+    ['the name "Wonderland"', () => toShopMap({ id: '2026-sportswonderland', season: 2026, categories: ['sportswonderland'], name: 'Wonderland' }), notTheEnd('Wonderland', '2026-sportswonderland')],
+    ['the name "Lockers"', () => toShopMap({ ...lockerRoom, name: 'Lockers' }), notTheEnd('Lockers', '2026-locker-room')],
+    // (Junior is the end of the name Fire Rescue Junior: only the rule of one category refuses it)
+    ['a name on a map of two categories', () => toShopMap({ id: 'fire-rescue', season: 2027, categories: ['fire-rescue-junior', 'fire-rescue-senior'], name: 'Junior' }), /the map "fire-rescue" has a name, so it must have exactly one category/],
     // (its title would be "Capelli Starter — Locker Room field map": not plain ASCII)
-    ['a 2026 map with no name', () => toShopMap({ id: '2026-locker-room', season: 2026, categories: ['locker-room'] })],
-    ['the picture of the mat, for a category with no mat', () => toShopMap({ id: '2026-football', season: 2026, categories: ['football'], name: 'Football', picture: 'mat' })],
-    ['a picture on a map of the world season', () => toShopMap({ id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', worldSeason: true, picture: '/shop/code-courier.webp' })],
-    ['the picture of the mat on a map of the world season', () => toShopMap({ id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', worldSeason: true, picture: 'mat' })],
+    ['a 2026 map with no name', () => toShopMap({ id: '2026-locker-room', season: 2026, categories: ['locker-room'] }), /the title "Capelli Starter — Locker Room field map" is not plain ASCII/],
+    ['the picture of the mat, for a category with no mat', () => toShopMap({ id: '2026-football', season: 2026, categories: ['football'], name: 'Football', picture: 'mat' }), /the categories of the map "2026-football" must share one picture/],
+    ['a picture on a map of the world season', () => toShopMap({ id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', worldSeason: true, picture: '/shop/code-courier.webp' }), /the map "2026-code-courier" is a map of the MakeX world season: it never has a picture/],
+    ['the picture of the mat on a map of the world season', () => toShopMap({ id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', worldSeason: true, picture: 'mat' }), /the map "2026-signal-rise" is a map of the MakeX world season: it never has a picture/],
   ];
-  for (const [label, make] of maps) assert.throws(make, { message: refused }, label);
+  for (const [label, make, problem] of maps) assert.throws(make, { message: refused(problem) }, label);
   // a picture given as a path is used as it is; Locker Room has a mat on the site (README, "A picture for a Season 2026 map")
   assert.deepEqual(toShopMap({ ...lockerRoom, picture: 'mat' }).picture, { src: '/simulator/locker-room/mat.webp', alt: 'The Locker Room field map, seen from above' });
   assert.deepEqual(toShopMap({ ...lockerRoom, picture: '/shop/locker-room.webp' }).picture, { src: '/shop/locker-room.webp', alt: 'The Locker Room field map, seen from above' });

@@ -318,7 +318,7 @@ maps" on `/season/2026`, and from the second link of the `/contact` card. On `/s
 link "See the Season 2026 maps", beside the "Season 2027 maps" heading, jumps there.
 
 **No link to /shop is fetched ahead.** Next.js fetches the page behind a link as soon as the link
-is in view (or under the pointer), and for `/shop` that also loads the shop's script, about 9 KB
+is in view (or under the pointer), and for `/shop` that also loads the shop's script, about 10 KB
 compressed, on the page that shows the link: through the menu, on every page. So every link to
 `/shop` or to `/shop#season-2026` has `prefetch={false}`: `shopLink.prefetch` in `content/site.ts`
 (the menu, the phone menu, the footer and both links of the field-map card of `/contact`), the
@@ -336,15 +336,26 @@ link (`#season-2026`), not a Next.js link, so it fetches nothing. A new link to 
 | `src/shop/focus.ts` | Where the focus goes after "Continue: your details", "See your order" and "See the Season 2026 maps": to the heading of the part, once the browser has scrolled to it |
 | `src/shop/order-store.ts` | The order as one store that the page's parts in the browser share (`useOrder()`), kept in the tab's session storage |
 | `src/shop/*.tsx` | The parts of the page: `ShopCard` and `ShopMapsTeaser` are drawn on the server; `AddButtons`, `CardFeedback`, `OrderLines`, `OrderDetails`, `PhoneBar`, `LiveRegion`, `JumpLink` and `FocusOnArrival` run in the browser |
+| `src/shop/StopScrollOnShopLinks.tsx` | Drawn once by the root layout (`src/app/layout.tsx`), so on every page: a click on a link to a part of the shop first stops the page's smooth scroll (see below). It imports React only, so the shop's script stays on the shop |
 | `src/app/shop/page.tsx` | The page |
 | `src/shop/*.test.ts` | The tests (`npm run test:shop`) |
 
 **The Season 2026 part and the focus.** After a link from another page to `/shop#season-2026`,
 Next.js 16 scrolls to the part but leaves the focus where it was, so the next Tab would start again
 at the top of the page. `FocusOnArrival` (`src/shop/JumpLink.tsx`) then moves the focus to the
-part's heading, without scrolling. After a first visit or a reload, the browser has jumped to the
-part itself and set where Tab starts, and the island leaves it alone. `JumpLink` ("See the Season
-2026 maps") works like "See your order" (`focus.ts`).
+part's heading, without scrolling. After a first visit, the browser has jumped to the part itself
+and set where Tab starts, and the island leaves it alone. After a reload the island leaves it alone
+too, but Chromium does not always set where Tab starts: in about half of the reloads measured, the
+first Tab went to the top of the page, as it does after a reload of `/shop#order`. `JumpLink` ("See
+the Season 2026 maps") works like "See your order" (`focus.ts`).
+
+The page scrolls smoothly to a link that Tab focuses (`scroll-behavior: smooth` in `globals.css`),
+and Next.js does not stop that scroll when it opens the next page: Enter pressed while it still ran
+(a few tenths of a second, at a normal typing pace) let it carry on in the shop after the router had
+scrolled to the part, and the part's heading could end under the sticky header. So a click on a link
+to a part of the shop (`/shop#season-2026`) first stops the page's scroll where it is
+(`StopScrollOnShopLinks`, a listener on the window in the capture phase, before the router runs).
+Other links of the site are left as they are, and so is a click that opens a new tab or window.
 
 The maps' names, ages, platforms and pictures are not typed in the shop: they come from the
 categories of each map's season in `content/seasons.ts`. The Season 2026 category names have a
@@ -367,13 +378,22 @@ hint that one map differs, and never a "© MakeX Lebanon" on a map that is not M
   to add when the organiser confirms them" below.
 - **Any other word:** `shopText`, in the same file.
 - **The next season's maps:** put the new season first in `shop.seasons`, with its `mapPrice`, and
-  give each of its maps in `shopProducts` a **new** id, its `season` and the slugs of the
+  its maps first in `shopProducts`, each with a **new** id, its `season` and the slugs of the
   categories that play it (`picture: 'mat'` needs their `simulator.mat` in `content/seasons.ts`).
-  Every season after the first is sold at a reduced price: it gets its own part of `/shop`, its
-  own section on `/kits`, and the "Official field maps" of `/season/<year>` leads to its part. Set
-  `hasMap: true` on its categories: its maps must be exactly those categories, in their order (the
-  shop's tests check it). Never rename an id: an order kept in a buyer's tab names its maps by it.
-  An order saved before a new season was put first is dropped when the page reads it.
+  Each season's maps stay together, the newest season first: the order panel and the message list
+  the maps in that order, and the build checks it. Every season after the first is sold at a
+  reduced price: it gets its own part of `/shop`, its own section on `/kits`, and the "Official
+  field maps" of `/season/<year>` leads to its part. The season that was first (2027) keeps its
+  maps and their ids: never rename an id, because an order kept in a buyer's tab names its maps by
+  it (and Fire Rescue stays one map for Fire Rescue Junior and Fire Rescue Senior). Set
+  `hasMap: true` on its categories that have a map in the shop, so that `/kits` and
+  `/season/<year>` list them, and in the same commit change the `hasMap` pins in
+  `src/simulator/ui/site-section.test.ts` and the comment of `hasMap` in `content/seasons.ts`.
+  The shop's tests check that the maps of Season 2026, which came into the shop at a reduced
+  price, are exactly its `hasMap` categories, one map each, in their order, with the ids
+  `2026-<slug>` (`src/shop/cart.test.ts` runs that check for every season after the first): the
+  2027 maps do not fit it, so limit it to Season 2026. An order saved before a new season was put
+  first is dropped when the page reads it.
 - **Taking a season off:** remove it from `shop.seasons` and its maps from `shopProducts`. Its part
   of `/shop` and its section on `/kits` go with it, and an order in a tab keeps its other lines.
   `/season/<year>` then shows its `hasMap` list with "Enquire about field maps" again: check that
@@ -462,9 +482,12 @@ its map until the organiser confirms it: for now each card says "The printed map
 items." and "Frame (optional): $15 more per map.". Each detail below is a change of data in
 `content/shop.ts`, on the map's entry in `shopProducts`; the drafts of the 2027 maps, which are not
 confirmed, are in the comment above `shopProducts`. The same details are needed for the six Season
-2026 maps, which have no drafts: nothing is known yet of their sizes, game items or frames. When
-you add one, change the cards that the shop's tests pin (`src/shop/cart.test.ts`,
-`src/shop/shop-site.test.ts`) in the same commit.
+2026 maps, and none of these details is confirmed yet. The same comment has drafts for two of the
+maps: Locker Room (its print file, 1235 × 1235 mm, and the items of the rules its simulator
+follows) and Signal Rise (its rules guide makes the arena of a map and a frame, 2335 × 2335 mm
+inside the frame: ask whether the frame sold for $15 is that frame). When you add one, change the
+cards that the shop's tests pin (`src/shop/cart.test.ts`, `src/shop/shop-site.test.ts`) in the same
+commit.
 
 - **The size of each map:** set `size`, for example `size: '1.25 × 1.25 m'`. The card gains the
   line "Printed map, 1.25 × 1.25 m". The drafts are the sizes of the print files named in each

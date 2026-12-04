@@ -95,6 +95,12 @@ test('/shop: the hero and its steps, the Season 2027 maps and the link to the Se
   const jump = at('<a href="#season-2026" class="inline-flex min-h-11 ');
   assert.ok(jump > at('id="maps-heading"') && jump < at('data-shop-card='), 'the link comes after the heading and before the first card');
   assert.match(html, /<a href="#season-2026" class="inline-flex min-h-11 [^"]*">See the Season 2026 maps<svg/);
+  // (its focus outline is the shop's, as on the Add buttons next to it: brand-700 is 5.99:1 on the white page, where
+  // the site's global outline, brand-500, is 2.76:1, below the 3:1 a focus outline needs)
+  const jumpClasses = /<a href="#season-2026" class="([^"]*)">See the Season 2026 maps<svg/.exec(html)?.[1].split(' ') ?? [];
+  for (const name of ['focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-brand-700']) {
+    assert.ok(jumpClasses.includes(name), `the link to the Season 2026 maps has ${name}`);
+  }
   assert.ok(html.includes('<ul aria-labelledby="maps-heading"'));
 
   // the cards, in the shop order
@@ -400,6 +406,18 @@ test('sources: /shop is static; no page uses the short WhatsApp link; the simula
     const code = withoutComments(texts.get(file) ?? readFileSync(fromRoot(file), 'utf8'));
     assert.equal(/\$\d/.exec(code)?.[0], undefined, `${file}: a price written out`);
   }
+});
+
+test('sources: the root layout draws, once, the island that stops the smooth scroll on a link to a part of the shop; it imports React only', () => {
+  // (what it stops shows only in a real browser: measured in Chromium at 1440 x 900 and 390 x 844; the island's
+  // behaviour is tested in islands.test.ts)
+  const layout = readFileSync(fromRoot('src/app/layout.tsx'), 'utf8');
+  assert.ok(importsOf(layout).includes('@/shop/StopScrollOnShopLinks'), 'the layout imports it');
+  assert.equal(count(withoutComments(layout), '<StopScrollOnShopLinks />'), 1, 'the layout draws it once');
+  const island = readFileSync(fromRoot('src/shop/StopScrollOnShopLinks.tsx'), 'utf8');
+  assert.ok(island.startsWith("'use client';"), 'a client island');
+  // (it is on every page of the site: the shop's data, its store and its script stay on the shop)
+  assert.deepEqual(importsOf(island), ['react']);
 });
 
 test('globals.css: "Your order" stays in view from 1024 x 576; on /shop the field with the focus stays below the sticky header', () => {

@@ -20,13 +20,14 @@ export function JumpLink({ to, className, children }: { to: string; className: s
  * Arriving at /shop#<to> through a link of another page (/kits, /season/2026, /contact): the router
  * has scrolled there but left the focus on the page, so the part's heading takes it, without
  * scrolling, unless the visitor has already moved the focus. A first visit or a reload is left to
- * the browser: it has jumped there itself and set where Tab starts (the part is then :target;
- * history.pushState, which the router uses, sets no target).
+ * the browser (the part is then :target; history.pushState, which the router uses, sets no target).
+ * After a first visit the browser has set where Tab starts; after a reload Chromium does not always
+ * set it, and the first Tab may start at the top of the page (as with #order).
  */
 export function FocusOnArrival({ to }: { to: string }) {
   useEffect(() => {
     if (window.location.hash !== `#${to}`) return;
-    // the browser jumped here itself (a first visit or a reload): it has set the Tab starting point
+    // a first visit or a reload: the browser put the page here itself; leave the focus alone
     if (document.getElementById(to)?.matches(':target')) return;
     const active = document.activeElement;
     if (active && active !== document.body) return;

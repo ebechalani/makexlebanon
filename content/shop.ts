@@ -88,8 +88,10 @@ export type ShopProduct = {
 };
 
 /**
- * The maps on sale, in the order of the shop. Never rename an id: orders kept in visitors' browser
- * tabs name their maps by it (a new season's maps get new ids).
+ * The maps on sale, in the order of the shop: each season's maps together, the newest season first
+ * (checkShopData), as the page shows them; the order panel and the message keep this order. Never
+ * rename an id: orders kept in visitors' browser tabs name their maps by it (a new season's maps get
+ * new ids).
  *
  * No map has a `size`, `includes` or `frameText` yet: the organiser has not confirmed them, and a
  * wrong size, list of items or frame would be a false claim about what is sold. When the organiser
@@ -108,7 +110,16 @@ export type ShopProduct = {
  *     outer walls game items, or the frame?);
  * - frameText, for every map: 'the wooden border that goes around the map.'
  *
- * The 2026 maps have no drafts: nothing is known yet of their sizes, game items or frames.
+ * None of the sizes, game items and frames of the 2026 maps is confirmed either. Their drafts, NOT
+ * confirmed:
+ *
+ * - 2026-locker-room: size '1.235 × 1.235 m' (the print file named in its field.ts); includes (the
+ *   items of the rules its simulator follows): 'the Team Box', '2 team cubes (red, green)', '3 tokens
+ *   (red, green, blue)', 'the stadium gate';
+ * - 2026-signal-rise: its rules guide ("Arena") makes the arena of a map and a frame, the frame
+ *   2335 × 2335 mm inside (2365 × 2350 mm outside): is the frame of the shop that frame?
+ *
+ * The other four 2026 maps have no draft (take none from Warehouse Sort: it is not Smart Logistics).
  */
 export const shopProducts = [
   { id: 'fire-cadet', season: 2027, categories: ['fire-cadet'], picture: 'mat' },
@@ -515,10 +526,16 @@ export function checkShopData(
     if (!products.some((product) => product.season === season.year)) shopDataError(`Season ${season.year} has no map`);
   });
   const ids = new Set<string>();
+  // (the place in `seasons` of the season of the map before: the cart, the order panel and the message keep the order
+  // of the maps, so each season's maps come together, the newest season first, as on the page)
+  let previous = 0;
   for (const product of products) {
     if (ids.has(product.id)) shopDataError(`the id "${product.id}" is used twice`);
     ids.add(product.id);
-    if (!seasons.some((season) => season.year === product.season)) shopDataError(`the map "${product.id}" is of Season ${product.season}, which is not in shop.seasons`);
+    const index = seasons.findIndex((season) => season.year === product.season);
+    if (index < 0) shopDataError(`the map "${product.id}" is of Season ${product.season}, which is not in shop.seasons`);
+    if (index < previous) shopDataError(`the map "${product.id}" comes after maps of an older season: list the maps of each season together, the newest season first`);
+    previous = index;
   }
   if (new Set(products.filter((product) => product.worldSeason).map((product) => product.season)).size > 1) {
     shopDataError('the maps of the MakeX world season must all be of one season (the notice names one)');

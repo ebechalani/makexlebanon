@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
+import { StopScrollOnShopLinks } from '@/shop/StopScrollOnShopLinks';
 import { site } from '@content/site';
 import './globals.css';
 
@@ -75,6 +76,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {children}
         </main>
         <Footer />
+        {/* (a link from another page to a part of the shop stops this page's smooth scroll first: src/shop/StopScrollOnShopLinks.tsx) */}
+        <StopScrollOnShopLinks />
 
         <script
           type="application/ld+json"

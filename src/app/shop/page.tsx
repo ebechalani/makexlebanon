@@ -100,7 +100,7 @@ export default function ShopPage() {
                   <JumpLink
                     key={season.year}
                     to={shopSectionId(season.year)}
-                    className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand-700 hover:underline hover:underline-offset-4 sm:min-h-9"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-semibold text-brand-700 hover:underline hover:underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:min-h-9"
                   >
                     {shopText.sale.jump(season.year)}
                     <ArrowIcon className="rotate-90" />

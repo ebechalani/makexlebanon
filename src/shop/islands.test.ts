@@ -431,7 +431,7 @@ test('the part of the Season 2026 maps, reached from another page: its heading t
     const body = 'body';
 
     const isTarget = (): boolean | undefined => document.getElementById('season-2026')?.matches(':target');
-    // 1. a first visit or a reload of /shop#season-2026: the browser has jumped and set where Tab starts; nothing to do
+    // 1. a first visit or a reload of /shop#season-2026: the part is :target; nothing to do
     assert.equal(await arrive('#season-2026', () => assert.equal(isTarget(), true, 'the part is :target')), body);
     assert.deepEqual(focusCalls, [], 'the part is :target: no focus()');
     // 2. through a link of /kits, /season/2026 or /contact: the router has scrolled there; the heading takes the focus
@@ -450,6 +450,74 @@ test('the part of the Season 2026 maps, reached from another page: its heading t
   } finally {
     window.Element.prototype.matches = realMatches;
     window.HTMLElement.prototype.focus = realFocus;
+    removeDom();
+  }
+});
+
+test('a link of another page to a part of the shop: its click first stops the smooth scroll of the page, before the router runs', async (t) => {
+  const removeDom = withDom();
+  if (!removeDom) {
+    t.skip('jsdom is not installed');
+    return;
+  }
+  // What happens, in order: the island's window.scrollTo, and the click handlers of the links (a Next.js link runs its
+  // router there). Tab scrolls smoothly to the link it focuses (html has scroll-behavior: smooth); Enter pressed while
+  // that scroll runs would let it carry on in the shop after the router has scrolled to the part (measured in Chromium).
+  const events: string[] = [];
+  const realScrollTo = window.scrollTo;
+  const realScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
+  Object.defineProperty(window, 'scrollY', { value: 640, configurable: true, writable: true });
+  window.scrollTo = ((options: ScrollToOptions) => {
+    events.push(`scrollTo ${JSON.stringify(options)}`);
+  }) as typeof window.scrollTo;
+  // the links must not lead jsdom away (this runs after React's own listener)
+  const stay = (event: Event): void => {
+    if ((event.target as Element).closest('a')) event.preventDefault();
+  };
+  window.addEventListener('click', stay);
+  try {
+    const { act, createElement, Fragment } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const { StopScrollOnShopLinks } = await import('./StopScrollOnShopLinks');
+    const link = (href: string, text: string) => createElement('a', { href, onClick: () => events.push(`router ${href}`) }, createElement('span', null, text));
+    const Page = ({ island }: { island: boolean }) =>
+      createElement(
+        Fragment,
+        null,
+        island ? createElement(StopScrollOnShopLinks) : null,
+        link('/shop#season-2026', 'Order a Season 2026 map'),
+        link('/contact', 'Contact the organisers'),
+        link('#season-2026', 'See the Season 2026 maps'),
+      );
+    const root = createRoot(one('#root'));
+    await act(async () => root.render(createElement(Page, { island: true })));
+    /** A click on the words of the link (Enter on a focused link fires the same click), and what it set off. */
+    const click = async (href: string, init: MouseEventInit = {}): Promise<string[]> => {
+      events.length = 0;
+      await act(async () => {
+        one(`a[href="${href}"] span`).dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+      });
+      return [...events];
+    };
+
+    // the link to the part of the Season 2026 maps: the running scroll stops where it is, then the router runs
+    assert.deepEqual(await click('/shop#season-2026'), ['scrollTo {"top":640,"behavior":"instant"}', 'router /shop#season-2026']);
+    // a link to another page, and the jump link of /shop (a plain #id link, whose smooth jump stays): nothing is stopped
+    assert.deepEqual(await click('/contact'), ['router /contact']);
+    assert.deepEqual(await click('#season-2026'), ['router #season-2026']);
+    // a click that opens a new tab or window, which the router leaves to the browser: this page keeps its scroll
+    for (const key of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey'] as const) {
+      assert.deepEqual(await click('/shop#season-2026', { [key]: true }), ['router /shop#season-2026'], key);
+    }
+    // once the island is gone, it stops nothing
+    await act(async () => root.render(createElement(Page, { island: false })));
+    assert.deepEqual(await click('/shop#season-2026'), ['router /shop#season-2026'], 'after the island has gone');
+    await act(async () => root.unmount());
+  } finally {
+    window.removeEventListener('click', stay);
+    window.scrollTo = realScrollTo;
+    if (realScrollY) Object.defineProperty(window, 'scrollY', realScrollY);
+    else Reflect.deleteProperty(window, 'scrollY');
     removeDom();
   }
 });
