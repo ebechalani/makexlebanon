@@ -374,7 +374,8 @@ test('menu: the other items and their dropdowns are as before (Training also lea
           { label: 'Training & hints', href: '/training' },
           { label: 'Workshops & events', href: '/workshops' },
           { label: 'Competition kits', href: '/kits' },
-          { label: 'Field map shop', href: '/shop' },
+          // (never fetched ahead: src/shop/prefetch.test.ts)
+          { label: 'Field map shop', href: '/shop', prefetch: false },
         ],
       },
       { label: 'Videos', href: '/media' },

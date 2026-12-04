@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { currentSeason, getSeason } from '../../content/seasons';
-import { shopMaps } from '../../content/shop';
+import { shopMap, shopMaps, toShopMap, type ShopMap } from '../../content/shop';
 import { site } from '../../content/site';
 import { Footer } from '../components/Footer';
 
@@ -74,7 +74,7 @@ test('/shop: the hero and its steps, four cards with all they say, the notice, t
   const html = await shopPageHtml();
   assert.match(html, /<h1[^>]*>Field map shop<\/h1>/);
   assert.ok(html.includes('>Season 2027</p>'), 'the eyebrow');
-  assert.ok(html.includes('Printed field maps for the four Season 2027 missions. Prices in US dollars.'), 'the lead');
+  assert.ok(html.includes('Printed field maps for four Season 2027 missions. Prices in US dollars.'), 'the lead');
   assert.ok(html.includes('<h2 class="sr-only">How to order</h2>'));
   for (const step of [
     'Add the maps you need: $60 per map with its game items, $15 more per map for a frame.',
@@ -93,12 +93,12 @@ test('/shop: the hero and its steps, four cards with all they say, the notice, t
     [...html.matchAll(/data-shop-card="([a-z-]+)"/g)].map((match) => match[1]),
     shopMaps().map((map) => map.id),
   );
-  assert.equal(count(html, '<p>Printed map, 1.25 × 1.25 m</p>'), 3);
-  assert.equal(count(html, '<p>Printed map, 1.5 × 1.5 m</p>'), 1);
-  assert.equal(count(html, '<p>Includes: '), 4);
-  assert.equal(count(html, '<p>Frame (optional, $15 more per map): the wooden border that goes around the map.</p>'), 4);
-  assert.equal(count(html, '>$60 per map</span>'), 4);
-  assert.equal(count(html, '> · $75 with a frame</span>'), 4);
+  // what the organiser said, and nothing unconfirmed: no size, no list of game items, no description of the frame
+  assert.equal(count(html, '<p>The printed map with its game items.</p>'), 4);
+  assert.equal(count(html, '<p>Frame (optional): $15 more per map.</p>'), 4);
+  for (const unconfirmed of ['Printed map,', 'Includes:', ' × ', 'wooden', 'Frame (optional, ']) assert.ok(!html.includes(unconfirmed), unconfirmed);
+  // the price line: "$75 with a frame" never breaks across two lines
+  assert.equal(count(html, '>$60 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$75 with a frame</span></span>'), 4);
   assert.equal(count(html, '>Add map $60</button>'), 4);
   assert.equal(count(html, '>Add map with frame $75</button>'), 4);
   assert.ok(html.includes('aria-label="Add map $60: Fire Rescue field map, no frame"'));
@@ -116,14 +116,22 @@ test('/shop: the hero and its steps, four cards with all they say, the notice, t
     assert.ok(image.includes('sizes="20rem"'));
   }
   assert.ok(!/fetchpriority/i.test(html), 'no picture is preloaded');
+  assert.ok(!/oncontextmenu|onContextMenu/i.test(html), 'no right-click blocking');
   assert.equal(count(html, `<span aria-hidden="true" class="pointer-events-none absolute inset-0`), 4);
-  assert.equal(count(html, '>© MakeX Lebanon</span>'), 4);
+  // the watermark in two tones, so that it shows on every mat: a light fill, with a thin dark halo that shows on white
+  const marks = [...html.matchAll(/<span data-shop-watermark="" class="([^"]*)">© MakeX Lebanon<\/span>/g)].map((match) => match[1].split(' '));
+  assert.equal(marks.length, 4);
+  for (const classes of marks) {
+    assert.ok(classes.some((name) => /^text-white\/\d+$/.test(name)), 'a light fill');
+    const halo = classes.find((name) => name.startsWith('[text-shadow:'));
+    assert.ok(halo && /rgb\(5_8_15\//.test(halo), `a dark halo (ink-950): ${halo}`);
+  }
 
-  // the notice, under the maps and before "Your order"
+  // the notice, under the maps and before "Your order", in the organiser's terms (copying or printing)
   assert.match(html, /<h2 id="rights-heading"[^>]*>All rights reserved<\/h2>/);
   assert.ok(
     html.includes(
-      `© ${new Date().getFullYear()} MakeX Lebanon. The field maps are protected by copyright. Copying or reprinting a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.`,
+      `© ${new Date().getFullYear()} MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.`,
     ),
     'the notice',
   );
@@ -144,6 +152,29 @@ test('/shop: the hero and its steps, four cards with all they say, the notice, t
   }
 });
 
+test('a card: what the organiser said while a detail is not confirmed, the confirmed size, game items and frame once they are', async () => {
+  const { ShopCard } = await import('./ShopCard');
+  const draw = (map: ShopMap): string => {
+    const html = renderToStaticMarkup(createElement('ul', null, createElement(ShopCard, { map })));
+    // (the lines between the badges and the price)
+    const lines = /<div class="mt-3 space-y-2 [^"]*">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
+    return [...lines.matchAll(/<p>([^<]*)<\/p>/g)].map((match) => match[1]).join(' | ');
+  };
+  assert.equal(draw(shopMap('fire-fighter')), 'For the Fire Fighter category. | The printed map with its game items. | Frame (optional): $15 more per map.');
+  const confirmed = toShopMap({
+    id: 'fire-fighter',
+    categories: ['fire-fighter'],
+    size: '1.25 × 1.25 m',
+    includes: ['5 cubes (4 red, 1 yellow)', '5 letter towers (M, A, K, E, X)'],
+    frameText: 'the wooden border that goes around the map.',
+  });
+  assert.equal(
+    draw(confirmed),
+    'For the Fire Fighter category. | Printed map, 1.25 × 1.25 m | Includes: 5 cubes (4 red, 1 yellow) and 5 letter towers (M, A, K, E, X). | Frame (optional, $15 more per map): the wooden border that goes around the map.',
+  );
+  assert.equal(draw(toShopMap({ id: 'fire-chief', categories: ['fire-chief'], size: '1.5 × 1.5 m' })), 'For the Fire Chief category. | Printed map, 1.5 × 1.5 m | The printed map with its game items. | Frame (optional): $15 more per map.');
+});
+
 test('/shop: metadata with its own title, description, address and share card', async () => {
   const { metadata } = (await import('../app/shop/page')) as {
     metadata: { title: string; description: string; alternates: { canonical: string }; openGraph: { url: string; images: Array<{ url: string }> }; twitter: { images: Array<{ url: string }> } };
@@ -151,7 +182,7 @@ test('/shop: metadata with its own title, description, address and share card', 
   assert.equal(metadata.title, 'Field map shop');
   assert.equal(
     metadata.description,
-    'Order the printed field maps of the four Season 2027 missions (Fire Cadet, Fire Fighter, Fire Rescue and Fire Chief): $60 per map with the game items, $15 more per map with a frame. Send your order on WhatsApp.',
+    'Order the printed field maps of four Season 2027 missions (Fire Cadet, Fire Fighter, Fire Rescue and Fire Chief): $60 per map with the game items, $15 more per map with a frame. Send your order on WhatsApp.',
   );
   assert.equal(metadata.alternates.canonical, '/shop');
   assert.equal(metadata.openGraph.url, '/shop');
@@ -164,7 +195,7 @@ test('/kits: the Season 2027 maps first, then the categories, then the Season 20
   const html = renderToStaticMarkup(createElement(KitsPage));
   const teaser = html.indexOf('>Season 2027 field maps</h2>');
   assert.ok(teaser > 0 && teaser < html.indexOf('>What each category involves</h2>'), 'the block of the shop comes first');
-  assert.ok(html.includes('The printed field maps of the four Season 2027 missions: $60 per map with the game items, $15 more per map with a frame. Order them in our field map shop and send your order on WhatsApp.'));
+  assert.ok(html.includes('The printed field maps of four Season 2027 missions: $60 per map with the game items, $15 more per map with a frame. Order them in our field map shop and send your order on WhatsApp.'));
   const shopLink = linkTo(html, '/shop');
   assert.equal(shopLink?.text, 'Go to the field map shop');
   assert.ok(shopLink?.tag.includes('bg-white text-ink-900'), 'the secondary button (not white on brand-500)');
@@ -199,6 +230,12 @@ test('/season/2027 shows the block of the shop (plain category lines, no links t
   assert.ok(getSeason('2027')?.intro.endsWith('The categories are announced below. Their field maps are in our field map shop; the rules will follow.'));
   assert.ok(html.includes('Their field maps are in our field map shop; the rules will follow.'), 'the lead');
   assert.ok(!html.includes('revealed soon'), 'no "revealed soon"');
+  // the comment above the sentence says what it was, and makes it no launch condition (no TO CONFIRM)
+  const seasons = readFileSync(fromRoot('content/seasons.ts'), 'utf8');
+  const sentence = seasons.indexOf("'The categories are announced below. Their field maps are in our field map shop; the rules will follow.'");
+  const comment = seasons.slice(seasons.lastIndexOf("' +", sentence), sentence);
+  assert.ok(sentence > 0 && comment.includes('missions, fields and rules will be revealed soon'), comment);
+  assert.ok(!comment.includes('TO CONFIRM'), comment);
 
   const past = renderToStaticMarkup(await SeasonPage({ params: Promise.resolve({ year: '2026' }) }));
   assert.ok(past.includes('>Official field maps</h2>') && past.includes('Enquire about field maps'), 'the 2026 list');
@@ -217,13 +254,17 @@ test('/contact and the home page lead to the shop', async () => {
   assert.match(contact, /<a [^>]*href="\/shop"[^>]*>Go to the field map shop<svg/);
 
   const home = readFileSync(fromRoot('src/app/page.tsx'), 'utf8').replace(/\s+/g, ' ');
+  // (both never fetched ahead: prefetch.test.ts)
   const closing =
-    /Get in touch to learn how your school can take part, or to arrange mentor training\. The official field maps are in our\{' '\} (?:\{\/\*[^]*?\*\/\} )?<Link href="\/shop" className="([^"]*)" ?> field map shop <\/Link> \./.exec(home);
+    /Get in touch to learn how your school can take part, or to arrange mentor training\. The official field maps are in our\{' '\} (?:\{\/\*[^]*?\*\/\} )?<Link href="\/shop" prefetch=\{false\} className="([^"]*)" ?> field map shop <\/Link> \./.exec(home);
   assert.ok(closing, 'the closing sentence links to the shop');
   assert.ok(closing[1].includes('underline') && closing[1].includes('focus-visible:outline-white'), closing[1]);
   assert.ok(home.includes('One city. One alarm. Five ways to answer the call. The field maps are on sale; the rules will follow. For now, meet the categories.'));
-  assert.match(home, /<Button href="\/shop" variant="ghost"> Field map shop <\/Button>/);
+  assert.match(home, /<Button href="\/shop" variant="ghost" prefetch=\{false\}> Field map shop <\/Button>/);
   assert.ok(!home.includes('revealed soon'));
+  // the comment that says what the sentence was, with no launch condition left in it
+  assert.ok(home.includes('until the field map shop opened, this said that the missions, fields and rules were still to come'));
+  assert.ok(!/TO CONFIRM[^*]*field map/i.test(home), 'no launch condition');
 });
 
 test('sources: /shop is static; no page uses the short WhatsApp link; the simulators never import the shop; the store only in client islands', () => {
@@ -250,4 +291,14 @@ test('sources: /shop is static; no page uses the short WhatsApp link; the simula
   for (const file of ['src/shop/ShopCard.tsx', 'src/shop/ShopMapsTeaser.tsx', 'src/shop/cart.ts', 'src/shop/order-store.ts']) {
     assert.ok(!(texts.get(file) ?? '').startsWith("'use client'"), `${file} is not a client island`);
   }
+});
+
+test('globals.css: "Your order" stays in view from 1024 x 576; on /shop the field with the focus stays below the sticky header', () => {
+  // (what these rules do shows only in a real browser: measured in Chromium at 1280 x 595, 1366 x 613, 390 x 844,
+  // 1024 x 768 and 1440 x 900; a window of 1280 x 595 is a laptop at 150 % scaling)
+  const css = readFileSync(fromRoot('src/app/globals.css'), 'utf8');
+  assert.match(css, /@media \(width >= 64rem\) and \(height >= 36rem\) \{\s*\[data-shop-order\] \{\s*position: sticky;/);
+  assert.match(css, /\bhtml:has\(\[data-shop-order\]\) \{\s*scroll-padding-top: 6rem;\s*\}/);
+  // (the jumps to #order and #details take their room from that padding alone: the margin of :target would add to it)
+  assert.match(css, /\bhtml:has\(\[data-shop-order\]\) :target \{\s*scroll-margin-top: 0;\s*\}/);
 });

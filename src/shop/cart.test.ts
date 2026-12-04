@@ -11,7 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { getCategory } from '../../content/seasons';
-import { mapName, mapTitle, shop, shopMap, shopMaps, shopProducts, shopText, type ShopProductId } from '../../content/shop';
+import { cardLines, mapName, mapTitle, shop, shopMap, shopMaps, shopProducts, shopText, toShopMap, type ShopProductId } from '../../content/shop';
 import { site } from '../../content/site';
 import {
   LONG_LINK,
@@ -70,8 +70,9 @@ const CLEANING_BUYER: Buyer = {
   note: 'Line one\r\n\r\n\r\n\r\nLine two   with   spaces\nLine three',
 };
 
+// (the first line in the organiser's words: "duplicating or printing")
 const AGREE_AND_CLOSE = [
-  'I agree not to copy or reprint the maps (all rights reserved).',
+  'I accept that the maps must not be copied or printed (all rights reserved).',
   'Please confirm my order, and tell me how to pay and how I can get the maps.',
 ];
 
@@ -93,7 +94,7 @@ const EXAMPLE_MESSAGE = [
 ].join('\n');
 
 const EXAMPLE_LINK =
-  'https://wa.me/96178859898?text=*Field%20map%20order%20(Season%202027)*%0AHello%20MakeX%20Lebanon%2C%20I%20would%20like%20to%20order%3A%0A%0A1.%20Fire%20Cadet%20field%20map%3A%202%20maps%2C%20no%20frame%20(%24120)%0A2.%20Fire%20Rescue%20field%20map%3A%201%20map%2C%201%20with%20a%20frame%20(%2475)%0A%0A*Total%3A%20%24195*%20(3%20maps%2C%201%20frame)%0A%0AName%3A%20Rania%20Haddad%0ASchool%2C%20academy%20or%20club%3A%20Al%20Amal%20School%0ACity%20or%20area%3A%20Zahle%0ANote%3A%20We%20need%20them%20before%20the%20regional%20training.%0A%0AI%20agree%20not%20to%20copy%20or%20reprint%20the%20maps%20(all%20rights%20reserved).%0APlease%20confirm%20my%20order%2C%20and%20tell%20me%20how%20to%20pay%20and%20how%20I%20can%20get%20the%20maps.';
+  'https://wa.me/96178859898?text=*Field%20map%20order%20(Season%202027)*%0AHello%20MakeX%20Lebanon%2C%20I%20would%20like%20to%20order%3A%0A%0A1.%20Fire%20Cadet%20field%20map%3A%202%20maps%2C%20no%20frame%20(%24120)%0A2.%20Fire%20Rescue%20field%20map%3A%201%20map%2C%201%20with%20a%20frame%20(%2475)%0A%0A*Total%3A%20%24195*%20(3%20maps%2C%201%20frame)%0A%0AName%3A%20Rania%20Haddad%0ASchool%2C%20academy%20or%20club%3A%20Al%20Amal%20School%0ACity%20or%20area%3A%20Zahle%0ANote%3A%20We%20need%20them%20before%20the%20regional%20training.%0A%0AI%20accept%20that%20the%20maps%20must%20not%20be%20copied%20or%20printed%20(all%20rights%20reserved).%0APlease%20confirm%20my%20order%2C%20and%20tell%20me%20how%20to%20pay%20and%20how%20I%20can%20get%20the%20maps.';
 
 const SMALLEST_MESSAGE = [
   '*Field map order (Season 2027)*',
@@ -181,12 +182,12 @@ test('catalogue: four maps in the shop order, their facts taken from the Season 
     assert.deepEqual(map.platforms, [...new Set(categories.map((category) => category?.platform))]);
     assert.equal(map.picture, categories[0]?.simulator?.mat);
     assert.ok(map.picture.startsWith('/simulator/') && existsSync(fromRoot(path.join('public', map.picture))), `${map.picture} exists under public/`);
-    // the drafts of launch conditions L1 and L2 are filled in
-    assert.match(map.size, /\S/, `${product.id}: size`);
-    assert.ok(map.includes.length > 0 && map.includes.every((item) => /\S/.test(item)), `${product.id}: game items`);
-    assert.match(map.frameText, /\S/, `${product.id}: frame`);
+    // No size, game items or frame until the organiser confirms them: a wrong one would be a false claim about what
+    // is sold (README, "Details to add when the organiser confirms them"). Adding a confirmed one changes this pin.
+    for (const detail of ['size', 'includes', 'frameText']) {
+      assert.ok(!(detail in product) && !(detail in map), `${product.id}: no ${detail} yet`);
+    }
   }
-  assert.match(shopText.frameText, /\S/);
   // Fire Rescue: one map for two categories, which share the Fire Rescue picture
   const rescue = shopMap('fire-rescue');
   assert.deepEqual(rescue.ages, ['10–12 years', '13–15 years']);
@@ -214,24 +215,50 @@ test('catalogue: a map name is the words its categories share at the start, else
   assert.equal(shopText.card.forLine(['Alpha', 'Beta']), 'One field for Alpha and Beta.');
 });
 
-test('catalogue: the cards say what each map is, with "per map" prices', () => {
-  assert.deepEqual(
-    shopMaps().map((map) => [shopText.card.size(map.size), shopText.card.includes(map.includes)]),
-    [
-      ['Printed map, 1.25 × 1.25 m', 'Includes: the fire, 4 rescue items (water, cat, person, equipment) and 3 obstacles (Road Closed, Fallen Tree, Broken Vehicle).'],
-      ['Printed map, 1.25 × 1.25 m', 'Includes: 5 cubes (4 red, 1 yellow) and 5 letter towers (M, A, K, E, X).'],
-      ['Printed map, 1.25 × 1.25 m', 'Includes: 4 water towers, 4 buckets, 4 people and 4 rescue towers.'],
-      ['Printed map, 1.5 × 1.5 m', 'Includes: the wooden wall panels of the maze and the red fire target.'],
-    ],
-  );
-  assert.equal(shopText.card.frame(shopText.frameText), 'Frame (optional, $15 more per map): the wooden border that goes around the map.');
-  assert.deepEqual([shopText.card.price, shopText.card.priceWithFrame], ['$60 per map', ' · $75 with a frame']);
+test('catalogue: while a map has no size, game items or frame, its card says only what the organiser said', () => {
+  const said = ['The printed map with its game items.', 'Frame (optional): $15 more per map.'];
+  for (const map of shopMaps()) assert.deepEqual(cardLines(map), [map.forLine, ...said], map.id);
+  assert.deepEqual(cardLines(shopMap('fire-rescue')), ['One field for Fire Rescue Junior and Fire Rescue Senior.', ...said]);
+  // an empty text or list is no detail
+  assert.deepEqual(cardLines({ forLine: 'For the Fire Cadet category.', size: '', includes: [], frameText: '' }), ['For the Fire Cadet category.', ...said]);
+  assert.deepEqual([shopText.card.withItems, shopText.card.frameOptional], said);
+});
+
+test('catalogue: once the organiser confirms a size, the game items or the frame, the map carries it and its card says it', () => {
+  // (the drafts kept in content/shop.ts, as an example: they are not confirmed)
+  const confirmed = toShopMap({
+    id: 'fire-cadet',
+    categories: ['fire-cadet'],
+    size: '1.25 × 1.25 m',
+    includes: ['the fire', '4 rescue items (water, cat, person, equipment)', '3 obstacles (Road Closed, Fallen Tree, Broken Vehicle)'],
+    frameText: 'the wooden border that goes around the map.',
+  });
+  assert.equal(confirmed.title, 'Fire Cadet field map', 'the rest comes from the category, as for every map');
+  assert.deepEqual(cardLines(confirmed), [
+    'For the Fire Cadet category.',
+    'Printed map, 1.25 × 1.25 m',
+    'Includes: the fire, 4 rescue items (water, cat, person, equipment) and 3 obstacles (Road Closed, Fallen Tree, Broken Vehicle).',
+    'Frame (optional, $15 more per map): the wooden border that goes around the map.',
+  ]);
+  // one detail at a time: the others keep the organiser's words
+  const forLine = 'For the Fire Chief category.';
+  assert.deepEqual(cardLines({ forLine, size: '1.5 × 1.5 m' }), [forLine, 'Printed map, 1.5 × 1.5 m', 'The printed map with its game items.', 'Frame (optional): $15 more per map.']);
+  assert.deepEqual(cardLines({ forLine, includes: ['4 buckets', '4 people'] }), [forLine, 'Includes: 4 buckets and 4 people.', 'Frame (optional): $15 more per map.']);
+  assert.deepEqual(cardLines({ forLine, frameText: 'a wooden border.' }), [forLine, 'The printed map with its game items.', 'Frame (optional, $15 more per map): a wooden border.']);
+  // a detail that is not set is not on the map at all
+  const sizeOnly = toShopMap({ id: 'fire-chief', categories: ['fire-chief'], size: '1.5 × 1.5 m' });
+  assert.deepEqual([sizeOnly.size, 'includes' in sizeOnly, 'frameText' in sizeOnly], ['1.5 × 1.5 m', false, false]);
+});
+
+test('catalogue: the price line, the buttons and the description, with "per map" prices', () => {
+  // (the card keeps "$75 with a frame" on one line: ShopCard)
+  assert.deepEqual([shopText.card.price, shopText.card.priceWithFrame], ['$60 per map', '$75 with a frame']);
   assert.deepEqual([shopText.card.add, shopText.card.addWithFrame], ['Add map $60', 'Add map with frame $75']);
   assert.equal(shopText.card.addLabel('Fire Cadet field map'), 'Add map $60: Fire Cadet field map, no frame');
   assert.equal(shopText.card.addWithFrameLabel('Fire Cadet field map'), 'Add map with frame $75: Fire Cadet field map');
   assert.equal(
     shopText.page.description(shopMaps().map((map) => map.name)),
-    'Order the printed field maps of the four Season 2027 missions (Fire Cadet, Fire Fighter, Fire Rescue and Fire Chief): $60 per map with the game items, $15 more per map with a frame. Send your order on WhatsApp.',
+    'Order the printed field maps of four Season 2027 missions (Fire Cadet, Fire Fighter, Fire Rescue and Fire Chief): $60 per map with the game items, $15 more per map with a frame. Send your order on WhatsApp.',
   );
 });
 
@@ -537,14 +564,28 @@ test('validation: the cleaned name needs two characters; nothing else is ever an
 
 // ---- 9. to 12. the message and its link
 
-test('message: the three golden messages of the design, character for character (with the agreement line)', () => {
+test('message: the three golden messages, character for character, with the line that accepts the rights', () => {
   assert.equal(orderMessage(EXAMPLE_CART, EXAMPLE_BUYER), EXAMPLE_MESSAGE);
   assert.equal(orderMessage(SMALLEST_CART, { ...NO_BUYER, name: 'Karim' }), SMALLEST_MESSAGE);
   assert.equal(orderMessage(CLEANING_CART, CLEANING_BUYER), CLEANING_MESSAGE);
-  assert.deepEqual([EXAMPLE_MESSAGE.length, SMALLEST_MESSAGE.length, CLEANING_MESSAGE.length], [481, 308, 443]);
+  assert.deepEqual([EXAMPLE_MESSAGE.length, SMALLEST_MESSAGE.length, CLEANING_MESSAGE.length], [494, 321, 456]);
   // the agreement line comes right before the closing sentence
   assert.ok(EXAMPLE_MESSAGE.endsWith(`\n\n${AGREE_AND_CLOSE.join('\n')}`));
   assert.deepEqual([shopText.message.agree, shopText.message.close], AGREE_AND_CLOSE);
+  // no size and no game items in the message: only the maps, the frames and the amounts
+  for (const message of [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE]) assert.ok(!/ × |Includes|game items/.test(message));
+});
+
+test('rights: the notice, the line by Send and the line of the message say "copied or printed", in the organiser\'s terms', () => {
+  assert.equal(shopText.rightsHeading, 'All rights reserved');
+  assert.equal(
+    shopText.rightsNotice(2026, 'MakeX Lebanon'),
+    '© 2026 MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.',
+  );
+  assert.equal(shopText.send.accept, 'By sending your order, you accept that the maps must not be copied or printed.');
+  assert.equal(shopText.message.agree, 'I accept that the maps must not be copied or printed (all rights reserved).');
+  assert.equal(shopText.card.watermark('MakeX Lebanon'), '© MakeX Lebanon');
+  for (const text of [shopText.rightsNotice(2026, 'MakeX Lebanon'), shopText.send.accept, shopText.message.agree]) assert.ok(!/reprint/i.test(text), text);
 });
 
 test('message: pure ASCII but for the buyer\'s own words', () => {
@@ -568,11 +609,12 @@ test('link: wa.me with the number of site.contact.phoneHref and the message enco
   }
   const href = whatsappUrl(PHONE, EXAMPLE_MESSAGE);
   assert.equal(href, EXAMPLE_LINK);
-  assert.equal(href.length, 736);
+  assert.equal(href.length, 753);
   assert.ok(href.includes('?text=*Field%20map%20order'), 'the * of the bold is kept');
   assert.ok(href.includes('%0AHello'), 'a line feed is %0A');
-  assert.equal(whatsappUrl(PHONE, SMALLEST_MESSAGE).length, 485);
-  assert.equal(whatsappUrl(PHONE, CLEANING_MESSAGE).length, 676);
+  assert.ok(href.includes('%0A%0AI%20accept%20that%20the%20maps%20must%20not%20be%20copied%20or%20printed%20(all%20rights%20reserved).%0APlease'));
+  assert.equal(whatsappUrl(PHONE, SMALLEST_MESSAGE).length, 502);
+  assert.equal(whatsappUrl(PHONE, CLEANING_MESSAGE).length, 693);
 });
 
 test('bounds: the largest orders stay within 950 characters and 5,500 link characters; long links are told apart', () => {
@@ -596,7 +638,7 @@ test('bounds: the largest orders stay within 950 characters and 5,500 link chara
     assert.ok(href.length <= 5_500, `${label}: a link of ${href.length}`);
     assert.match(message, /\*Total: \$29,700\* \(396 maps, 396 frames\)/);
   }
-  assert.equal(Array.from(orderMessage(WORST_CART, full('W'))).length, 892);
+  assert.equal(Array.from(orderMessage(WORST_CART, full('W'))).length, 905);
   // against LONG_LINK (Arabic with a space every sixth letter, as in the design)
   assert.equal(LONG_LINK, 1_900);
   const arabic = (count: number): string => Array.from({ length: count }, (_, i) => (i % 6 === 5 ? ' ' : 'ب')).join('');
@@ -607,7 +649,7 @@ test('bounds: the largest orders stay within 950 characters and 5,500 link chara
   assert.equal(isLongLink(link(EXAMPLE_CART, { name: arabic(10), school: arabic(15), city: arabic(5), note: arabic(160) })), false);
   assert.equal(isLongLink(link(fourLines, { name: arabic(10), school: arabic(15), city: arabic(5), note: arabic(100) })), false);
   const long = link(fourLines, { name: arabic(20), school: arabic(30), city: arabic(10), note: arabic(160) });
-  assert.equal(long.length, 2_043);
+  assert.equal(long.length, 2_060);
   assert.equal(isLongLink(long), true);
   assert.equal(isLongLink('x'.repeat(1_900)), false);
   assert.equal(isLongLink('x'.repeat(1_901)), true);

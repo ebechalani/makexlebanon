@@ -100,7 +100,8 @@ export function OrderLines() {
                 <span className="font-semibold text-ink-900">{title}</span>
                 <span className="font-semibold tabular-nums text-ink-900">{formatDollars(lineTotal(line))}</span>
               </div>
-              <div className="mt-2 flex items-center justify-between gap-2">
+              {/* (wraps: in a window of 320 px, Remove goes under the steppers instead of widening the page) */}
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <div role="group" aria-label={words.mapsGroup(title)} className="flex items-center gap-1">
                   <span aria-hidden="true" className="w-14 text-sm text-ink-600">
                     {words.maps}

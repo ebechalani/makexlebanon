@@ -287,7 +287,7 @@ The organiser asked: "On the website add a section to purchase the maps 60$ per 
 items. (Frame seperate +15$) When clicking on an item it will be added to the cart and checkout by
 sending the info directly to me via whatsapp i confirm and ask to make the paiment".
 
-`/shop` sells the printed field maps of the four Season 2027 missions — Fire Cadet, Fire Fighter,
+`/shop` sells the printed field maps of four Season 2027 missions — Fire Cadet, Fire Fighter,
 Fire Rescue (one field for Fire Rescue Junior and Fire Rescue Senior) and Fire Chief — at **$60
 per map with its game items, and $15 more per map with a frame**. A click on "Add map" or "Add map
 with frame" puts the map in "Your order". The buyer writes a name (the school, the city and a note
@@ -372,14 +372,14 @@ the page exactly as the link carries it, under the line "In WhatsApp, the words 
 signs show in bold.". **The buyer can change the message in WhatsApp before pressing Send**, so
 check every order's lines and total against the prices before confirming it.
 
-As the organiser asked ('Add all right reserved restriction of duplicating or printing the map'),
-and in the organiser's terms, copying and printing, the shop shows an 'All rights reserved' notice
-under the maps ('© <year> MakeX Lebanon. The field maps are protected by copyright. Copying,
+As the organiser asked ("Add all right reserved restriction of duplicating or printing the map"),
+and in the organiser's terms, copying and printing, the shop shows an "All rights reserved" notice
+under the maps ("© <year> MakeX Lebanon. The field maps are protected by copyright. Copying,
 reproducing or printing a map, in whole or in part, is not allowed without written permission from
-MakeX Lebanon.'), a light '© MakeX Lebanon' watermark on each picture (white letters with a thin
+MakeX Lebanon."), a light "© MakeX Lebanon" watermark on each picture (white letters with a thin
 dark edge, so that it shows on white, on black lines and on colours; drawn in CSS: the image files
-are unchanged), the line 'By sending your order, you accept that the maps must not be copied or
-printed.' by the WhatsApp button, and the buyer's line in the message. The watermark is drawn over
+are unchanged), the line "By sending your order, you accept that the maps must not be copied or
+printed." by the WhatsApp button, and the buyer's line in the message. The watermark is drawn over
 the pictures only: the full-size mats stay public, because the simulators load them.
 
 **Why there is no "Shop" item at the top of the menu.** The header must stay on one line (see "If
@@ -415,8 +415,13 @@ Other questions for the organiser (none of them keeps the shop closed):
 - **Q1. Delivery or pick-up, and how long it takes.** The shop promises neither: it says that the
   organiser confirms the order, explains how to pay and agrees delivery or pick-up on WhatsApp,
   and the message asks "how I can get the maps". Is that right?
-- **Q2. The 2026 maps.** Are they still sold? `/kits` keeps their list, with a WhatsApp enquiry
-  link, and says nothing about availability.
+- **Q2. The 2026 maps.** Are they still sold? Two pages say they are, as before the shop: `/kits`
+  ("Printed competition mats of the 2026 season, sold to participating schools and academies.",
+  with "Ask about a 2026 map on WhatsApp") and `/season/2026` ("Printed competition mats, sold to
+  participating schools and teams. Contact us to place an order.", with "Enquire about field
+  maps"); the field-map card of `/contact` adds "For an older map, email or call us.". If they are
+  no longer sold, change those sentences (`src/app/kits/page.tsx`, `src/app/season/[year]/page.tsx`,
+  `src/app/contact/page.tsx`) and the tests that pin them (`src/shop/shop-site.test.ts`).
 - **Q3. Fire Chief's platform.** "mBot2" is still to confirm in `content/seasons.ts` (see "Things
   left to fill in"), and its card shows it.
 - **Q4. The two sentences that replaced "revealed soon".** The Season 2027 introduction and the

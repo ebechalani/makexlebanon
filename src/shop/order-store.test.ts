@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STORAGE_KEY, serializeCart, type Cart } from './cart';
-import { createOrderStore } from './order-store';
+import { createOrderStore, orderStore } from './order-store';
 
 /** A storage that counts its writes. */
 function fakeStorage(initial?: Cart) {
@@ -156,4 +156,29 @@ test('without storage (blocked site data) the store works and remembers nothing'
   const fragile = createOrderStore(() => throwing, new EventTarget());
   assert.doesNotThrow(() => fragile.update((cart) => [...cart, { product: 'fire-cadet', maps: 1, frames: 0 }]));
   assert.deepEqual(fragile.getSnapshot(), [{ product: 'fire-cadet', maps: 1, frames: 0 }]);
+});
+
+test('blocked site data in a browser (reading window.sessionStorage throws): the shop store works and remembers nothing', () => {
+  // (the store of the page itself, which reads the tab's storage only when it is first read: here, with a window
+  // whose sessionStorage throws as Chrome and Safari do when site data is blocked)
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const blocked = Object.defineProperty({}, 'sessionStorage', {
+    get() {
+      throw new DOMException('Access is denied for this document.', 'SecurityError');
+    },
+  });
+  Object.defineProperty(globalThis, 'window', { value: blocked, configurable: true, writable: true });
+  try {
+    const first = orderStore.subscribe(() => {});
+    assert.deepEqual(orderStore.getSnapshot(), []);
+    orderStore.update((cart) => [...cart, ...TWO_CADETS]);
+    assert.deepEqual(orderStore.getSnapshot(), TWO_CADETS);
+    first();
+    const again = orderStore.subscribe(() => {});
+    assert.deepEqual(orderStore.getSnapshot(), [], 'nothing was kept');
+    again();
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'window', before);
+    else delete (globalThis as Record<string, unknown>).window;
+  }
 });

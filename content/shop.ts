@@ -146,9 +146,6 @@ const lineFramesWords = (n: number): string => (n === 0 ? 'no frame' : `${n} wit
 
 /** Every word of the shop: the page, the cards, the order, the form, the message, and the teaser of /kits and /season/2027. */
 export const shopText = {
-  maps: mapsWords,
-  frames: framesWords,
-  lineFrames: lineFramesWords,
   /** "$60 per map with the game items, $15 more per map with a frame" (the description, the teaser, /contact) */
   prices: PRICES,
 
@@ -156,9 +153,9 @@ export const shopText = {
     title: 'Field map shop',
     /** the metadata description, with the maps' names */
     description: (names: readonly string[]): string =>
-      `Order the printed field maps of the ${numberWord(names.length)} Season ${shop.season} missions (${andList(names)}): ${PRICES}. Send your order on WhatsApp.`,
+      `Order the printed field maps of ${numberWord(names.length)} Season ${shop.season} missions (${andList(names)}): ${PRICES}. Send your order on WhatsApp.`,
     eyebrow: `Season ${shop.season}`,
-    lead: `Printed field maps for the ${MAP_COUNT} Season ${shop.season} missions. Prices in US dollars.`,
+    lead: `Printed field maps for ${MAP_COUNT} Season ${shop.season} missions. Prices in US dollars.`,
     stepsHeading: 'How to order',
     steps: [
       `Add the maps you need: ${MAP_PRICE} per map with its game items, ${FRAME_PRICE} more per map for a frame.`,
@@ -302,7 +299,7 @@ export const shopText = {
   /** The block of /kits and /season/2027 (src/shop/ShopMapsTeaser.tsx); its eyebrow is the page's. */
   teaser: {
     title: `Season ${shop.season} field maps`,
-    lead: `The printed field maps of the ${MAP_COUNT} Season ${shop.season} missions: ${PRICES}. Order them in our field map shop and send your order on WhatsApp.`,
+    lead: `The printed field maps of ${MAP_COUNT} Season ${shop.season} missions: ${PRICES}. Order them in our field map shop and send your order on WhatsApp.`,
     /** one plain line per category (never a link) */
     category: (name: string, ageRange: string): string => `${name}, ${ageRange}`,
     button: 'Go to the field map shop',

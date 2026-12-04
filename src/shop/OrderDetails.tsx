@@ -52,6 +52,7 @@ export function OrderDetails() {
   // (whether the message is shown: its control then reads "Hide the WhatsApp message")
   const [previewOpen, setPreviewOpen] = useState(false);
   const nameField = useRef<HTMLInputElement>(null);
+  const sentPanel = useRef<HTMLDivElement>(null);
   const sentHeading = useRef<HTMLHeadingElement>(null);
   const focusSentHeading = useRef(false);
 
@@ -63,11 +64,15 @@ export function OrderDetails() {
   const sent = sentMessage === message;
 
   // The after-send panel's heading takes the focus once, right after a send (not when the panel
-  // comes back because a field was changed back to what was sent).
+  // comes back because a field was changed back to what was sent). The whole panel is scrolled into
+  // view first, only as far as needed: a focus alone scrolls only when the heading is off the screen,
+  // and Send pressed low on the screen left "Open WhatsApp again" below it.
   useEffect(() => {
     if (!focusSentHeading.current) return;
     focusSentHeading.current = false;
-    if (sent) sentHeading.current?.focus();
+    if (!sent) return;
+    sentPanel.current?.scrollIntoView({ block: 'nearest' });
+    sentHeading.current?.focus({ preventScroll: true });
   });
 
   if (cart.length === 0) return null;
@@ -206,7 +211,7 @@ export function OrderDetails() {
       </p>
 
       {sent ? (
-        <div data-shop-sent="" className="mt-3 rounded-lg bg-emerald-50 p-4 ring-1 ring-inset ring-emerald-200">
+        <div ref={sentPanel} data-shop-sent="" className="mt-3 rounded-lg bg-emerald-50 p-4 ring-1 ring-inset ring-emerald-200">
           <h3 ref={sentHeading} tabIndex={-1} className="text-base text-ink-900">
             {shopText.sent.heading}
           </h3>
