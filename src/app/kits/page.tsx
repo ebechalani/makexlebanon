@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
 import { kits } from '@content/outreach';
 import { currentSeason } from '@content/seasons';
+import { shopText } from '@content/shop';
 import { site } from '@content/site';
 import { PageHero } from '@/components/PageHero';
 import { Badge, Button, ExternalIcon, Section, SectionHeading } from '@/components/ui';
+import { whatsappUrl } from '@/shop/cart';
+import { ShopMapsTeaser } from '@/shop/ShopMapsTeaser';
 
 export const metadata: Metadata = {
   title: 'Competition kits',
@@ -13,6 +16,8 @@ export const metadata: Metadata = {
 
 export default function KitsPage() {
   const maps = currentSeason.categories.filter((c) => c.hasMap);
+  // (the maps of an older season are not in the field map shop: a WhatsApp enquiry, with its text written in)
+  const enquiry = whatsappUrl(site.contact.phoneHref, shopText.kitsEnquiry(currentSeason.year));
 
   return (
     <>
@@ -22,6 +27,9 @@ export default function KitsPage() {
         lead="What each category involves, and how schools and academies equip a team."
         breadcrumbs={[{ label: 'Home', href: '/' }, { label: 'Competition kits' }]}
       />
+
+      {/* the Season 2027 maps, and the way to the field map shop */}
+      <ShopMapsTeaser eyebrow="Order" />
 
       <Section>
         <SectionHeading
@@ -51,9 +59,9 @@ export default function KitsPage() {
 
       <Section className="bg-slate-50">
         <SectionHeading
-          eyebrow="Order"
-          title="Official field maps"
-          lead="Printed competition mats for the current season, sold to participating schools and academies."
+          eyebrow={`Season ${currentSeason.year}`}
+          title={`Season ${currentSeason.year} field maps`}
+          lead={`Printed competition mats of the ${currentSeason.year} season, sold to participating schools and academies.`}
         />
 
         <div className="mt-10 overflow-x-auto">
@@ -85,12 +93,12 @@ export default function KitsPage() {
 
         <div className="mt-8 flex flex-wrap gap-3">
           <a
-            href={site.contact.whatsapp}
+            href={enquiry}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-600"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-800"
           >
-            Order on WhatsApp
+            {`Ask about a ${currentSeason.year} map on WhatsApp`}
             <ExternalIcon />
           </a>
           <Button href="/contact" variant="secondary">

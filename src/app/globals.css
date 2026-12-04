@@ -92,6 +92,54 @@
   }
 }
 
+@layer components {
+  /* Field map shop (/shop): on a computer screen tall enough for it, "Your order" stays in view while the
+     buyer scrolls. Only its list of lines scrolls, so the totals and "Continue: your details" stay visible.
+     Nothing with a form field is ever inside a scrolling box. From 576 px tall: a laptop at 150 % scaling
+     gives a window of about 1280 x 595, where an added map must show in "Your order" without scrolling. */
+  @media (width >= 64rem) and (height >= 36rem) {
+    [data-shop-order] {
+      position: sticky;
+      top: 6rem; /* clears the 80 px sticky header */
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100dvh - 7.5rem);
+    }
+    [data-shop-order] > * {
+      flex-shrink: 0;
+    }
+    [data-shop-order] > [data-shop-lines] {
+      flex-shrink: 1;
+      min-height: 0;
+      overflow-y: auto;
+      /* a soft shadow where lines are hidden above or below: macOS and iPad hide the scroll bar */
+      background:
+        linear-gradient(#fff 30%, #fff0) top / 100% 2rem no-repeat local,
+        linear-gradient(#fff0, #fff 70%) bottom / 100% 2rem no-repeat local,
+        radial-gradient(farthest-side at 50% 0, #0a10202e, #0a102000) top / 100% 0.75rem no-repeat scroll,
+        radial-gradient(farthest-side at 50% 100%, #0a10202e, #0a102000) bottom / 100% 0.75rem no-repeat scroll;
+    }
+  }
+
+  /* Field map shop, at every width: the browser keeps the field that has the focus below the sticky header
+     (when Shift+Tab goes back up, for example), as it does for the jumps to #order and #details. Those jumps
+     take their room from this padding, not from the :target margin, which would add to it. */
+  html:has([data-shop-order]) {
+    scroll-padding-top: 6rem;
+  }
+  html:has([data-shop-order]) :target {
+    scroll-margin-top: 0;
+  }
+
+  /* Field map shop, below 1024 px: while the bar with the order's summary is shown at the bottom of the
+     screen, the browser keeps the field that has the focus above it. */
+  @media (width < 64rem) {
+    html:has([data-shop-bar='shown']) {
+      scroll-padding-bottom: 6rem;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

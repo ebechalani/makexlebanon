@@ -56,9 +56,10 @@ test('menu: "Simulator" links to /simulator, between Training and Videos; Traini
   const simulator = nav.find((item) => item.label === 'Simulator');
   assert.equal(simulator?.href, '/simulator');
   const training = nav.find((item) => item.label === 'Training');
+  // (and the field map shop, which has no item of its own: README, "If you change the site header")
   assert.deepEqual(
     training?.children?.map((child) => child.href),
-    ['/training', '/workshops', '/kits'],
+    ['/training', '/workshops', '/kits', '/shop'],
   );
   // (no line of the menu leads to a simulator but "Simulator" and its dropdown)
   for (const item of nav) {
@@ -344,7 +345,7 @@ test('README: the Simulator menu and the Simulator page as they are - a group pe
   for (const old of ['max-w-sm', '"Season 2026", then "Season 2027"', 'childrenOnOneLine', 'menuLabel']) assert.ok(!readme.includes(old), old);
 });
 
-test('menu: the other items and their dropdowns are as before', () => {
+test('menu: the other items and their dropdowns are as before (Training also leads to the field map shop)', () => {
   assert.deepEqual(
     nav.filter((item) => item.label !== 'Simulator'),
     [
@@ -373,6 +374,8 @@ test('menu: the other items and their dropdowns are as before', () => {
           { label: 'Training & hints', href: '/training' },
           { label: 'Workshops & events', href: '/workshops' },
           { label: 'Competition kits', href: '/kits' },
+          // (never fetched ahead: src/shop/prefetch.test.ts)
+          { label: 'Field map shop', href: '/shop', prefetch: false },
         ],
       },
       { label: 'Videos', href: '/media' },
@@ -810,7 +813,11 @@ test('menu on a computer: the Simulator dropdown shows "All simulators" and a ro
     `<div class="invisible absolute left-0 top-full pt-2 opacity-0 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 w-56"><ul class="overflow-hidden rounded-lg bg-white py-1.5 shadow-xl ring-1 ring-black/5">${lines}</ul></div></div>`;
   assert.ok(itemOf('Seasons').endsWith(box(line('Season 2027 — Fire Rescue ✨', '/season/2027') + line('Season 2026 — Capelli Sport', '/season/2026'))), itemOf('Seasons'));
   assert.ok(itemOf('Competitions').endsWith(box(line('National', '/competitions/national') + line('International', '/competitions/international'))));
-  assert.ok(itemOf('Training').endsWith(box(line('Training &amp; hints', '/training') + line('Workshops &amp; events', '/workshops') + line('Competition kits', '/kits'))));
+  assert.ok(
+    itemOf('Training').endsWith(
+      box(line('Training &amp; hints', '/training') + line('Workshops &amp; events', '/workshops') + line('Competition kits', '/kits') + line('Field map shop', '/shop')),
+    ),
+  );
   for (const label of ['Seasons', 'Competitions', 'Training']) assert.ok(!itemOf(label).includes('group/sub'), label);
 });
 
@@ -1026,7 +1033,7 @@ test('Fire Cadet: the first category of Season 2027 has a simulator (the mTiny),
     mat: '/simulator/fire-cadet/mat.webp',
   });
   // no rules file is published for this category yet (the Rules window of the simulator tells the rules),
-  // and no official printed map is said to exist: neither is added for the simulator
+  // and the printed map is sold in the field map shop (content/shop.ts), not through `hasMap`
   assert.equal(cadet.downloads, undefined);
   assert.equal(cadet.hasMap, undefined);
   // the mTiny has no line sensor: the mat has one picture only, the one that is shown
@@ -1055,7 +1062,8 @@ test('Fire Fighter: the second category of Season 2027 has a simulator (the mBot
   });
   // no rules file is published for this category: its scoring is a proposal the organiser has not confirmed, and
   // whether the website may publish the file is still a question for the organiser (the simulator's Rules window
-  // tells the rules). No official printed map is said to exist either. The source says why.
+  // tells the rules). The printed map is sold in the field map shop (content/shop.ts), not through `hasMap`. The
+  // source says why there is no file.
   assert.equal(fighter.downloads, undefined);
   assert.equal(fighter.hasMap, undefined);
   const source = readFileSync(fromRoot('content/seasons.ts'), 'utf8');
@@ -1915,7 +1923,7 @@ test('Simulator page: after the seasons, a part of its own for Robot en fête 20
   assert.ok(markup.includes('>Simulateur Tri d’entrepôt</h3>') && markup.includes('>Simulateur Logistique intelligente</h3>') && markup.includes('>À propos de Robot en fête 2027<'));
 });
 
-test('sitemap: the page of Robot en fête 2027 and its two simulators, Tri d’entrepôt then Logistique intelligente, after the seasons, each once - 48 addresses in all', async () => {
+test('sitemap: the page of Robot en fête 2027 and its two simulators, Tri d’entrepôt then Logistique intelligente, after the seasons, each once - 49 addresses in all', async () => {
   const { default: sitemap } = (await import('../../app/sitemap')) as { default: () => Array<{ url: string; priority?: number }> };
   const entries = sitemap().map((entry) => [entry.url.slice(site.url.length), entry.priority]);
   assert.deepEqual(entries.slice(-3), [
@@ -1925,8 +1933,10 @@ test('sitemap: the page of Robot en fête 2027 and its two simulators, Tri d’e
   ]);
   const urls = entries.map(([url]) => url);
   assert.equal(urls.length, new Set(urls).size, 'no address twice');
-  // (46 before Logistique intelligente, 47 before the Drone: each brought its page as the one new address)
-  assert.equal(urls.length, 48);
+  // (46 before Logistique intelligente, 47 before the Drone, 48 before the field map shop: each brought its page as
+  // the one new address)
+  assert.equal(urls.length, 49);
+  assert.ok(urls.includes('/shop'), 'the field map shop');
 });
 
 test('README: the section of Tri d’entrepôt (Robot en fête 2027), after Warehouse Sort\'s and before Logistique intelligente\'s - its two addresses, its entry outside the seasons, the six examples, the five questions - and every place that counts the games', () => {

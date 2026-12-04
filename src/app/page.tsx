@@ -319,14 +319,22 @@ function FireRescueTeaser() {
               Season 2027 · Just announced
             </p>
             <h2 className="text-3xl text-white sm:text-4xl">🔥 Fire Rescue Challenge</h2>
+            {/* (until the field map shop opened, this said that the missions, fields and rules
+                were still to come; now the maps are on sale and only the rules are to come) */}
             <p className="mt-4 text-lg leading-relaxed text-white/70 text-pretty">
-              One city. One alarm. Five ways to answer the call. Missions, fields and rules
-              will be revealed soon — for now, meet the categories.
+              One city. One alarm. Five ways to answer the call. The field maps are on sale; the
+              rules will follow. For now, meet the categories.
             </p>
           </div>
-          <Button href={`/season/${upcomingSeason.slug}`} variant="ghost">
-            Season 2027 page
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button href={`/season/${upcomingSeason.slug}`} variant="ghost">
+              Season 2027 page
+            </Button>
+            {/* (never fetched ahead: the shop's script stays on the shop; NavLink in content/site.ts) */}
+            <Button href="/shop" variant="ghost" prefetch={false}>
+              Field map shop
+            </Button>
+          </div>
         </div>
 
         {/* (five categories: two rows of three and two on a laptop, one row on a wide screen) */}
@@ -613,8 +621,17 @@ function ClosingCta() {
           Bring your students to the next MakeX Lebanon season
         </h2>
         <p className="mx-auto mt-4 max-w-xl text-brand-50/85 text-pretty">
-          Get in touch to learn how your school can take part, order official field maps, or
-          arrange mentor training.
+          Get in touch to learn how your school can take part, or to arrange mentor training. The
+          official field maps are in our{' '}
+          {/* (a white outline: the site's brand-500 one does not show on this gradient; never fetched ahead, as above) */}
+          <Link
+            href="/shop"
+            prefetch={false}
+            className="font-semibold text-white underline underline-offset-4 hover:no-underline focus-visible:outline-white"
+          >
+            field map shop
+          </Link>
+          .
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
           <Button href="/contact" variant="secondary">

@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { nav, site } from '@content/site';
+import { nav, shopLink, site, type NavLink } from '@content/site';
 import { Container, ExternalIcon } from './ui';
 
 export function Footer() {
@@ -26,10 +26,14 @@ export function Footer() {
             <ul className="mt-2 text-sm">
               {nav
                 .filter((item) => item.href !== '/')
+                // (the field map shop has no top-level item: its line comes after Training)
+                .flatMap((item): Array<Pick<NavLink, 'label' | 'href' | 'prefetch'>> => (item.href === '/training' ? [item, shopLink] : [item]))
                 .map((item) => (
                   <li key={item.href}>
+                    {/* (prefetch: see NavLink) */}
                     <Link
                       href={item.href}
+                      prefetch={item.prefetch}
                       className="inline-flex min-h-9 items-center py-1.5 transition-colors hover:text-brand-300"
                     >
                       {item.label}

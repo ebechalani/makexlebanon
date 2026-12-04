@@ -9,7 +9,9 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test:sim": "tsx --test \"src/simulator/**/*.test.ts\""
+    "test:sim": "tsx --test \"src/simulator/**/*.test.ts\"",
+    "test:shop": "tsx --test \"src/shop/**/*.test.ts\"",
+    "test": "npm run test:sim && npm run test:shop"
   },
   "dependencies": {
     "blockly": "^13.4.0",

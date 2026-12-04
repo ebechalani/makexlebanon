@@ -26,6 +26,8 @@ Other commands:
 | `npm run build` | Production build — run this before deploying |
 | `npm run typecheck` | Checks for mistakes without building |
 | `npm run test:sim` | Runs the simulator's own tests — see "The Fire Rescue simulators" below |
+| `npm run test:shop` | Runs the field map shop's tests — see "The field map shop" below |
+| `npm test` | Runs all the tests: the simulator's and the field map shop's |
 
 > **Known dev-only quirk:** the browser-tab icon and the social share image are generated
 > images. They render correctly in `npm run build` and on Vercel, but return a 500 in
@@ -199,7 +201,7 @@ They appear automatically on:
 
 ## Editing text, categories and contact details
 
-Three files hold all the content:
+The content lives in these files:
 
 ### `content/site.ts`
 
@@ -208,8 +210,8 @@ navigation menu.
 
 ### `content/seasons.ts`
 
-Seasons, categories, age ranges, descriptions, field-map prices, downloadable rules, the
-international events list, and the training tracks.
+Seasons, categories, age ranges, descriptions, which 2026 categories had a printed map
+(`hasMap`), downloadable rules, the international events list, and the training tracks.
 
 To add next year's season, copy the `2026` block, change the year, slug, title and categories,
 and move it to the top of the `seasons` array. Then create matching folders under
@@ -232,6 +234,12 @@ its part of the Simulator page and in the hero of its own page. On the Simulator
 "Powered by RoboHolic Robotics Academy" stands right after the seasons, before that part. No season
 counts it (see "The Tri d’entrepôt simulator (Robot en fête 2027)" and "The Logistique intelligente
 simulator (Robot en fête 2027)").
+
+### `content/shop.ts`
+
+The field map shop: the season whose maps are on sale, the prices, the maps (and, once the
+organiser confirms them, their sizes, game items and frames), and every word of the shop and of
+its WhatsApp message. See "The field map shop (/shop)".
 
 ---
 
@@ -270,6 +278,163 @@ repository, without changing a word:
   no author) and look at every page.
 
 A later version goes in the same way, under the same name, so that every link stays.
+
+---
+
+## The field map shop (/shop)
+
+The organiser asked: "On the website add a section to purchase the maps 60$ per map invluding
+items. (Frame seperate +15$) When clicking on an item it will be added to the cart and checkout by
+sending the info directly to me via whatsapp i confirm and ask to make the paiment".
+
+`/shop` sells the printed field maps of four Season 2027 missions — Fire Cadet, Fire Fighter,
+Fire Rescue (one field for Fire Rescue Junior and Fire Rescue Senior) and Fire Chief — at **$60
+per map with its game items, and $15 more per map with a frame**. A click on "Add map" or "Add map
+with frame" puts the map in "Your order". The buyer writes a name (the school, the city and a note
+are optional) and presses **Send the order on WhatsApp**: WhatsApp opens with the order written in
+it, addressed to the organiser's number, and nothing reaches the organiser until the buyer presses
+Send there. The organiser confirms the order in the chat and says how to pay and how the maps are
+delivered or picked up. There is no payment on the website, no server code, no database and no
+email: the website keeps no record of the orders; the WhatsApp chat is the record.
+
+**Where it is linked from:** the Training dropdown of the menu and the phone menu ("Field map
+shop", `shopLink` in `content/site.ts`); the footer, after Training; a "Season 2027 field maps"
+block at the top of `/kits` and on `/season/2027` (where a 2026 season page shows its "Official
+field maps" list, from `hasMap`); the field-map card of `/contact`; a button in the Season 2027
+block of the home page and a link in its closing sentence; the sitemap.
+
+**No link to /shop is fetched ahead.** Next.js fetches the page behind a link as soon as the link
+is in view (or under the pointer), and for `/shop` that also loads the shop's script, about 9 KB
+compressed, on the page that shows the link: through the menu, on every page. So every link to
+`/shop` has `prefetch={false}`: `shopLink.prefetch` in `content/site.ts` (the menu, the phone menu,
+the footer and the field-map card of `/contact`), the `prefetch` of `Button` (the teaser and the
+home page's button) and the home page's link. A new link to `/shop` needs it too; the shop's tests
+check the ones there are.
+
+**Its files:**
+
+| File | What it holds |
+| --- | --- |
+| `content/shop.ts` | The season on sale, the prices, the limits, the maps (ids and categories; sizes, game items and frames once confirmed), what a card says about its map (`cardLines()`), and every word of the shop and of its message (`shopText`) |
+| `src/shop/cart.ts` | The logic, with no React: the order's lines and totals, the saved order, cleaning and checking the buyer's details, the message and the WhatsApp link |
+| `src/shop/focus.ts` | Where the focus goes after "Continue: your details" and "See your order": to the heading of the part, once the browser has scrolled to it |
+| `src/shop/order-store.ts` | The order as one store that the page's parts in the browser share (`useOrder()`), kept in the tab's session storage |
+| `src/shop/*.tsx` | The parts of the page: `ShopCard` and `ShopMapsTeaser` are drawn on the server; `AddButtons`, `CardFeedback`, `OrderLines`, `OrderDetails`, `PhoneBar` and `LiveRegion` run in the browser |
+| `src/app/shop/page.tsx` | The page |
+| `src/shop/*.test.ts` | The tests (`npm run test:shop`) |
+
+The maps' names, ages, platforms and pictures are not typed in the shop: they come from the Season
+2027 categories in `content/seasons.ts`. The pictures are the simulators' mats
+(`public/simulator/<map>/mat.webp`), shown resized.
+
+**What to change, and where:**
+
+- **A price:** `mapPrice` or `framePrice` in `shop` (`content/shop.ts`), in whole US dollars.
+  Every text, total and message follows, and an order already in a buyer's tab shows the new price
+  (an order keeps no prices). The shop's tests pin today's prices (`src/shop/*.test.ts`): change
+  them in the same commit.
+- **A map's size, game items or frame:** only once the organiser has confirmed them; see "Details
+  to add when the organiser confirms them" below.
+- **Any other word:** `shopText`, in the same file.
+- **A new map, or the next season's maps:** set `shop.season`, and give each map of `shopProducts`
+  a **new** id and the slugs of the categories that play it (each needs its `simulator.mat`
+  picture in `content/seasons.ts`). Never rename an id: an order kept in a buyer's tab names its
+  maps by it. An order of another season is dropped when the page reads it.
+- **The number the orders go to:** `site.contact.phoneHref` in `content/site.ts`, the `tel:` link.
+  The order link, `https://wa.me/<its digits>?text=…`, is made from it (`whatsappUrl()` in
+  `src/shop/cart.ts`). Never use `site.contact.whatsapp` for orders: that link opens a chat with no
+  text.
+
+**The order is kept in this browser tab only.** It is saved in the tab's session storage under
+`makexlebanon:shop-order:v1` (the season and, for each map, how many maps and frames), so it
+survives a reload, a visit to another page of the site and the trip to WhatsApp and back, and it is
+gone when the tab is closed. Prices and titles are not stored, and neither are the buyer's details:
+the name, school, city and note live only in the page, and "Start a new order" clears them. The
+buyer's details travel in the wa.me address: WhatsApp receives them when it opens in a browser, and
+the browser history keeps them. Start a new order does not clear the browser history; on a shared
+computer, use a private window.
+
+**Limits:** up to 99 of one map in an order (and as many frames); the name 60 characters (at least
+2), the school 80, the city 40, the note 160. When the link is longer than 1,900 characters
+(`LONG_LINK` in `src/shop/cart.ts`; only a full order with long Arabic details gets there), a line
+under the Send button says "Your message is long. On a computer, if the WhatsApp app does not
+open, choose WhatsApp Web on the WhatsApp page, or make your note shorter." Chrome and Edge on
+Windows have long dropped links to an app that are longer than 2,048 characters, with no message
+(whether the newest versions still do could not be checked: Q5 below); WhatsApp Web, an ordinary
+page, has no such limit.
+
+**The message** is plain English text (WhatsApp shows its first line and the total in bold): a
+numbered line per map with its maps, frames and amount, the total, the buyer's details, the line
+"I accept that the maps must not be copied or printed (all rights reserved).", and a request to
+confirm the order and say how to pay and how to get the maps. The tests pin three examples word
+for word (the golden messages in `src/shop/cart.test.ts`). "Show the WhatsApp message" shows it on
+the page exactly as the link carries it, under the line "In WhatsApp, the words between two *
+signs show in bold.". **The buyer can change the message in WhatsApp before pressing Send**, so
+check every order's lines and total against the prices before confirming it.
+
+As the organiser asked ("Add all right reserved restriction of duplicating or printing the map"),
+and in the organiser's terms, copying and printing, the shop shows an "All rights reserved" notice
+under the maps ("© <year> MakeX Lebanon. The field maps are protected by copyright. Copying,
+reproducing or printing a map, in whole or in part, is not allowed without written permission from
+MakeX Lebanon."), a light "© MakeX Lebanon" watermark on each picture (white letters with a thin
+dark edge, so that it shows on white, on black lines and on colours; drawn in CSS: the image files
+are unchanged), the line "By sending your order, you accept that the maps must not be copied or
+printed." by the WhatsApp button, and the buyer's line in the message. The watermark is drawn over
+the pictures only: the full-size mats stay public, because the simulators load them.
+
+**Why there is no "Shop" item at the top of the menu.** The header must stay on one line (see "If
+you change the site header"). At 1024 px, where the desktop menu starts, today's eight items leave
+16 px of room; a ninth item "Shop" measured 32 px too wide, and Team Portal wrapped onto two lines.
+So the shop is a line of the Training dropdown, next to "Competition kits".
+
+### Details to add when the organiser confirms them
+
+The shop is open with what the organiser said: $60 per map with its game items, $15 more per map
+for a frame. A card says nothing more about its map until the organiser confirms it: for now each
+card says "The printed map with its game items." and "Frame (optional): $15 more per map.". Each
+detail below is a change of data in `content/shop.ts`, on the map's entry in `shopProducts`; the
+drafts, which are not confirmed, are in the comment above `shopProducts`. When you add one, change
+the cards that the shop's tests pin (`src/shop/cart.test.ts`, `src/shop/shop-site.test.ts`) in the
+same commit.
+
+- **The size of each map:** set `size`, for example `size: '1.25 × 1.25 m'`. The card gains the
+  line "Printed map, 1.25 × 1.25 m". The drafts are the sizes of the print files named in each
+  game's `field.ts`: 1.25 × 1.25 m for Fire Cadet, Fire Fighter and Fire Rescue, 1.5 × 1.5 m for
+  Fire Chief.
+- **The game items of each map:** set `includes`, for example `includes: ['4 water towers', '4
+  buckets']`. The card's line "The printed map with its game items." becomes "Includes: 4 water
+  towers and 4 buckets." The drafts are the items of the rules the simulators follow.
+- **What the frame is:** set `frameText` on each map, for example `frameText: 'the wooden border
+  that goes around the map.'`. The line "Frame (optional): $15 more per map." becomes "Frame
+  (optional, $15 more per map): the wooden border that goes around the map." Ask at the same time
+  whether Fire Chief's wooden walls are all part of its game items, or whether its outer wall is
+  the frame.
+
+Other questions for the organiser (none of them keeps the shop closed):
+
+- **Q1. Delivery or pick-up, and how long it takes.** The shop promises neither: it says that the
+  organiser confirms the order, explains how to pay and agrees delivery or pick-up on WhatsApp,
+  and the message asks "how I can get the maps". Is that right?
+- **Q2. The 2026 maps.** Are they still sold? Two pages say they are, as before the shop: `/kits`
+  ("Printed competition mats of the 2026 season, sold to participating schools and academies.",
+  with "Ask about a 2026 map on WhatsApp") and `/season/2026` ("Printed competition mats, sold to
+  participating schools and teams. Contact us to place an order.", with "Enquire about field
+  maps"); the field-map card of `/contact` adds "For an older map, email or call us.". If they are
+  no longer sold, change those sentences (`src/app/kits/page.tsx`, `src/app/season/[year]/page.tsx`,
+  `src/app/contact/page.tsx`) and the tests that pin them (`src/shop/shop-site.test.ts`).
+- **Q3. Fire Chief's platform.** "mBot2" is still to confirm in `content/seasons.ts` (see "Things
+  left to fill in"), and its card shows it.
+- **Q4. The two sentences that replaced "revealed soon".** The Season 2027 introduction and the
+  home page said "missions, fields and rules will be revealed soon"; next to maps on sale, a
+  teacher would doubt that the maps are final. They now say "The categories are announced below.
+  Their field maps are in our field map shop; the rules will follow." (`content/seasons.ts`) and
+  "The field maps are on sale; the rules will follow." (`src/app/page.tsx`). Other words are a
+  change of text only.
+- **Q5. Please try the link on real devices**, with a short order and a long one (4 lines, Arabic
+  details, a full note): an iPhone and an Android phone, from the browser and from the WhatsApp,
+  Instagram and Facebook in-app browsers; what the WhatsApp tab leaves behind when the buyer comes
+  back to the browser; a Windows PC with WhatsApp Desktop, in Chrome and in Edge, with a link over
+  2,048 characters; a Mac; a computer with WhatsApp Web only, and one with neither.
 
 ---
 
@@ -765,6 +930,10 @@ is. That height is written once, in `src/simulator/ui/page-frame.ts` (`--mbot2-s
 4rem on phones, 5rem on wider screens). If the header in `src/components/Header.tsx` ever gets
 taller or shorter, change the two numbers there to match, or the mat will no longer fit on a
 laptop screen without scrolling.
+
+There is no room for a ninth item at 1024 px: a 'Shop' item measured 32 px too wide (Team
+Portal wrapped), so the field map shop is a line of the Training dropdown (see "The field map
+shop (/shop)").
 
 ### The Gripper blocks are shortcuts: "Inside the Gripper blocks"
 
@@ -2763,8 +2932,8 @@ organiser's answers of 19 November 2026: the robot starts and ends in the Fire S
 bottom, the Fire can be at four places, the robot gets two sticks at its front to push an item,
 and every item stands on a 4 cm base for now. The Word file is **not** published on the site (it
 carries a personal name in its metadata), so the category has no download (`content/seasons.ts`
-has no `downloads` for it); the **Rules** window tells the rules in short. The season's sentence
-"missions, fields and rules will be revealed soon" stays as it is (question 20). The map is the
+has no `downloads` for it); the **Rules** window tells the rules in short. The season's
+introduction still says that the rules will follow (question 20). The map is the
 organiser's print file "Robo-Ville mTiny National 2027" (1250 mm); the PDF is not published
 either (a personal name in its metadata). The picture on the stage is made from it.
 
@@ -3271,9 +3440,11 @@ Most important first. Each says what the simulator does now.
 18. **The obstacles**: always 3, one of each kind? *Now: yes (N12).*
 19. **The roads**: may the robot drive over grass, water and buildings? *Now: yes; the roads are
     pictures (A12).*
-20. **The rules file and the season page.** When will the rules be published, and may the season's
-    sentence "missions, fields and rules will be revealed soon" change? *Now: no rules file on the
-    site; the Rules window tells the rules (A16).*
+20. **The rules file and the season page.** When will the rules be published? The season's
+    introduction said "missions, fields and rules will be revealed soon" until the field map shop
+    opened, and now says "Their field maps are in our field map shop; the rules will follow."
+    (Q4 in "The field map shop (/shop)"). *Now: no rules file on the site; the Rules window tells
+    the rules (A16).*
 21. **The name in the menu**: "Fire Cadet", or "Fire Cadet — Rescue City"? *Now: "Fire Cadet".*
 22. **The ready-made examples**: is it right that a visitor can open the three starter examples, a
     member code opens five and an advanced code all six, as in the other simulators? *Now: yes
@@ -4332,7 +4503,8 @@ old page's headings, text, downloads, outbound links and embedded media.
 2025 and international photo archives; the logo; the 2025 category rules; the "Victory in Abu
 Dhabi" newsletter; the printable brochure; all seven videos (`/media`); the eleven workshops and
 launches (`/workshops`); the competition-kit descriptions (`/kits`); the field-map order list
-including mission type and the WhatsApp ordering link; the referee/volunteer sign-up; and all
+including mission type (the WhatsApp ordering link is replaced by the field map shop for Season
+2027 and a WhatsApp enquiry for 2026 maps); the referee/volunteer sign-up; and all
 four social accounts (Facebook, Instagram, YouTube, TikTok).
 
 **Deliberately dropped** — these were faults on the old site, not content:
@@ -4389,7 +4561,7 @@ These are marked with `TODO` or `NOTE` comments in `content/seasons.ts`:
   and the homepage block "Five ways to answer the call". Ask the organiser, then replace them.
   Two questions came up in review, to ask at the same time:
   1. **"The rule book".** Junior's teaser says "Everything else stands where the rule book shows
-     it", on the homepage right under "Missions, fields and rules will be revealed soon", and the
+     it", on the homepage right under "The field maps are on sale; the rules will follow.", and the
      category pages link no rules file. Our assumption (the simulator plays it, and its Rules
      window says it): "everything else at its place" means where the Fire Rescue rules the
      simulator follows draw it — every person in square 1 of its building, red at A, blue at B,
@@ -4404,6 +4576,12 @@ These are marked with `TODO` or `NOTE` comments in `content/seasons.ts`:
   the Training card, with no category page. Its simulator plays the draft rules of 27 November
   2026, whose scoring is a proposal, and asks the organiser eight questions, each with what the
   simulator does until it is answered: see "Questions for the organiser" in "The Drone simulator".
+- **The field map shop — details to add when the organiser confirms them.** The size and the game
+  items of each map and what the frame is (until then the cards say only what the organiser said:
+  the game items come with each map, and a frame is $15 more), four questions (delivery, the 2026
+  maps, Fire Chief's platform, the two sentences that replaced "revealed soon") and a try on real
+  devices. None of them keeps the shop closed: see "Details to add when the organiser confirms
+  them" in "The field map shop (/shop)".
 - **Training tracks** — four of the seven are marked `coming-soon`. Write the content, then
   change `status` to `available` and add an `href` in `content/seasons.ts`. (A track can also
   set `cta` to change the wording of its link — the simulator's card says "Open the simulator"
@@ -4418,6 +4596,7 @@ content/            All editable text and data
   site.ts           Contact details, nav, org info
   seasons.ts        Seasons, categories, downloads, events, training
   standalone.ts     Categories of their own, outside the seasons (Robot en fête 2027, in French: Tri d’entrepôt, Logistique intelligente)
+  shop.ts           The field map shop: maps, prices, words
   simulator-codes.ts  Member codes for the simulator examples (fingerprints only)
 public/
   gallery/          Competition photos, by year and category
@@ -4430,5 +4609,6 @@ src/
   app/              Pages and routing
   components/       Header, Footer, Gallery, shared UI
   lib/gallery.ts    Reads the photo folders
+  shop/             The field map shop: order, WhatsApp message, page parts
   simulator/        The simulators: Fire Rescue Junior and Senior, Fire Chief, Warehouse Sort, Tri d’entrepôt (Warehouse Sort in French) and Logistique intelligente of Robot en fête 2027, Locker Room, Fire Fighter (mBot2), Fire Cadet (mTiny) and the Drone (see their sections above)
 ```
