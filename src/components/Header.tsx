@@ -191,7 +191,9 @@ function DesktopItem({ item, active }: { item: NavItem; active: boolean }) {
   return (
     <div ref={itemRef} className="group relative" {...closing}>
       {/* (px-2 below 1280 px: from 1024 px, where this menu starts, the eight items, the
-          logo and the portal button only fit one line with the narrower padding) */}
+          logo and the portal button only fit one line with the narrower padding. There is no
+          room for a ninth item at 1024 px: a 'Shop' item measured 32 px too wide (Team Portal
+          wrapped), so the field map shop is a line of the Training dropdown.) */}
       <Link
         ref={linkRef}
         href={item.href}
@@ -233,10 +235,10 @@ function DesktopItem({ item, active }: { item: NavItem; active: boolean }) {
   );
 }
 
-/** A line of a dropdown on a computer. */
+/** A line of a dropdown on a computer (`prefetch`: see NavLink). */
 function DropdownLink({ link }: { link: NavLink }) {
   return (
-    <Link href={link.href} onClick={letGoOfFocus} className="block px-4 py-2 text-sm text-ink-700 hover:bg-brand-50 hover:text-brand-700">
+    <Link href={link.href} prefetch={link.prefetch} onClick={letGoOfFocus} className="block px-4 py-2 text-sm text-ink-700 hover:bg-brand-50 hover:text-brand-700">
       {link.label}
     </Link>
   );
@@ -345,10 +347,10 @@ function DesktopGroup({ group }: { group: NavGroup }) {
   );
 }
 
-/** A line under an item of the menu on a phone. */
+/** A line under an item of the menu on a phone (`prefetch`: see NavLink). */
 function MobileLink({ link }: { link: NavLink }) {
   return (
-    <Link href={link.href} className="block px-3 py-2 text-sm text-white/65">
+    <Link href={link.href} prefetch={link.prefetch} className="block px-3 py-2 text-sm text-white/65">
       {link.label}
     </Link>
   );

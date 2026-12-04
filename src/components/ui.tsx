@@ -88,6 +88,8 @@ type ButtonProps = {
   variant?: 'primary' | 'secondary' | 'ghost';
   external?: boolean;
   className?: string;
+  /** false: never fetch the page ahead of a click (the field map shop: NavLink in content/site.ts) */
+  prefetch?: boolean;
 };
 
 const buttonStyles: Record<NonNullable<ButtonProps['variant']>, string> = {
@@ -102,6 +104,7 @@ export function Button({
   variant = 'primary',
   external = false,
   className = '',
+  prefetch,
 }: ButtonProps) {
   const classes =
     'inline-flex items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold ' +
@@ -117,7 +120,7 @@ export function Button({
   }
 
   return (
-    <Link href={href} className={classes}>
+    <Link href={href} prefetch={prefetch} className={classes}>
       {children}
     </Link>
   );

@@ -24,7 +24,10 @@ export const site = {
     phone: '+961 78 859 898',
     phoneHref: '+96178859898',
     country: 'Lebanon',
-    /** Direct WhatsApp chat, used on the old site for field-map orders. */
+    /**
+     * Opens a WhatsApp chat with no text (the old site's link). Never use it for orders: an order
+     * link is built by `whatsappUrl()` (src/shop/cart.ts).
+     */
     whatsapp: 'https://wa.me/message/IAM22DUP6UWAH1',
   },
 
@@ -52,6 +55,12 @@ export const site = {
 export type NavLink = {
   label: string;
   href: string;
+  /**
+   * false: the page is never fetched ahead of a click (Next.js fetches a linked page as soon as its
+   * link is in view, or on hover or touch). For the field map shop: fetching it ahead brings its
+   * script onto every page that shows the link (README, "The field map shop (/shop)").
+   */
+  prefetch?: boolean;
   /** (never: a link has no lines of its own; see NavGroup) */
   children?: never;
 };
@@ -135,6 +144,12 @@ function simulatorCount(count: number): string {
   return `${count} simulator${count === 1 ? '' : 's'}`;
 }
 
+/**
+ * The field map shop: a line of the Training dropdown and of the footer (no top-level item: README,
+ * "If you change the site header"). Never fetched ahead, like every link to /shop (NavLink).
+ */
+export const shopLink: NavLink = { label: 'Field map shop', href: '/shop', prefetch: false };
+
 export const nav: NavItem[] = [
   { label: 'Home', href: '/' },
   {
@@ -161,6 +176,7 @@ export const nav: NavItem[] = [
       { label: 'Training & hints', href: '/training' },
       { label: 'Workshops & events', href: '/workshops' },
       { label: 'Competition kits', href: '/kits' },
+      shopLink,
     ],
   },
   // the simulators: one page that lists them by season (src/app/simulator/page.tsx), and a

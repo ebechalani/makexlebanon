@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
-import { site } from '@content/site';
+import Link from 'next/link';
+import { shop, shopText } from '@content/shop';
+import { shopLink, site, type NavLink } from '@content/site';
 import { PageHero } from '@/components/PageHero';
-import { Button, ExternalIcon, Section, SectionHeading } from '@/components/ui';
+import { ArrowIcon, Button, ExternalIcon, Section, SectionHeading } from '@/components/ui';
 
 export const metadata: Metadata = {
   title: 'Contact',
@@ -10,14 +12,15 @@ export const metadata: Metadata = {
 };
 
 export default function ContactPage() {
-  const reasons = [
+  const reasons: Array<{ title: string; body: string; link?: NavLink }> = [
     {
       title: 'Enter a school team',
       body: 'Ask how your school can register for the next season and which category suits your students.',
     },
     {
       title: 'Order official field maps',
-      body: 'Printed competition mats for each category, priced per map.',
+      body: `The Season ${shop.season} field maps are in our field map shop: ${shopText.prices}. For an older map, email or call us.`,
+      link: { ...shopLink, label: shopText.teaser.button },
     },
     {
       title: 'Mentor training',
@@ -113,6 +116,17 @@ export default function ContactPage() {
                   <p className="mt-1.5 text-sm leading-relaxed text-ink-500 text-pretty">
                     {reason.body}
                   </p>
+                  {reason.link ? (
+                    // (prefetch: see NavLink)
+                    <Link
+                      href={reason.link.href}
+                      prefetch={reason.link.prefetch}
+                      className="mt-2 inline-flex items-center gap-2 py-2 text-sm font-semibold text-brand-700 hover:underline hover:underline-offset-4"
+                    >
+                      {reason.link.label}
+                      <ArrowIcon />
+                    </Link>
+                  ) : null}
                 </li>
               ))}
             </ul>

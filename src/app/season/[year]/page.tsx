@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getSeason, seasons } from '@content/seasons';
+import { shop } from '@content/shop';
 import { countCategoryImages } from '@/lib/gallery';
 import { PageHero } from '@/components/PageHero';
 import {
@@ -11,6 +12,7 @@ import {
   Section,
   SectionHeading,
 } from '@/components/ui';
+import { ShopMapsTeaser } from '@/shop/ShopMapsTeaser';
 
 type Params = { params: Promise<{ year: string }> };
 
@@ -42,6 +44,8 @@ export default async function SeasonPage({ params }: Params) {
   }[season.status];
 
   const mapsForSale = season.categories.filter((c) => c.hasMap);
+  // the season whose maps the field map shop sells (2027): its block, in place of the hasMap table
+  const sellsThisSeason = season.year === shop.season;
 
   return (
     <>
@@ -118,7 +122,9 @@ export default async function SeasonPage({ params }: Params) {
       </Section>
 
       {/* Field maps --------------------------------------------------------- */}
-      {mapsForSale.length > 0 ? (
+      {sellsThisSeason ? (
+        <ShopMapsTeaser eyebrow="Equipment" />
+      ) : mapsForSale.length > 0 ? (
         <Section className="bg-slate-50">
           <SectionHeading
             eyebrow="Equipment"

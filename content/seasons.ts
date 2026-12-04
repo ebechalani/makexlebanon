@@ -33,7 +33,10 @@ export type Category = {
   /** Robot platform used, e.g. mTiny or mBot2 */
   platform?: string;
   summary: string;
-  /** True when an official printed field map exists for this category. */
+  /**
+   * True when an official printed field map exists for this category. The Season 2027 maps are
+   * sold in the field map shop (`content/shop.ts`), not through this flag.
+   */
   hasMap?: boolean;
   /** How the field is played, as labelled on the order list. */
   mapMode?: string;
@@ -91,7 +94,9 @@ export const seasons: Season[] = [
       // coordinated two-robot rescue operation" until the draft rules of Fire Chief were
       // written. They describe one robot in a maze.
       'from a cadet’s very first mission plan to a robot that finds the fire on its own, in a maze that can change between rounds. ' +
-      'The categories are announced below; missions, fields and rules will be revealed soon.',
+      // (it said "...; missions, fields and rules will be revealed soon." until the field map shop
+      // opened: the maps are on sale, the rules are not out yet)
+      'The categories are announced below. Their field maps are in our field map shop; the rules will follow.',
     categories: [
       {
         slug: 'fire-cadet',
@@ -138,7 +143,7 @@ export const seasons: Season[] = [
       // they say what is drawn, and Senior keeps the old teaser of Fire Rescue after that ("Nothing
       // goes as planned ..."), which was written for a category in which everything was drawn.
       // Two questions about them are open (README, "Things left to fill in"): Junior's teaser names
-      // "the rule book" while the season says its rules "will be revealed soon" - our assumption is
+      // "the rule book" while the season says its rules "will follow" - our assumption is
       // that "everything else at its place" means where the Fire Rescue rules the simulator follows
       // draw it (every person in square 1 of its building); and "drawn" means drawn by lot, which a
       // student who reads English as a second language may take for "drawn with a pencil".

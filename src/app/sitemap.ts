@@ -23,6 +23,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: '/simulator/drone', priority: 0.7 },
     { path: '/workshops', priority: 0.6 },
     { path: '/kits', priority: 0.6 },
+    { path: '/shop', priority: 0.6 },
     { path: '/media', priority: 0.6 },
     { path: '/newsletters', priority: 0.5 },
     { path: '/contact', priority: 0.6 },
