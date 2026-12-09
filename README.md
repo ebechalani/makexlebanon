@@ -365,7 +365,7 @@ title is "Locker Room field map" on the card, in the order and in the message, a
 "For the Capelli Starter — Locker Room category." keeps the full name. The 2027 pictures are the
 simulators' mats (`picture: 'mat'`, `public/simulator/<map>/mat.webp`), shown resized. The 2026
 maps have no picture, so their cards have no picture block and no watermark: six cards alike, no
-hint that one map differs, and never a "© MakeX Lebanon" on a map that is not MakeX Lebanon's.
+hint that one map differs.
 
 **What to change, and where:**
 
@@ -401,11 +401,11 @@ hint that one map differs, and never a "© MakeX Lebanon" on a map that is not M
 - **A picture for a Season 2026 map:** only a picture that MakeX Lebanon may show. Locker Room has
   one on the site: set `picture: 'mat'` on `2026-locker-room`. For another map, put the file under
   `public/shop/` and set `picture: '/shop/<file>.webp'` (the tests check that the file exists).
-  Never on Code Courier or Signal Rise (`worldSeason`): the build refuses it, because the watermark
-  says "© MakeX Lebanon". Add pictures to the four Capelli maps at once: in two columns they then
-  fill the first two rows, and Code Courier and Signal Rise share the last row without pictures, so
-  no row mixes a tall card with a short one. Change the tests that count pictures in the same
-  commit.
+  Like the 2027 pictures, it gets the "© MakeX Lebanon" watermark. Add the pictures so that no row
+  of two cards mixes a tall card with a short one: from 768 px wide, the six cards stand in three
+  rows of two (SportsWonderland and Smart Logistics, Locker Room and Football, Code Courier and
+  Signal Rise), so give both maps of a row a picture at the same time. Change the tests that count
+  pictures in the same commit.
 - **The number the orders go to:** `site.contact.phoneHref` in `content/site.ts`, the `tel:` link.
   The order link, `https://wa.me/<its digits>?text=…`, is made from it (`whatsappUrl()` in
   `src/shop/cart.ts`). Never use `site.contact.whatsapp` for orders: that link opens a chat with no
@@ -449,25 +449,21 @@ As the organiser asked ("Add all right reserved restriction of duplicating or pr
 and in the organiser's terms, copying and printing, the shop shows an "All rights reserved" notice
 under the maps:
 
-> © <year> MakeX Lebanon. The field maps are protected by copyright. The Code Courier and Signal
-> Rise maps of Season 2026 are official maps of the MakeX world season, protected by the copyright
-> of their owner. Copying, reproducing or printing a map, in whole or in part, is not allowed
-> without written permission from MakeX Lebanon or, for those maps, from their owner.
+> © <year> MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or
+> printing a map, in whole or in part, is not allowed without written permission from MakeX
+> Lebanon.
 
-Code Courier and Signal Rise are not MakeX Lebanon's designs, so the notice must not claim them.
-It says "their owner" and names no one: both rules guides
-(`public/downloads/2026-makex-inspire-code-courier-rules-v1.0.pdf`, section 8.3, and
-`public/downloads/2026-makex-starter-signal-rise-rules-v1.0.pdf`, "Copyright Declaration") say that
-Shenzhen Makeblock Co., Ltd. holds the copyright of the rules guide, but neither says in words who
-owns the printed field map (Q6). The notice is made from the maps marked `worldSeason` in
-`content/shop.ts`; with none on sale, it keeps only its first and last sentences, ending "from
-MakeX Lebanon.". The shop also shows a light "© MakeX Lebanon" watermark on each picture (white
-letters with a thin dark edge, so that it shows on white, on black lines and on colours; drawn in
-CSS: the image files are unchanged), the line "By sending your order, you accept that the maps must
-not be copied or printed." by the WhatsApp button, and the buyer's line in the message. The
-watermark is drawn over the pictures only: the full-size mats stay public, because the simulators
-load them. A card with no picture has no watermark, and Code Courier and Signal Rise never get a
-picture: the build refuses it.
+MakeX Lebanon made every map sold in the shop, Code Courier and Signal Rise included, and owns their
+copyright. For Code Courier and Signal Rise, the organiser answered on 2026-12-04: "yes makex
+lebanon is the owner of these maps", and the organiser made them (Q6). So one notice covers them
+all: `rightsNotice` in `content/shop.ts` takes only the year (of the build) and the owner (the
+site's name), as the footer has them, and the shop's tests check that it names no other owner. The
+shop also shows a light "© MakeX Lebanon" watermark on each picture (white letters with a thin dark
+edge, so that it shows on white, on black lines and on colours; drawn in CSS: the image files are
+unchanged), the line "By sending your order, you accept that the maps must not be copied or
+printed." by the WhatsApp button, and the buyer's line in the message. The watermark is drawn over
+the pictures only: the full-size mats stay public, because the simulators load them. A card with no
+picture has no watermark.
 
 **Why there is no "Shop" item at the top of the menu.** The header must stay on one line (see "If
 you change the site header"). At 1024 px, where the desktop menu starts, today's eight items leave
@@ -523,16 +519,15 @@ Other questions for the organiser (none of them keeps the shop closed):
   Instagram and Facebook in-app browsers; what the WhatsApp tab leaves behind when the buyer comes
   back to the browser; a Windows PC with WhatsApp Desktop, in Chrome and in Edge, with a link over
   2,048 characters; a Mac; a computer with WhatsApp Web only, and one with neither.
-- **Q6. The owner of the Code Courier and Signal Rise maps.** Both rules guides say that Shenzhen
-  Makeblock Co., Ltd. holds their copyright. Should the notice name Makeblock as the owner of the
-  Code Courier and Signal Rise maps? Today it says "protected by the copyright of their owner";
-  naming Makeblock changes one sentence of `rightsNotice` in `content/shop.ts`, and its test.
-- **Q7. The right to sell Code Courier and Signal Rise.** Please confirm that MakeX Lebanon may
-  print and sell these two maps, the official maps of the MakeX world season. The site says nothing
-  about it.
+- **Q6. The owner of the Code Courier and Signal Rise maps.** Answered on 2026-12-04: "yes makex
+  lebanon is the owner of these maps", and the organiser made them. Like every other map in the
+  shop, they are MakeX Lebanon's, so the notice names no other owner: it is MakeX Lebanon's one
+  notice for all ten maps. (The question came from their two rules guides, which say that Shenzhen
+  Makeblock Co., Ltd. holds the copyright of the rules guide.)
+- **Q7. The right to sell Code Courier and Signal Rise.** Answered on 2026-12-04, by the same
+  answer: MakeX Lebanon owns these two maps, so it prints and sells them like the other maps.
 - **Q8. Pictures of the 2026 maps.** Should they have pictures? Only pictures that MakeX Lebanon may
-  show, of the four Capelli maps at once; never of Code Courier or Signal Rise (see "A picture for a
-  Season 2026 map" above).
+  show, given to both maps of a row at the same time (see "A picture for a Season 2026 map" above).
 - **Q9. Until when are the 2026 maps sold?** Taking them off is a change of data: see "Taking a
   season off" above.
 
@@ -4678,11 +4673,11 @@ These are marked with `TODO` or `NOTE` comments in `content/seasons.ts`:
   simulator does until it is answered: see "Questions for the organiser" in "The Drone simulator".
 - **The field map shop — details to add when the organiser confirms them.** The size and the game
   items of each map and what the frame is, for the 2027 and the 2026 maps (until then the cards say
-  only what the organiser said: the game items come with each map, and a frame is $15 more), seven
-  questions (delivery, Fire Chief's platform, the two sentences that replaced "revealed soon", the
-  owner of the Code Courier and Signal Rise maps, the right to sell them, pictures of the 2026
-  maps, and until when they are sold) and a try on real devices. None of them keeps the shop
-  closed: see "Details to add when the organiser confirms them" in "The field map shop (/shop)".
+  only what the organiser said: the game items come with each map, and a frame is $15 more), five
+  questions (delivery, Fire Chief's platform, the two sentences that replaced "revealed soon",
+  pictures of the 2026 maps, and until when they are sold) and a try on real devices. None of them
+  keeps the shop closed: see "Details to add when the organiser confirms them" in "The field map
+  shop (/shop)".
 - **Training tracks** — four of the seven are marked `coming-soon`. Write the content, then
   change `status` to `available` and add an `href` in `content/seasons.ts`. (A track can also
   set `cta` to change the wording of its link — the simulator's card says "Open the simulator"

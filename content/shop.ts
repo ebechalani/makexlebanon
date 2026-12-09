@@ -77,8 +77,6 @@ export type ShopProduct = {
   name?: string;
   /** 'mat': the simulator.mat its categories share; '/shop/<file>': a file under public/. Not set: no picture and no watermark. */
   picture?: 'mat' | `/${string}`;
-  /** An official map of the MakeX world season, not MakeX Lebanon's own design: the notice names it, and it never has a picture (the watermark says © MakeX Lebanon). */
-  worldSeason?: true;
   /** The printed size: '1.25 × 1.25 m' gives the line "Printed map, 1.25 × 1.25 m". Not set: no size line. */
   size?: string;
   /** The game items that come with the map: the line "Includes: …". Not set: "The printed map with its game items." */
@@ -133,8 +131,8 @@ export const shopProducts = [
   { id: '2026-smart-logistics', season: 2026, categories: ['smart-logistics'], name: 'Smart Logistics' },
   { id: '2026-locker-room', season: 2026, categories: ['locker-room'], name: 'Locker Room' },
   { id: '2026-football', season: 2026, categories: ['football'], name: 'Football' },
-  { id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', worldSeason: true },
-  { id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', worldSeason: true },
+  { id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier' },
+  { id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise' },
 ] as const satisfies readonly ShopProduct[];
 
 export type ShopProductId = (typeof shopProducts)[number]['id'];
@@ -152,8 +150,6 @@ export type ShopMap = {
   title: string;
   /** not set: the card has no picture block and no watermark */
   picture?: { src: string; alt: string };
-  /** an official map of the MakeX world season (the notice names it) */
-  worldSeason?: true;
   /** 'For the Fire Cadet category.' | 'One field for Fire Rescue Junior and Fire Rescue Senior.' */
   forLine: string;
   /** ['10–12 years', '13–15 years'] */
@@ -287,22 +283,9 @@ export const shopText = {
   },
 
   rightsHeading: 'All rights reserved',
-  /**
-   * The notice under the maps, in the organiser's terms (copying or printing): the year and the owner
-   * as the footer has them. The maps of the MakeX world season are not MakeX Lebanon's designs: the
-   * notice names them and says they are their owner's, without naming the owner (README, Q6).
-   */
-  rightsNotice: (year: number, owner: string, world: { names: readonly string[]; season: number } | null): string => {
-    const restriction = 'Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from';
-    if (!world) return `© ${year} ${owner}. The field maps are protected by copyright. ${restriction} ${owner}.`;
-    const many = world.names.length > 1;
-    return (
-      `© ${year} ${owner}. The field maps are protected by copyright. ` +
-      `The ${andList(world.names)} ${many ? 'maps' : 'map'} of Season ${world.season} ${many ? 'are official maps' : 'is an official map'} ` +
-      `of the MakeX world season, protected by the copyright of ${many ? 'their' : 'its'} owner. ` +
-      `${restriction} ${owner} or, for ${many ? 'those maps' : 'that map'}, from ${many ? 'their' : 'its'} owner.`
-    );
-  },
+  /** The notice under the maps, in the organiser's terms (copying or printing): the year and the owner as the footer has them. */
+  rightsNotice: (year: number, owner: string): string =>
+    `© ${year} ${owner}. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from ${owner}.`,
 
   order: {
     heading: 'Your order',
@@ -476,7 +459,6 @@ export function toShopMap(product: ShopProduct & { id: ShopProductId }): ShopMap
   if (!ASCII.test(title)) shopDataError(`the title "${title}" is not plain ASCII: give the map a short name (the message is plain ASCII)`);
   let picture: ShopMap['picture'];
   if (product.picture !== undefined) {
-    if (product.worldSeason) shopDataError(`the map "${product.id}" is a map of the MakeX world season: it never has a picture (the watermark says © MakeX Lebanon)`);
     let src: string = product.picture;
     if (product.picture === 'mat') {
       const mats = [...new Set(categories.map((category) => category.simulator?.mat))];
@@ -493,7 +475,6 @@ export function toShopMap(product: ShopProduct & { id: ShopProductId }): ShopMap
     name,
     title,
     ...(picture ? { picture } : {}),
-    ...(product.worldSeason ? { worldSeason: true as const } : {}),
     forLine: shopText.card.forLine(names),
     ages: [...new Set(categories.map((category) => category.ageRange))],
     platforms: [...new Set(categories.flatMap((category) => (category.platform ? [category.platform] : [])))],
@@ -512,7 +493,7 @@ export function toShopMap(product: ShopProduct & { id: ShopProductId }): ShopMap
 export function checkShopData(
   seasons: readonly ShopSeason[],
   framePrice: number,
-  products: ReadonlyArray<{ id: string; season: number; worldSeason?: true }>,
+  products: ReadonlyArray<{ id: string; season: number }>,
 ): void {
   const whole = (amount: number): boolean => Number.isInteger(amount) && amount > 0;
   if (seasons.length === 0) shopDataError('no season is on sale');
@@ -536,9 +517,6 @@ export function checkShopData(
     if (index < 0) shopDataError(`the map "${product.id}" is of Season ${product.season}, which is not in shop.seasons`);
     if (index < previous) shopDataError(`the map "${product.id}" comes after maps of an older season: list the maps of each season together, the newest season first`);
     previous = index;
-  }
-  if (new Set(products.filter((product) => product.worldSeason).map((product) => product.season)).size > 1) {
-    shopDataError('the maps of the MakeX world season must all be of one season (the notice names one)');
   }
 }
 
@@ -564,9 +542,3 @@ export function shopMap(id: ShopProductId): ShopMap {
 
 /** The maps of one season, in the shop order. */
 export const seasonMaps = (year: number): ShopMap[] => shopMaps().filter((map) => map.season === year);
-
-/** The world-season maps on sale ({ names: ['Code Courier', 'Signal Rise'], season: 2026 }), or null: for the notice. */
-export function worldSeasonMaps(): { names: string[]; season: number } | null {
-  const world = shopMaps().filter((map) => map.worldSeason);
-  return world.length === 0 ? null : { names: world.map((map) => map.name), season: world[0].season };
-}

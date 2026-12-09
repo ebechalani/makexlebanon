@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { reducedSeasons, seasonMaps, shop, shopSectionId, shopText, worldSeasonMaps } from '@content/shop';
+import { reducedSeasons, seasonMaps, shop, shopSectionId, shopText } from '@content/shop';
 import { site } from '@content/site';
 import { PageHero } from '@/components/PageHero';
 import { ArrowIcon, Section } from '@/components/ui';
@@ -137,7 +137,7 @@ export default function ShopPage() {
               <h2 id="rights-heading" className="text-lg text-ink-900">
                 {shopText.rightsHeading}
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-ink-600">{shopText.rightsNotice(year, site.name, worldSeasonMaps())}</p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-600">{shopText.rightsNotice(year, site.name)}</p>
             </section>
           </div>
 

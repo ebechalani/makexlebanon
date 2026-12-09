@@ -199,15 +199,21 @@ test('/shop: the hero and its steps, the Season 2027 maps and the link to the Se
   }
   for (const unconfirmed of ['Printed map,', 'Includes:', ' × ', 'wooden', 'Frame (optional, ']) assert.ok(!words.includes(unconfirmed), unconfirmed);
 
-  // the notice, under the maps and before "Your order", in the organiser's terms (copying or printing); the two maps
-  // of the MakeX world season are their owner's
+  // the notice, under the maps and before "Your order", in the organiser's terms (copying or printing): one notice for
+  // all ten maps, which MakeX Lebanon made and owns, Code Courier and Signal Rise included (the organiser, 2026-12-04)
   assert.match(html, /<h2 id="rights-heading"[^>]*>All rights reserved<\/h2>/);
-  assert.ok(
-    html.includes(
-      `© ${new Date().getFullYear()} MakeX Lebanon. The field maps are protected by copyright. The Code Courier and Signal Rise maps of Season 2026 are official maps of the MakeX world season, protected by the copyright of their owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for those maps, from their owner.`,
-    ),
-    'the notice',
+  const rights = /<section aria-labelledby="rights-heading"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
+  assert.deepEqual(
+    rights.split(/<[^>]+>/).filter(Boolean),
+    [
+      'All rights reserved',
+      `© ${new Date().getFullYear()} MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.`,
+    ],
+    'the heading and the notice, word for word, and nothing more',
   );
+  // no other owner and no world season anywhere on the page; no © but the notice's and the watermarks'
+  for (const absent of [/world.?season/i, /\bowner/i, /makeblock/i]) assert.ok(!absent.test(html), String(absent));
+  assert.equal(count(html, '©'), 1 + marks.length, 'the © of the notice and of each watermark');
   assert.ok(html.indexOf('id="rights-heading"') < html.indexOf('id="order"'));
 
   // the shell of "Your order": its heading, the text without JavaScript (a tel: link, no wa.me), and nothing more yet

@@ -23,7 +23,6 @@ import {
   shopProducts,
   shopText,
   toShopMap,
-  worldSeasonMaps,
   type ShopProductId,
   type ShopSeasonYear,
 } from '../../content/shop';
@@ -363,12 +362,10 @@ test('catalogue: the Season 2026 maps are the season categories with a map, in t
   // (the dash of the category names: U+2014 with a space on each side)
   assert.ok(shopMap('2026-locker-room').forLine.includes(` ${String.fromCodePoint(0x2014)} `));
   for (const map of shopMaps()) assert.match(map.title, /^[ -~]+$/, `${map.id}: a plain ASCII title`);
-  // the two official maps of the MakeX world season, and only they, are marked: the notice names them
-  assert.deepEqual(
-    shopMaps().filter((map) => map.worldSeason).map((map) => map.id),
-    ['2026-code-courier', '2026-signal-rise'],
-  );
-  assert.deepEqual(worldSeasonMaps(), { names: ['Code Courier', 'Signal Rise'], season: 2026 });
+  // no map is marked apart: MakeX Lebanon made every map of the shop, Code Courier and Signal Rise included, and owns
+  // them (the organiser, 2026-12-04), so one notice covers them all (the test "rights" below)
+  for (const product of shopProducts) assert.ok(!('worldSeason' in product), `${product.id}: no worldSeason`);
+  for (const map of shopMaps()) assert.ok(!('worldSeason' in map), `${map.id}: no worldSeason`);
 });
 
 test('catalogue: the data checks refuse broken data, each case with the message of the rule it breaks, and pass the real data', () => {
@@ -402,7 +399,6 @@ test('catalogue: the data checks refuse broken data, each case with the message 
     ['a map of a season not on sale', () => checkShopData(seasons, 15, [...products, { id: 'c', season: 2025 }]), /the map "c" is of Season 2025, which is not in shop\.seasons/],
     // (the cart, the order panel and the message keep the order of the maps: the newest season first, as the page)
     ['the maps of an older season first', () => checkShopData(seasons, 15, [products[1], products[0]]), /the map "a" comes after maps of an older season: list the maps of each season together, the newest season first/],
-    ['maps of the world season of two seasons', () => checkShopData(seasons, 15, [{ id: 'a', season: 2027, worldSeason: true }, { id: 'b', season: 2026, worldSeason: true }]), /the maps of the MakeX world season must all be of one season/],
   ];
   for (const [label, check, problem] of cases) assert.throws(check, { message: refused(problem) }, label);
 
@@ -422,13 +418,20 @@ test('catalogue: the data checks refuse broken data, each case with the message 
     // (its title would be "Capelli Starter — Locker Room field map": not plain ASCII)
     ['a 2026 map with no name', () => toShopMap({ id: '2026-locker-room', season: 2026, categories: ['locker-room'] }), /the title "Capelli Starter — Locker Room field map" is not plain ASCII/],
     ['the picture of the mat, for a category with no mat', () => toShopMap({ id: '2026-football', season: 2026, categories: ['football'], name: 'Football', picture: 'mat' }), /the categories of the map "2026-football" must share one picture/],
-    ['a picture on a map of the world season', () => toShopMap({ id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', worldSeason: true, picture: '/shop/code-courier.webp' }), /the map "2026-code-courier" is a map of the MakeX world season: it never has a picture/],
-    ['the picture of the mat on a map of the world season', () => toShopMap({ id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', worldSeason: true, picture: 'mat' }), /the map "2026-signal-rise" is a map of the MakeX world season: it never has a picture/],
   ];
   for (const [label, make, problem] of maps) assert.throws(make, { message: refused(problem) }, label);
   // a picture given as a path is used as it is; Locker Room has a mat on the site (README, "A picture for a Season 2026 map")
   assert.deepEqual(toShopMap({ ...lockerRoom, picture: 'mat' }).picture, { src: '/simulator/locker-room/mat.webp', alt: 'The Locker Room field map, seen from above' });
   assert.deepEqual(toShopMap({ ...lockerRoom, picture: '/shop/locker-room.webp' }).picture, { src: '/shop/locker-room.webp', alt: 'The Locker Room field map, seen from above' });
+  // Code Courier and Signal Rise take a picture as every map does: they are MakeX Lebanon's maps too (the organiser, 2026-12-04)
+  assert.deepEqual(
+    toShopMap({ id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', picture: '/shop/code-courier.webp' }).picture,
+    { src: '/shop/code-courier.webp', alt: 'The Code Courier field map, seen from above' },
+  );
+  assert.deepEqual(
+    toShopMap({ id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', picture: '/shop/signal-rise.webp' }).picture,
+    { src: '/shop/signal-rise.webp', alt: 'The Signal Rise field map, seen from above' },
+  );
   assert.doesNotThrow(() => shopMaps());
 });
 
@@ -881,32 +884,29 @@ test('message: the five golden messages, character for character, with the seaso
   assert.deepEqual(MIXED_MESSAGE.match(/^\d+\. /gm), ['1. ', '2. ', '3. ', '4. ']);
 });
 
-test('rights: the notice, the line by Send and the line of the message say "copied or printed", in the organiser\'s terms; the world-season maps are their owner\'s', () => {
+test('rights: one notice for all ten maps, MakeX Lebanon\'s; the notice, the line by Send and the line of the message say "copied or printed", in the organiser\'s terms', () => {
   assert.equal(shopText.rightsHeading, 'All rights reserved');
-  const notices = [
-    // the two maps of the MakeX world season on sale (as the page shows it)
-    shopText.rightsNotice(2026, 'MakeX Lebanon', worldSeasonMaps()),
-    shopText.rightsNotice(2026, 'MakeX Lebanon', { names: ['Code Courier'], season: 2026 }),
-    shopText.rightsNotice(2026, 'MakeX Lebanon', null),
-  ];
-  assert.deepEqual(notices, [
-    '© 2026 MakeX Lebanon. The field maps are protected by copyright. The Code Courier and Signal Rise maps of Season 2026 are official maps of the MakeX world season, protected by the copyright of their owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for those maps, from their owner.',
-    '© 2026 MakeX Lebanon. The field maps are protected by copyright. The Code Courier map of Season 2026 is an official map of the MakeX world season, protected by the copyright of its owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for that map, from its owner.',
+  // the notice as the page makes it (the year of the build and the site's name): MakeX Lebanon made every map of the
+  // shop, Code Courier and Signal Rise included, and owns them (the organiser, 2026-12-04)
+  assert.ok(readFileSync(fromRoot('src/app/shop/page.tsx'), 'utf8').includes('{shopText.rightsNotice(year, site.name)}'), 'the call of the page');
+  assert.equal(site.name, 'MakeX Lebanon');
+  const notice = shopText.rightsNotice(2026, site.name);
+  assert.equal(
+    notice,
     '© 2026 MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.',
-  ]);
-  assert.deepEqual(
-    notices.map((notice) => notice.length),
-    [365, 343, 187],
   );
-  // the sentence that names the maps of the world season never says they are MakeX Lebanon's
-  for (const notice of notices.slice(0, 2)) {
-    const sentence = notice.split('. ').find((part) => part.includes('MakeX world season'));
-    assert.ok(sentence && !sentence.includes('MakeX Lebanon'), sentence);
+  // one owner for every map: the notice takes the year and the owner only, its © and its permission name MakeX Lebanon
+  // alone, and it names no map, no other owner and no world season
+  assert.equal(shopText.rightsNotice.length, 2, 'the year and the owner only');
+  assert.deepEqual(notice.match(/©[^.]*\.|permission from[^.]*\./g), ['© 2026 MakeX Lebanon.', 'permission from MakeX Lebanon.']);
+  for (const word of ['world season', 'world-season', 'owner', 'Makeblock', 'official', 'MakeX Inspire', 'MakeX Starter']) {
+    assert.ok(!notice.toLowerCase().includes(word.toLowerCase()), `the notice says "${word}"`);
   }
+  for (const map of shopMaps()) assert.ok(!notice.includes(map.name), `the notice names ${map.name}`);
   assert.equal(shopText.send.accept, 'By sending your order, you accept that the maps must not be copied or printed.');
   assert.equal(shopText.message.agree, 'I accept that the maps must not be copied or printed (all rights reserved).');
   assert.equal(shopText.card.watermark('MakeX Lebanon'), '© MakeX Lebanon');
-  for (const text of [...notices, shopText.send.accept, shopText.message.agree]) assert.ok(!/reprint/i.test(text), text);
+  for (const text of [notice, shopText.send.accept, shopText.message.agree]) assert.ok(!/reprint/i.test(text), text);
 });
 
 test('message: pure ASCII but for the buyer\'s own words', () => {
