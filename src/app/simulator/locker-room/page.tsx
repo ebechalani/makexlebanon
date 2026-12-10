@@ -11,7 +11,7 @@ const DESCRIPTION =
   'mission of MakeX Lebanon Season 2026 (ages 13–15): carry the Team Box to the Scan Station, scan the ' +
   'team colour, bring the cube of that colour to its big circle to open the stadium gate, then sort the ' +
   'three tokens into their warehouses — with any draw of the two cards, scored by the organiser’s newest rules ' +
-  '(the rules file on this website). Free, in the browser.';
+  '(the rules file on this website). In the browser.';
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`
