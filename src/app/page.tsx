@@ -297,7 +297,7 @@ const TEASER_EMOJI: Record<string, string> = {
   'fire-chief': '🚨',
 };
 
-/** Season 2027 announcement: category names only — details follow later. */
+/** Season 2027 announcement: the categories, each with a link to its simulator. The beta version of the rules is on the category pages. */
 function FireRescueTeaser() {
   if (!upcomingSeason) return null;
 
@@ -320,10 +320,11 @@ function FireRescueTeaser() {
             </p>
             <h2 className="text-3xl text-white sm:text-4xl">🔥 Fire Rescue Challenge</h2>
             {/* (until the field map shop opened, this said that the missions, fields and rules
-                were still to come; now the maps are on sale and only the rules are to come) */}
+                were still to come; then, until the beta version of the rules was published on
+                9 December 2026, that the rules would follow) */}
             <p className="mt-4 text-lg leading-relaxed text-white/70 text-pretty">
-              One city. One alarm. Five ways to answer the call. The field maps are on sale; the
-              rules will follow. For now, meet the categories.
+              One city. One alarm. Five ways to answer the call. The field maps are on sale, and
+              the beta version of the rules is out. Meet the categories.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">

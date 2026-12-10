@@ -395,16 +395,23 @@ test('/season/2027 shows the block of the shop (plain category lines, no links t
   assert.equal(count(block, 'data-shop-teaser='), 4);
   assert.ok(block.includes('<p>Fire Rescue Junior, 10–12 years</p>') && block.includes('<p>Fire Rescue Senior, 13–15 years</p>'), 'one line per category');
   assert.ok(!block.includes('<a '), 'no link in the block');
-  // the introduction (the page's lead) says where the maps are
-  assert.ok(getSeason('2027')?.intro.endsWith('The categories are announced below. Their field maps are in our field map shop; the rules will follow.'));
-  assert.ok(html.includes('Their field maps are in our field map shop; the rules will follow.'), 'the lead');
+  // the introduction (the page's lead) says where the maps are, and where the beta version of the rules is
+  const lead =
+    'The categories are announced below. Their field maps are in our field map shop. ' +
+    'The beta version of their rules is on each category page; the rules may still change.';
+  assert.ok(getSeason('2027')?.intro.endsWith(lead));
+  assert.ok(html.includes(lead), 'the lead');
   assert.ok(!html.includes('revealed soon'), 'no "revealed soon"');
-  // the comment above the sentence says what it was, and makes it no launch condition (no TO CONFIRM)
+  assert.ok(!html.includes('the rules will follow'), 'no "the rules will follow"');
+  // the comment above the sentence says what it was - both times - and makes it no launch condition (no TO CONFIRM)
   const seasons = readFileSync(fromRoot('content/seasons.ts'), 'utf8');
-  const sentence = seasons.indexOf("'The categories are announced below. Their field maps are in our field map shop; the rules will follow.'");
+  const sentence = seasons.indexOf("'The categories are announced below. Their field maps are in our field map shop. ' +");
   const comment = seasons.slice(seasons.lastIndexOf("' +", sentence), sentence);
   assert.ok(sentence > 0 && comment.includes('missions, fields and rules will be revealed soon'), comment);
+  assert.ok(comment.replace(/\s+\/\/\s*/g, ' ').includes('"...; the rules will follow." until the beta version of the rules was published, on 9 December 2026'), comment);
   assert.ok(!comment.includes('TO CONFIRM'), comment);
+  // (the sentence is said once: no other line of the file says the rules will follow)
+  assert.equal(count(seasons, 'will follow'), 1);
 
   const past = renderToStaticMarkup(await SeasonPage({ params: Promise.resolve({ year: '2026' }) }));
   assert.ok(past.includes('>Official field maps</h2>'), 'the 2026 list');
@@ -442,11 +449,14 @@ test('/contact and the home page lead to the shop', async () => {
     /Get in touch to learn how your school can take part, or to arrange mentor training\. The official field maps are in our\{' '\} (?:\{\/\*[^]*?\*\/\} )?<Link href="\/shop" prefetch=\{false\} className="([^"]*)" ?> field map shop <\/Link> \./.exec(home);
   assert.ok(closing, 'the closing sentence links to the shop');
   assert.ok(closing[1].includes('underline') && closing[1].includes('focus-visible:outline-white'), closing[1]);
-  assert.ok(home.includes('One city. One alarm. Five ways to answer the call. The field maps are on sale; the rules will follow. For now, meet the categories.'));
+  assert.ok(home.includes('One city. One alarm. Five ways to answer the call. The field maps are on sale, and the beta version of the rules is out. Meet the categories.'));
   assert.match(home, /<Button href="\/shop" variant="ghost" prefetch=\{false\}> Field map shop <\/Button>/);
   assert.ok(!home.includes('revealed soon'));
-  // the comment that says what the sentence was, with no launch condition left in it
+  // the comment that says what the sentence was - both times - with no launch condition left in it
   assert.ok(home.includes('until the field map shop opened, this said that the missions, fields and rules were still to come'));
+  assert.ok(home.includes('then, until the beta version of the rules was published on 9 December 2026, that the rules would follow'));
+  // (no page text says any more that the rules are to come)
+  assert.ok(!/rules will follow|rules are to come|For now, meet/.test(home));
   assert.ok(!/TO CONFIRM[^*]*field map/i.test(home), 'no launch condition');
 });
 

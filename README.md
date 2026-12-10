@@ -263,7 +263,8 @@ To add a new document later: put the file in `public/downloads/`, then add an en
 category's `downloads` array with `kind` set to `rules`, `scoresheet`, `combinations`, `stl`
 or `other`. An entry can also have a `note`: one or two plain sentences that the category page
 shows under the link — for what a reader of the file must know and the file itself does not say.
-Only the Locker Room rules have one (see "Which rules" in "The Locker Room simulator").
+Three files have one: the Locker Room rules (see "Which rules" in "The Locker Room simulator"),
+and the Season 2027 rules of Fire Fighter and of Fire Chief (below).
 
 **The Capelli Starter — Locker Room rules are not fetched.** The organiser sent newer rules as a
 Word file, which replaced v2.3 (the old address redirects: "Old URLs" below).
@@ -281,6 +282,86 @@ repository, without changing a word:
   no author) and look at every page.
 
 A later version goes in the same way, under the same name, so that every link stays.
+
+### The Season 2027 rules (beta version)
+
+The organiser asked on 4 December 2026: "Publish the rules under beta version", and again on
+9 December. Each of the five Season 2027 categories has one download on its category page, of
+kind `rules`:
+
+| Category | File in `public/downloads/` | Label | Made from |
+| --- | --- | --- | --- |
+| Fire Cadet | `2027-fire-cadet-rules.pdf` | Fire Cadet Rules (beta version) | the organiser's Word file "Fire Cadet — Rescue City, Official Rules" of 20 November 2026 (8 pages) |
+| Fire Fighter | `2027-fire-fighter-rules.pdf` | Fire Fighter Rules (beta version) | the organiser's Word file "Fire Fighter — Fire City, Official Rules" (6 pages), with a note |
+| Fire Rescue Junior | `2027-fire-rescue-junior-rules.pdf` | Fire Rescue Junior Rules (beta version) | the PDF "MakeX Lebanon 2027 Fire Rescue Junior Rules", revised draft of 20 November 2026 (9 pages) |
+| Fire Rescue Senior | `2027-fire-rescue-senior-rules.pdf` | Fire Rescue Senior Rules (beta version) | the same for Senior (9 pages) |
+| Fire Chief | `2027-fire-chief-rules.pdf` | Fire Chief Rules (beta version) | the organiser's draft "FIRE CHIEF, Dynamic Maze Challenge, DRAFT COMPETITION RULES" (4 pages), with a note |
+
+**Where they come from.** The organiser's Drive folder "public" of Season 2027, one sub-folder per
+category. The Drone rules are not in it, and are not published (see "The Drone simulator"). No
+Word file is published.
+
+**How they were made** (9 December 2026, outside the repository):
+
+- **The content is the organiser's, unchanged.** The two Word files were made into PDF with the
+  recipe of the Locker Room file above: a copy of each, in which only `docProps/core.xml` was
+  replaced by a minimal one that holds the title (`word/` stayed byte for byte), then
+  `soffice --headless --convert-to pdf` with `HOME` set to an empty folder. Both files ask for the
+  Aptos font, which is not installed: a fontconfig file (`FONTCONFIG_FILE`) maps Aptos and Aptos
+  Display to Carlito, which is a little narrower. Without it, Aptos comes out as Inter, which is
+  wider and breaks lines in the Fire Cadet tables. The emoji of Fire Cadet are drawn with Noto
+  Color Emoji. One difference comes from Carlito: on page 4 of Fire Cadet, the picture of the
+  Fallen Tree overlaps the picture of Road Closed a little. The organiser placed the three
+  obstacle pictures as floating pictures, each at its own distance from its paragraph, and
+  Carlito's lines are not as tall as Aptos's. Every picture can still be recognised and no text
+  is covered, so the file is left as it is (question for the organiser: put the pictures in line
+  with the text in the next Word version). The three PDFs keep every byte of their pages.
+- **The Fire Chief draft held an embedded "Content Credentials" (C2PA) file**, a record of the
+  software that made the draft (the catalog entries `/AF` and `/Names`). It is taken away: it
+  named the software, and once the mark is added it no longer matches the file. Question for the
+  organiser: should the rules say in another way how the draft was written?
+- **The beta mark**, on every page of every file, one line in the top margin, centred, in
+  Helvetica-Bold 9 pt, colour #B91C1C: "BETA VERSION · 9 December 2026 · These rules may still
+  change · Latest version: www.makexlebanon.com". It was drawn with reportlab as an overlay and
+  merged with pypdf, on top of the page: nothing of the page moved, and the mark keeps at least
+  6 pt of white from the page's highest ink (measured on a rendered image of each page). A
+  rendered page differs from the unmarked page only inside the mark's box, and the text of the
+  PDF, minus the mark's line, is the text of the unmarked file.
+- **The metadata:** `/Title` only, for example "MakeX Lebanon 2027 — Fire Cadet Rules (beta
+  version)", and `/Producer` (the software). No author, subject, keywords or XMP. Check with
+  `pdfinfo`.
+- **The script that made and checked them is not in the repository**: it was a one-off, kept
+  with the working files outside it. Use the steps above to do it again.
+
+**The two notes.** The files are the organiser's text, so what the organiser decided after them
+stands in a `note` under the link (`content/seasons.ts`):
+
+- **Fire Fighter:** "After this file was written, the organiser decided that a match lasts 3
+  minutes, and that the towers always stand in the same places: M at the school (bottom left), A
+  at the hospital (bottom right), K at the bakery (top right), E at the park (top left), and X at
+  the hydrant in the middle." (The file gives no
+  match time, and does not say which letter stands in which corner: the answers of 20 November
+  2026, "Which rules" in "The Fire Fighter simulator".)
+- **Fire Chief:** "Decided by the organiser since this draft: the robot finds the fire with a
+  colour sensor that looks forward, not the flame sensor the draft asks for; the fire target is
+  red; and a competition maze has 13 or 16 inner walls." (The draft asks for a flame sensor and an infrared target, and
+  gives no number of walls: "The Fire Chief simulator".)
+
+**To replace a beta file with the final version:**
+
+1. Make the PDF in the same way, **without the mark**, with the title without "(beta version)",
+   and put it in `public/downloads/` **under the same name**, so that every link stays.
+2. In `content/seasons.ts`, take "(beta version)" out of the label, and change the comment above
+   the download.
+3. Take the note away once the file says it itself (or change it to what the file still does not
+   say).
+4. When all five are final, change the last sentence of the 2027 introduction
+   (`content/seasons.ts`) and the sentence of the home page (`src/app/page.tsx`), which say that
+   the beta version is out, and their tests (`src/shop/shop-site.test.ts`,
+   `src/simulator/ui/site-section.test.ts`, the test "Season 2027 rules").
+
+**The simulators' Rules windows do not link these files yet** (the simulators did not change in
+this round). Open item: link each file from its simulator's Rules window.
 
 ---
 
@@ -602,10 +683,10 @@ Other questions for the organiser (none of them keeps the shop closed):
   left to fill in"), and its card shows it.
 - **Q4. The two sentences that replaced "revealed soon".** The Season 2027 introduction and the
   home page said "missions, fields and rules will be revealed soon"; next to maps on sale, a
-  teacher would doubt that the maps are final. They now say "The categories are announced below.
-  Their field maps are in our field map shop; the rules will follow." (`content/seasons.ts`) and
-  "The field maps are on sale; the rules will follow." (`src/app/page.tsx`). Other words are a
-  change of text only.
+  teacher would doubt that the maps are final. Since the beta version of the rules is out
+  (9 December 2026), they say that the field maps are in the shop and that the beta version of the
+  rules is on each category page (`content/seasons.ts`, `src/app/page.tsx`; see "Rules, scoresheets
+  and other downloads"). Other words are a change of text only.
 - **Q5. Please try the link on real devices**, with a short order and a long one (10 lines, Arabic
   details, a full note): an iPhone and an Android phone, from the browser and from the WhatsApp,
   Instagram and Facebook in-app browsers; what the WhatsApp tab leaves behind when the buyer comes
@@ -655,6 +736,14 @@ https://www.makexlebanon.com/simulator/fire-rescue-senior
 
 (Fire Fighter, 8–10, and Fire Chief, 14–17, keep their ages: the overlaps with Junior and Senior
 stay, as the organiser said.)
+
+**The rules files.** Each category page has its rules as a **beta version** of 9 December 2026:
+"MakeX Lebanon 2027 Fire Rescue Junior Rules" and the same for Senior, revised draft of 20
+November 2026, from the organiser's public folder of Season 2027 ("Rules, scoresheets and other
+downloads"). The Junior file is "the rule book" of Junior's teaser: in it each person stands
+"always in the left white dashed square (A1, B1, C1 and D1)", in the colour of their building —
+what this simulator calls square 1, and what it plays. The Rules windows link no file yet (open
+item).
 
 **Fire Rescue Senior is the Fire Rescue simulator of before the split**, unchanged: the same game
 (`src/simulator/fire-rescue/game.ts`, Game id `'fire-rescue'`), the same 9,216 combinations and
@@ -1222,6 +1311,16 @@ draft and what the organiser has decided since. Its **Rules** window says so in 
 line, and has a second part, "What this simulator assumes", for what nobody has decided yet
 and a student can notice. When the organiser answers one of those questions, see "When the
 organiser decides something" below.
+
+**The draft is on the category page**, as a **beta version** of 9 December 2026 (the organiser's
+file from the public folder of Season 2027, unchanged but for the beta mark; see "Rules,
+scoresheets and other downloads"). Since the draft still asks for a flame sensor and gives no
+number of walls, a **note** under the link says what the organiser decided after it: "Decided by
+the organiser since this draft: the robot finds the fire with a colour sensor that looks forward,
+not the flame sensor the draft asks for; the fire target is red; and a competition maze has 13 or
+16 inner walls."
+When a new version of the file says these things itself, take the note away. The Rules window
+links no file yet (open item).
 
 **The draft names a flame sensor; the game has none.** The draft asks the robot to "use a
 flame sensor to locate the infrared fire target". After the draft the organiser decided that
@@ -3124,12 +3223,28 @@ https://www.makexlebanon.com/simulator/fire-cadet
 **Which rules.** The organiser's rules "Fire Cadet – Rescue City" (version 1, a Word file) and the
 organiser's answers of 19 November 2026: the robot starts and ends in the Fire Station at the
 bottom, the Fire can be at four places, the robot gets two sticks at its front to push an item,
-and every item stands on a 4 cm base for now. The Word file is **not** published on the site (it
-carries a personal name in its metadata), so the category has no download (`content/seasons.ts`
-has no `downloads` for it); the **Rules** window tells the rules in short. The season's
-introduction still says that the rules will follow (question 20). The map is the
-organiser's print file "Robo-Ville mTiny National 2027" (1250 mm); the PDF is not published
-either (a personal name in its metadata). The picture on the stage is made from it.
+and every item stands on a 4 cm base for now. The **Rules** window tells the rules in short.
+
+The category page now has the rules as a download, as a **beta version** of 9 December 2026
+("Rules, scoresheets and other downloads"). That file is a **newer version** of the organiser's
+Word file, saved on 20 November 2026, one day after the one this simulator follows. It differs in
+these places (question 25):
+
+- it adds the line "The day of the competition the map will be placed on a table
+  1350mmx1350mmx500mm (Length x Width x Height).";
+- the Cat, the Injured Person and the Emergency Equipment are placed "at a random location on the
+  map" (it said "at a rescue location", and "at a location" for the Equipment);
+- the robot must push the Equipment "back to one of the two Fire Stations" (it said "back to the
+  Fire Station");
+- the line "Manual and Automatic divisions are ranked separately." is taken out;
+- it has more pictures (small pictures beside the rescue items and the obstacles): the emoji of
+  the Fire and of the three obstacles are replaced by pictures ("Fire 🔥 marker" becomes "Fire
+  marker").
+
+The newer file says nothing either of the two sticks at the robot's front or of the 4 cm bases,
+which the organiser answered on 19 November (question 26). The map is the
+organiser's print file "Robo-Ville mTiny National 2027" (1250 mm); the map PDF is not published
+(a personal name in its metadata). The picture on the stage is made from it.
 
 **The obstacles: decided by the lead engineer (D1 and D5).** The rules say "If the robot touches
 an obstacle: −1 point. If an obstacle is moved, the referee returns it to its original position
@@ -3513,7 +3628,7 @@ the obstacles. The question to the organiser that would settle each is in bracke
 | A13 | The Water starts on any of A6, B6, A7, B7; the Fire is a flat sign that nothing bumps into. (Q9, Q13) |
 | A14 | Practice maps of this simulator and an own map; never called official. (Q8) |
 | A15 | A visitor opens the three starter examples, a member code five, an advanced code all six, as in the other simulators. (Q22) |
-| A16 | No rules file on the site; the Rules window tells the rules. (Q20) |
+| A16 | The Rules window tells the rules of version 1 and links no file; the category page has the newer file of 20 November 2026 as a beta version. (Q20, Q25) |
 | A17 | Our own simple drawings, in the colours seen at the organiser's events. (Q23) |
 | A18 | For children and teachers, on phones, tablets and classroom screens: a screen of its own with big pictures, few words and 48 px or more for every touch. (Q24) |
 | N1 | Everything stands on a lattice of 178 mm (x = 90.764 + 178 × column), at most 1.12 mm from the middle of an edge square. |
@@ -3634,11 +3749,12 @@ Most important first. Each says what the simulator does now.
 18. **The obstacles**: always 3, one of each kind? *Now: yes (N12).*
 19. **The roads**: may the robot drive over grass, water and buildings? *Now: yes; the roads are
     pictures (A12).*
-20. **The rules file and the season page.** When will the rules be published? The season's
-    introduction said "missions, fields and rules will be revealed soon" until the field map shop
-    opened, and now says "Their field maps are in our field map shop; the rules will follow."
-    (Q4 in "The field map shop (/shop)"). *Now: no rules file on the site; the Rules window tells
-    the rules (A16).*
+20. **The rules file and the season page.** Answered: on 9 December 2026 the organiser asked us to
+    publish the rules as a beta version. The season's introduction said "missions, fields and
+    rules will be revealed soon" until the field map shop opened, then "Their field maps are in
+    our field map shop; the rules will follow.", and now says that the beta version of the rules
+    is on each category page and that the rules may still change. *Now: the category page has the
+    file of 20 November 2026, with the beta mark; the Rules window links no file (A16).*
 21. **The name in the menu**: "Fire Cadet", or "Fire Cadet — Rescue City"? *Now: "Fire Cadet".*
 22. **The ready-made examples**: is it right that a visitor can open the three starter examples, a
     member code opens five and an advanced code all six, as in the other simulators? *Now: yes
@@ -3649,6 +3765,15 @@ Most important first. Each says what the simulator does now.
 24. **Who uses it**: do the children use the simulator themselves on phones and tablets, or mostly
     the teachers on a classroom screen? *Now: both; big pictures and few words, 48 px or more for
     every touch (A18).*
+25. **Which version should the simulator follow?** The category page has your newer rules file of
+    20 November 2026; the simulator follows the version of 19 November ("Which rules" above lists
+    how they differ). Should the simulator follow the newer file: the items at a random location,
+    the Equipment back to one of the two Fire Stations? *Now: the simulator plays the version of
+    19 November (A16).*
+26. **What the page should add to the file.** On 19 November you answered that the robot gets two
+    sticks at its front to push an item, and that every item stands on a 4 cm base for now. The
+    newer file does not say either. Should the category page say it in a note under the file, as
+    it does for Fire Fighter and Fire Chief? *Now: no note.*
 
 ### What to change, and where
 
@@ -3722,9 +3847,10 @@ before each run. Their run time, scoring, penalties and ranking are **"proposed 
 review"**: the organiser has not confirmed them, and the note at the top of the **Rules** window
 says so. Where the rules leave something open, the simulator had to choose: every choice is in the second
 part of the Rules window, "What this simulator assumes" (below, word for word), and the open points
-are the eight questions for the organiser below. The rules file is not published on the site: the
-Drone has no category page, so it has no download either, and the Rules window tells the rules in
-short.
+are the questions for the organiser below. The rules file is still not published on the site: it
+is not in the organiser's public folder of Season 2027, whose rules were published as a beta
+version on 9 December 2026 ("Rules, scoresheets and other downloads"), and the Drone has no
+category page, so it has no download (question 9). The Rules window tells the rules in short.
 
 **What the student sees.** The field in 3D, either from the pilot box — the eye of a pilot standing
 in it, as in a real run (**Pilot** view) — or from behind the drone (**Chase** view, for practice).
@@ -4134,8 +4260,8 @@ them. They are not rules."
 
 ### Questions for the organiser
 
-Eight questions, each with what the simulator does until it is answered (its default). The name in
-brackets is where the default lives.
+Nine questions: eight about the game, each with what the simulator does until it is answered (its
+default; the name in brackets is where the default lives), and one about the rules file.
 
 1. **Is the roof of the net closed?** (`NET`, `flight.ts`) Default: the net is closed on all six
    sides; "the drone leaves the net" cannot happen.
@@ -4159,6 +4285,11 @@ brackets is where the default lives.
 8. **How fast are the drones the teams will use?** (`MAX_SPEED`, `MAX_CLIMB`, `MAX_YAW_RATE`,
    `TAKEOFF_HEIGHT`) Default: 100 cm/s forwards and sideways, 60 cm/s up or down, 90° per second,
    take-off to 80 cm — a small classroom drone.
+9. **Should the Drone rules be published too, and where?** The rules of the five fire categories
+   are on their category pages as a beta version (9 December 2026). The Drone rules are not in
+   your public folder of Season 2027, and the Drone has no category page. Should the website
+   publish them, and where: on the Drone's simulator page, on a new category page of Season 2027,
+   or somewhere else? Default: not published; the Rules window tells the rules in short.
 
 ### What to change, and where
 
@@ -4240,10 +4371,18 @@ Later the organiser answered four more, again as the simulator already played th
 **10 cm** high, the letter shows **only when the whole cube is inside the white dashed square**, the
 towers **can slide**, and pushing the yellow cube off its square counts as **collecting it**
 (questions 3, 4, 7 and 15 below).
-The rules file is **not** published on the site: whether it may be, with its proposed scoring, is a
-question for the organiser (question 11). So the category has no download (`content/seasons.ts`
-has no `downloads` for it, and says why), and the Rules window tells the rules in short. The map is
-the organiser's print file `Fire_Fighter1250mm.pdf` (1250 mm); it is not published either. The
+The rules file is published on the category page as a **beta version** of 9 December 2026: the
+organiser put it in the public folder of Season 2027 and asked us to publish the rules as a beta
+version (question 11; "Rules, scoresheets and other downloads"). It is made from the same Word
+file, byte for byte, as the one this simulator follows, with its proposed scoring. It gives no match
+time and does not say which letter stands in which corner, so a **note** under the link says what
+the organiser answered on 20 November: "After this file was written, the organiser decided that a
+match lasts 3 minutes, and that the towers always stand in the same places: M at the school (bottom
+left), A at the hospital (bottom right), K at the bakery (top right), E at the park (top left), and
+X at the hydrant in the middle." The Rules window tells the
+rules in short and links no file yet (open item: link it, with `rulesNoteLink`, as Locker Room's
+does). The map is
+the organiser's print file `Fire_Fighter1250mm.pdf` (1250 mm); the map PDF is not published. The
 pictures on the stage are made from it.
 
 **The ages.** The rules say 8–10; the organiser's Drive folder of the category is named "8-9 yo".
@@ -4512,7 +4651,7 @@ would settle it:
 | F8 | A delivery: a cube under any tower with its letter showing and the robot clear of it — also under the wrong tower, so the yellow cube under K first breaks the yellow rule. Touching or nudging a cube already under a tower is not a new delivery; taking it out and pushing it in again is. | assumption (question 8) |
 | F9 | A cube the robot still touches at the end scores 0: "move clear" is read as "no longer touching" (0.5 mm). (`TOUCH_MM`) | assumption (question 9) |
 | F10 | A tower that moved but still touches its picture square keeps its 20 points; its letter is judged where it now stands. | the rules (§7.2) (question 10) |
-| F11 | The scoring is the rules' "Proposed scoring for organizer review", played as written; no rules file on the site. (`DELIVERY_POINTS`, `MOVED_TOWER_PENALTY`, `MAX_SCORE`) | the rules (question 11) |
+| F11 | The scoring is the rules' "Proposed scoring for organizer review", played as written; the rules file is on the category page as a beta version, with a note (match time, letters); the Rules window links no file. (`DELIVERY_POINTS`, `MOVED_TOWER_PENALTY`, `MAX_SCORE`) | the rules (question 11) |
 | F12 | No restarts, no Restart button. | the rules name none (question 12) |
 | F13 | The robot starts inside the Fire Station, at first facing up with its middle on the Fire Station stem; a student may move and turn it inside the Fire Station picture. (`START_POSE`) | assumption (question 13) |
 | — | Each cube starts in the middle of its marked square, upright and square to the mat. (`CUBE_HOMES`) | assumption (question 14) |
@@ -4567,9 +4706,11 @@ of `src/simulator/fire-fighter/game.ts` names the constant behind questions 1 �
 10. **A tower that moved but still touches its picture square, with a correct cube under it**
     (F10): 20 points (the rules: "A correct delivery can still earn all 20 points"). The simulator
     judges the letter where the tower now stands.
-11. **The rules file** (F11): may the website publish it on the category page? It says "Proposed
-    scoring for organizer review". Until then the Rules window says "The scoring is a proposal the
-    organiser has not confirmed yet", and no file is linked.
+11. **The rules file** (F11) — **Answered by the organiser:** on 9 December 2026 the organiser
+    asked us to publish the rules as a beta version. The file is on the category page, with the
+    beta mark and a note on the match time and the letters ("Rules, scoresheets and other
+    downloads"). It still says "Proposed scoring for organizer review", so the Rules window still
+    says "The scoring is a proposal the organiser has not confirmed yet"; it links no file yet.
 12. **Restarts** (F12): the rules name none. The simulator has no Restart button.
 13. **The start** (F13): anywhere inside the Fire Station tile, facing any way? The simulator puts
     the robot facing up on the black line, and lets a student move it inside the tile.
@@ -4597,7 +4738,7 @@ of `src/simulator/fire-fighter/game.ts` names the constant behind questions 1 �
 | a word of the screen | `src/simulator/ui/fire-fighter/words.ts`; the list "The field": `SetupList.tsx` |
 | an example | `samples.ts` (and `sample-catalog.ts` for a new id, title or level), `samples.test.ts`, the tables here; the id begins with `fighter-`. Then its group in `content/simulator-codes.ts` and the same lines in `scripts/generate-simulator-codes.mjs`. Do not write the title of an example, or a sentence of its text, anywhere else: the guard (`client-guard.test.ts`) fails. The screens say "tower X", never "the X tower" (a title says that), and never "Two red cubes" or "First grab" |
 | the text on the cards that lead to it, the category's name and ages | the `simulator` entry of the category `fire-fighter` in `content/seasons.ts` |
-| the rules file, once the organiser allows it | put it in `public/downloads/` and add a `downloads` entry to the category in `content/seasons.ts` ("Rules, scoresheets and other downloads" above); take the sentence "No `downloads`" out of its comment and change the test "Fire Fighter: … no download" in `src/simulator/ui/site-section.test.ts`; the Rules window can then link it (`rulesNoteLink`, as Locker Room's does) |
+| the rules file (a new version, or the final one) | published as a beta version (`public/downloads/2027-fire-fighter-rules.pdf`, the `downloads` entry in `content/seasons.ts`): put the new file under the same name, change the label and the note, and change the test "Fire Fighter: … one download" and the test "Season 2027 rules" in `src/simulator/ui/site-section.test.ts` ("Rules, scoresheets and other downloads" above). Open item: the Rules window can link it (`rulesNoteLink`, as Locker Room's does) |
 
 A game with rigid groups must not put bodies back with a restart or move them with
 `RefereeCall.removeBodies` / `restoreBodies`: those move one member of a group alone (the comment
@@ -4753,23 +4894,22 @@ These are marked with `TODO` or `NOTE` comments in `content/seasons.ts`:
   Rescue teaser "Nothing goes as planned. Sense the situation, decide, adapt.". The 2027
   introduction now says "five ways to answer the call" (it said "four ways", one per category),
   and the homepage block "Five ways to answer the call". Ask the organiser, then replace them.
-  Two questions came up in review, to ask at the same time:
-  1. **"The rule book".** Junior's teaser says "Everything else stands where the rule book shows
-     it", on the homepage right under "The field maps are on sale; the rules will follow.", and the
-     category pages link no rules file. Our assumption (the simulator plays it, and its Rules
-     window says it): "everything else at its place" means where the Fire Rescue rules the
-     simulator follows draw it — every person in square 1 of its building, red at A, blue at B,
-     yellow at C, green at D. Is that the 2027 arrangement, and may the page name the rule book
-     before it is published — or should the teaser say it without naming it?
-  2. **"Drawn".** Both teasers say what is "drawn" (by lot, by the referee). A student who reads
-     English as a second language may read "drawn with a pencil". The organiser's own word was
-     "randomised". Which word should the teasers use?
+  **"The rule book" is now answered:** Junior's teaser says "Everything else stands where the rule
+  book shows it", and the rule book is now on the category page (the beta version of the Junior
+  rules, "Rules, scoresheets and other downloads"). It says that each person stands "always in the
+  left white dashed square (A1, B1, C1 and D1)", in the colour of their building — red at A, blue
+  at B, yellow at C, green at D — as the simulator plays it. One question is still open, to ask at
+  the same time:
+  - **"Drawn".** Both teasers say what is "drawn" (by lot, by the referee). A student who reads
+    English as a second language may read "drawn with a pencil". The organiser's own word was
+    "randomised". Which word should the teasers use?
 - **The Drone — to confirm.** The Drone is a new category of Season 2027, but the season pages
   list only its five fire categories: it is shown as an entry of `missionSimulators` (marked "TO
   CONFIRM WITH THE ORGANISER" in `content/seasons.ts`), on the Simulator page, in the menu and on
   the Training card, with no category page. Its simulator plays the draft rules of 27 November
-  2026, whose scoring is a proposal, and asks the organiser eight questions, each with what the
-  simulator does until it is answered: see "Questions for the organiser" in "The Drone simulator".
+  2026, whose scoring is a proposal, and asks the organiser nine questions (the ninth: should its
+  rules be published too, and where), each with what the simulator does until it is answered: see
+  "Questions for the organiser" in "The Drone simulator".
 - **The field map shop — details to add when the organiser confirms them.** The size and the game
   items of each map and what the frame is, for the 2027 and the 2026 maps (until then the cards say
   only what the organiser said: the game items come with each map, and a frame is $15 more, but the
