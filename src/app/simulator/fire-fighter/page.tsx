@@ -14,7 +14,7 @@ const TITLE = 'mBot2 simulator — Fire Fighter';
 const DESCRIPTION =
   'Build a program with mBlock-style blocks and watch a Makeblock mBot2 play the Fire Fighter mission of ' +
   'MakeX Lebanon Season 2027 (ages 8–10): carry the four red cubes to the towers M, A, K and E and the ' +
-  'yellow cube to X, and reveal the letters M A K E X — scored as the rules propose. Free, in the browser.';
+  'yellow cube to X, and reveal the letters M A K E X — scored as the rules propose. In the browser.';
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`

@@ -287,7 +287,7 @@ test('page: its address and its French title and description; the loader shows t
     metadata.description,
     'Construis un programme avec des blocs comme dans mBlock et regarde un mBot2 de Makeblock ranger dix cubes jaunes dans les entrepôts du tapis ' +
       `MakeX Inspire «${NB}Smart Logistics${NB}»${NB}: deux cubes au plus par entrepôt, le deuxième posé sur le premier${NB}— avec le score de la mission normale ` +
-      `des règles MakeX Inspire 2024${NB}: 500${NB}points au plus. Gratuit, dans le navigateur.`,
+      `des règles MakeX Inspire 2024${NB}: 500${NB}points au plus. Dans le navigateur.`,
   );
   assert.ok(!/ [:;!?»%—]|« |\d points/.test(metadata.description ?? ''), 'a no-break space before : ; ! ? » % — and after «, and between a number and its unit');
   const source = code(read('../../../app/simulator/logistique-intelligente/page.tsx'));

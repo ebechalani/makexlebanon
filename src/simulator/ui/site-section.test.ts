@@ -152,8 +152,11 @@ test('menu: the dropdown of "Simulator" is the Simulator page, then a group per 
 
 test('menu: each group of the Simulator dropdown leads to its part of the Simulator page - an id of that page, in the order of its parts', async () => {
   const html = await simulatorPageHtml();
-  // the parts of the page, by the id of their heading, in their order
-  const ids = [...html.matchAll(/<h2 id="([^"]+)"/g)].map((match) => match[1]);
+  // the parts of the page, by the id of their heading, in their order (the box about the codes above them is no part:
+  // no group leads to it)
+  const headings = [...html.matchAll(/<h2 id="([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(headings[0], 'simulator-code-heading');
+  const ids = headings.slice(1);
   assert.deepEqual(ids, ['season-2027', 'season-2026', 'category-robot-en-fete']);
   const groups = simulatorMenu().filter(isNavGroup);
   assert.deepEqual(
@@ -1097,7 +1100,7 @@ test('Fire Fighter: the second category of Season 2027 has a simulator (the mBot
     metadata.description,
     'Build a program with mBlock-style blocks and watch a Makeblock mBot2 play the Fire Fighter mission of ' +
       'MakeX Lebanon Season 2027 (ages 8–10): carry the four red cubes to the towers M, A, K and E and the ' +
-      'yellow cube to X, and reveal the letters M A K E X — scored as the rules propose. Free, in the browser.',
+      'yellow cube to X, and reveal the letters M A K E X — scored as the rules propose. In the browser.',
   );
   // its category page offers the simulator and, under "Rules and downloads", the file with its note
   const { default: CategoryPage } = (await import('../../app/season/[year]/[category]/page')) as {
@@ -1259,7 +1262,7 @@ test('Drone: a simulator of Season 2027 that is not one of its categories (lead 
     metadata.description,
     'Fly a drone through the four windows of the MakeX Lebanon Season 2027 drone field, make the three red balls ' +
       'fall and land on the helipad: by hand with the keys or two on-screen sticks, or with a program of blocks that ' +
-      'flies it for you, scored as the draft rules propose, a coded run doubled. Free, in the browser.',
+      'flies it for you, scored as the draft rules propose, a coded run doubled. In the browser.',
   );
   const page = readFileSync(fromRoot('src/app/simulator/drone/page.tsx'), 'utf8');
   assert.ok(page.includes("import { DroneLoader } from '@/simulator/ui/drone/DroneLoader';"));
@@ -1969,7 +1972,7 @@ test('Simulator page: after the seasons, a part of its own for Robot en fête 20
   // the page's description names them after the seasons' categories (Season 2027's, then Season 2026's, as the page), in one more English sentence
   assert.match(
     metadata.description ?? '',
-    /Warehouse Sort, the beginner mission of the Inspire category \(Season 2026\)\. And Robot en fête 2027 \(in French\): Tri d’entrepôt, the French version of Warehouse Sort, and Logistique intelligente, the regular mission of MakeX Inspire 2024\. Free, nothing to install\.$/,
+    /Warehouse Sort, the beginner mission of the Inspire category \(Season 2026\)\. And Robot en fête 2027 \(in French\): Tri d’entrepôt, the French version of Warehouse Sort, and Logistique intelligente, the regular mission of MakeX Inspire 2024\. Nothing to install\.$/,
   );
   const html = renderToStaticMarkup(createElement(SimulatorPage));
   const start = html.indexOf('<section aria-labelledby="category-robot-en-fete" lang="fr">');
@@ -2241,4 +2244,74 @@ test('Robot en fête 2027 is proposed by Eddy Bachaalany: its page and its part 
   const page = renderToStaticMarkup(createElement(CategoryPage));
   assert.match(page, /<div class="mt-8" lang="fr">[^]*?<p[^>]*>Proposé par <span[^>]*>Eddy Bachaalany<\/span><\/p><\/div>/);
   assert.ok(!page.includes('RoboHolic'));
+});
+
+test('Team Portal (S9): the link leads to the registration page of the portal, where a school or club signs up and adds its students', () => {
+  assert.equal(site.portal.label, 'Team Portal');
+  assert.equal(site.portal.href, 'https://make-x2026.vercel.app/registration');
+  // (the header, the home page and the Training page all take it from content/site.ts: no address of their own)
+  for (const file of ['src/components/Header.tsx', 'src/app/page.tsx', 'src/app/training/page.tsx']) {
+    const source = readFileSync(fromRoot(file), 'utf8');
+    assert.ok(source.includes('href={site.portal.href}'), file);
+    assert.ok(!source.includes('make-x2026'), `${file}: no address written by hand`);
+  }
+});
+
+test('Simulator page (S2): a box above the list says that running needs a code from 12 December 2026, and where a school, a club or a student gets one', async () => {
+  const html = await simulatorPageHtml();
+  const start = html.indexOf('<section aria-labelledby="simulator-code-heading"');
+  assert.ok(start > 0, 'the box');
+  const box = html.slice(start, html.indexOf('</section>', start) + '</section>'.length);
+  // above the list: before the first season, inside the page (after the hero)
+  assert.ok(start < html.indexOf('<section aria-labelledby="season-2027"'), 'above Season 2027');
+  assert.ok(start > html.indexOf('<h1'), 'under the hero');
+  assert.match(box, /<h2 id="simulator-code-heading"[^>]*>From 12 December 2026, you need a code to run the simulators<\/h2>/);
+  const text = box.replace(/<[^>]+>/g, '');
+  for (const sentence of [
+    'Each student gets a personal code from their school or club. Without a code you can still look at every simulator, build programs and read the rules.',
+    'Schools and clubs: create your account on the Team Portal and add your students. Each student you add gets a code.',
+    'Students: ask your teacher for your code.',
+    'No school or club? Write to MakeX Lebanon on WhatsApp.',
+  ]) {
+    assert.ok(text.includes(sentence), sentence);
+  }
+  assert.match(box, /<strong[^>]*>Schools and clubs:<\/strong>/);
+  assert.match(box, /<strong[^>]*>Students:<\/strong>/);
+  // two links, each in a new tab: the Team Portal, and a WhatsApp chat with the organiser's number (no text; never the
+  // short link site.contact.whatsapp, which no page uses: src/shop/shop-site.test.ts)
+  const links = [...box.matchAll(/<a ([^>]*)>([^<]*)<\/a>/g)].map((match) => [/href="([^"]+)"/.exec(match[1])?.[1], match[2], match[1]]);
+  assert.deepEqual(
+    links.map(([href, label]) => [href, label]),
+    [
+      [site.portal.href, 'Team Portal'],
+      ['https://wa.me/96178859898', 'Write to MakeX Lebanon on WhatsApp'],
+    ],
+  );
+  for (const [, , attributes] of links) {
+    assert.match(attributes ?? '', /target="_blank"/);
+    assert.match(attributes ?? '', /rel="noopener noreferrer"/);
+  }
+  // no word names a level, another kind of code, money or a password (design 5.1, 5.2)
+  for (const word of [/member/i, /advanced/i, /intermediate/i, /level/i, /mission/i, /\$|USD|fee|pay/i, /password/i, /Free/]) {
+    assert.ok(!word.test(text), String(word));
+  }
+});
+
+test('pages (S2): no page of a simulator says "Free" or "Gratuit": "In the browser." / "Dans le navigateur." (the words are true before and after 12 December)', async () => {
+  const folders = readdirSync(fromRoot('src/app/simulator'), { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  assert.equal(folders.length, 10, 'the ten pages of the nine simulators (Fire Rescue has two)');
+  const pages = ['', ...folders.map((entry) => `/${entry.name}`)];
+  for (const folder of pages) {
+    const { metadata } = (await import(`../../app/simulator${folder}/page`)) as {
+      metadata: { description?: string; openGraph?: { description?: string }; twitter?: { description?: string } };
+    };
+    for (const description of [metadata.description, metadata.openGraph?.description, metadata.twitter?.description]) {
+      assert.ok(description, folder);
+      assert.ok(!/\bFree\b|\bfree\b|Gratuit|gratuit/.test(description), `${folder || '/simulator'}: ${description}`);
+    }
+    const french = folder === '/tri-entrepot' || folder === '/logistique-intelligente';
+    if (folder === '') assert.match(metadata.description ?? '', / Nothing to install\.$/);
+    else if (french) assert.match(metadata.description ?? '', / Dans le navigateur\./);
+    else assert.match(metadata.description ?? '', / In the browser[.,]/);
+  }
 });

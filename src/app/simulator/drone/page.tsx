@@ -9,7 +9,7 @@ const TITLE = 'Drone simulator — fly by hand or with blocks';
 const DESCRIPTION =
   'Fly a drone through the four windows of the MakeX Lebanon Season 2027 drone field, make the three red balls ' +
   'fall and land on the helipad: by hand with the keys or two on-screen sticks, or with a program of blocks that ' +
-  'flies it for you, scored as the draft rules propose, a coded run doubled. Free, in the browser.';
+  'flies it for you, scored as the draft rules propose, a coded run doubled. In the browser.';
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`

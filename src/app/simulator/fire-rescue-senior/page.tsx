@@ -11,7 +11,7 @@ const TITLE = 'mBot2 simulator — Fire Rescue Senior';
 const DESCRIPTION =
   'Build a program with mBlock-style blocks and watch a Makeblock mBot2 run it on the MakeX Lebanon ' +
   '2027 Fire Rescue mat — on any starting combination: the buckets, the people and their squares, ' +
-  'scored by the category rules. Free, in the browser, for Fire Rescue Senior, ages 13–15.';
+  'scored by the category rules. In the browser, for Fire Rescue Senior, ages 13–15.';
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`
