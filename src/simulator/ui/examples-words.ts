@@ -182,7 +182,8 @@ export interface LinePiece {
 
 /**
  * Where a code comes from, for somebody who has none: "No school or club? Write to MakeX
- * Lebanon. Teacher, school or club? Sign up on the Team Portal: each student you add gets a code."
+ * Lebanon. Teacher, school or club? Sign up on the Team Portal: each student you add gets a code, and
+ * your school or club gets a class code for its other students."
  * `organisation` is e.g. "MakeX Lebanon", `portal` the name of the portal ("Team Portal").
  */
 export function noCodeLine(organisation: string, portal: string): LinePiece[] {
@@ -191,7 +192,7 @@ export function noCodeLine(organisation: string, portal: string): LinePiece[] {
     { text: organisation, link: 'organiser' },
     { text: '. Teacher, school or club? Sign up on the ' },
     { text: portal, link: 'portal' },
-    { text: ': each student you add gets a code.' },
+    { text: ': each student you add gets a code, and your school or club gets a class code for its other students.' },
   ];
 }
 
