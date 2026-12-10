@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { reducedSeasons, seasonMaps, shop, shopSectionId, shopText, worldSeasonMaps } from '@content/shop';
+import { olderSeasons, seasonMaps, shop, shopSectionId, shopText } from '@content/shop';
 import { site } from '@content/site';
 import { PageHero } from '@/components/PageHero';
 import { ArrowIcon, Section } from '@/components/ui';
@@ -48,8 +48,8 @@ export const metadata: Metadata = {
 
 /**
  * The field map shop (README, "The field map shop (/shop)"). The page is static: the server draws
- * the hero with its steps, the cards (the newest season's maps, then each season sold at a reduced
- * price in a part of its own, #season-<year>), the notice and the shell of "Your order"; small
+ * the hero with its steps, the cards (the newest season's maps, then each older season in a part
+ * of its own, #season-<year>), the notice and the shell of "Your order"; small
  * client islands keep the order (in the tab's sessionStorage) and write the WhatsApp message.
  * Nothing is paid or stored on a server: the buyer sends the order from WhatsApp.
  */
@@ -91,18 +91,18 @@ export default function ShopPage() {
         <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-x-10 lg:gap-y-0">
           <div>
             <section aria-labelledby="maps-heading">
-              {/* (the link to each part at a reduced price sits on the heading's line; under it on phones) */}
+              {/* (the link to the part of each older season sits on the heading's line; under it on phones) */}
               <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
                 <h2 id="maps-heading" className="text-2xl text-ink-900 sm:text-3xl">
                   {words.mapsHeading}
                 </h2>
-                {reducedSeasons.map((season) => (
+                {olderSeasons.map((season) => (
                   <JumpLink
                     key={season.year}
                     to={shopSectionId(season.year)}
                     className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-semibold text-brand-700 hover:underline hover:underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:min-h-9"
                   >
-                    {shopText.sale.jump(season.year)}
+                    {shopText.older.jump(season.year)}
                     <ArrowIcon className="rotate-90" />
                   </JumpLink>
                 ))}
@@ -114,16 +114,16 @@ export default function ShopPage() {
               </ul>
             </section>
 
-            {reducedSeasons.map((season) => {
+            {olderSeasons.map((season) => {
               const id = shopSectionId(season.year);
               return (
                 <section key={id} id={id} aria-labelledby={`${id}-heading`} data-shop-season={season.year} className="mt-12 border-t border-slate-200 pt-10">
                   {/* (after a link from another page to this part: its heading takes the focus) */}
                   <FocusOnArrival to={id} />
                   <h2 id={`${id}-heading`} tabIndex={-1} className="text-2xl text-ink-900 sm:text-3xl">
-                    {shopText.sale.heading(season.year)}
+                    {shopText.older.heading(season)}
                   </h2>
-                  <p className="mt-3 text-base leading-relaxed text-ink-600 text-pretty">{shopText.sale.lead(season)}</p>
+                  <p className="mt-3 text-base leading-relaxed text-ink-600 text-pretty">{shopText.older.lead(season)}</p>
                   <ul aria-labelledby={`${id}-heading`} className="mt-6 grid gap-6 md:grid-cols-2">
                     {seasonMaps(season.year).map((map) => (
                       <ShopCard key={map.id} map={map} />
@@ -137,7 +137,7 @@ export default function ShopPage() {
               <h2 id="rights-heading" className="text-lg text-ink-900">
                 {shopText.rightsHeading}
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-ink-600">{shopText.rightsNotice(year, site.name, worldSeasonMaps())}</p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-600">{shopText.rightsNotice(year, site.name)}</p>
             </section>
           </div>
 
@@ -159,7 +159,7 @@ export default function ShopPage() {
                 .
               </p>
             </noscript>
-            <OrderLines />
+            <OrderLines owner={site.name} />
           </section>
 
           <OrderDetails />

@@ -10,9 +10,10 @@ type OrderView = { isIntersecting: boolean; top: number };
 
 /**
  * Below 1024 px: a bar fixed at the bottom of the screen with the order's summary ("3 maps, 1
- * frame · $195") and "See your order", while the order has lines and "Your order" is still below
- * the screen. Never shown without IntersectionObserver. The header (z-50) and its phone menu cover
- * it; a rule in globals.css keeps it from hiding the field that has the focus.
+ * frame · $195"; "2 maps · $50 + price from the organiser" with a map at the organiser's price)
+ * and "See your order", while the order has lines and "Your order" is still below the screen. Never
+ * shown without IntersectionObserver. The header (z-50) and its phone menu cover it; a rule in
+ * globals.css keeps it from hiding the field that has the focus.
  */
 export function PhoneBar() {
   const cart = useOrder();

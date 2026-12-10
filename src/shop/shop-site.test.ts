@@ -1,6 +1,7 @@
 /**
  * The field map shop on the website: the /shop page as the server sends it (the Season 2027 maps,
- * then the Season 2026 maps at a reduced price), the footer line, the blocks and links on /kits,
+ * then the Season 2026 maps: Football at its own price, Code Courier and Signal Rise at the
+ * organiser's price and so without any amount), the footer line, the blocks and links on /kits,
  * /season/2027, /season/2026, /contact and the home page, and rules about the sources (a static
  * page, no short WhatsApp link, the simulators never import the shop, the store only in client
  * islands, no price written out of the data). The menu and the sitemap are pinned in
@@ -79,8 +80,9 @@ test('/shop: the hero and its steps, the Season 2027 maps and the link to the Se
   assert.ok(html.includes('>Seasons 2027 and 2026</p>'), 'the eyebrow');
   assert.ok(html.includes('Printed field maps of Seasons 2027 and 2026. Prices in US dollars.'), 'the lead');
   assert.ok(html.includes('<h2 class="sr-only">How to order</h2>'));
+  // (the first step gives no frame price: the organiser gives the price of a frame on two of the maps)
   for (const step of [
-    'Add the maps you need, each with its game items. A frame is $15 more per map.',
+    'Add the maps you need, each with its game items, with or without a frame.',
     'Send your order on WhatsApp.',
     'We confirm it, tell you how to pay and agree delivery or pick-up. You do not pay on this website.',
   ]) {
@@ -123,19 +125,32 @@ test('/shop: the hero and its steps, the Season 2027 maps and the link to the Se
   );
   // what the organiser said, and nothing unconfirmed: no size, no list of game items, no description of the frame
   assert.equal(count(html, '<p>The printed map with its game items.</p>'), 10);
-  assert.equal(count(html, '<p>Frame (optional): $15 more per map.</p>'), 10);
+  assert.equal(count(html, '<p>Frame (optional): $15 more per map.</p>'), 8);
+  assert.equal(count(html, '<p>Frame (optional): MakeX Lebanon (the organiser) gives you the price of the map and of its frame.</p>'), 2);
   for (const unconfirmed of ['Printed map,', 'Includes:', ' × ', 'wooden', 'Frame (optional, ']) assert.ok(!html.includes(unconfirmed), unconfirmed);
-  // the price line of each season: "... with a frame" never breaks across two lines
+  // the price line of each map: "... with a frame" never breaks across two lines; Football has its own price, and
+  // the line of a map at the organiser's price is the organiser's words alone
   assert.equal(count(html, '>$60 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$75 with a frame</span></span>'), 4);
-  assert.equal(count(html, '>$35 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$50 with a frame</span></span>'), 6);
+  assert.equal(count(html, '>$35 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$50 with a frame</span></span>'), 3);
+  assert.equal(count(html, '>$50 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$65 with a frame</span></span>'), 1);
+  assert.equal(count(html, '<p><span class="text-lg font-semibold text-ink-900">Price from the organiser</span></p>'), 2);
+  assert.equal(count(html, ' per map</span>'), 8, 'eight maps with a price');
   assert.equal(count(html, '>Add map $60</button>'), 4);
   assert.equal(count(html, '>Add map with frame $75</button>'), 4);
-  assert.equal(count(html, '>Add map $35</button>'), 6);
-  assert.equal(count(html, '>Add map with frame $50</button>'), 6);
+  assert.equal(count(html, '>Add map $35</button>'), 3);
+  assert.equal(count(html, '>Add map with frame $50</button>'), 3);
+  assert.equal(count(html, '>Add map $50</button>'), 1);
+  assert.equal(count(html, '>Add map with frame $65</button>'), 1);
+  assert.equal(count(html, '>Add map</button>'), 2);
+  assert.equal(count(html, '>Add map with frame</button>'), 2);
   assert.ok(html.includes('aria-label="Add map $60: Fire Rescue field map, no frame"'));
   assert.ok(html.includes('aria-label="Add map with frame $75: Fire Chief field map"'));
   assert.ok(html.includes('aria-label="Add map $35: Locker Room field map, no frame"'));
   assert.ok(html.includes('aria-label="Add map with frame $50: Locker Room field map"'));
+  assert.ok(html.includes('aria-label="Add map $50: Football field map, no frame"'));
+  assert.ok(html.includes('aria-label="Add map with frame $65: Football field map"'));
+  assert.ok(html.includes('aria-label="Add map: Code Courier field map, no frame, price from the organiser"'));
+  assert.ok(html.includes('aria-label="Add map with frame: Signal Rise field map, price from the organiser"'));
   assert.ok(html.includes('<p>One field for Fire Rescue Junior and Fire Rescue Senior.</p>'));
   assert.equal(count(html, 'data-shop-feedback=""'), 10);
 
@@ -166,8 +181,8 @@ test('/shop: the hero and its steps, the Season 2027 maps and the link to the Se
   assert.ok(
     html.includes(
       '<section id="season-2026" aria-labelledby="season-2026-heading" data-shop-season="2026" class="mt-12 border-t border-slate-200 pt-10">' +
-        '<h2 id="season-2026-heading" tabindex="-1" class="text-2xl text-ink-900 sm:text-3xl">Season 2026 maps at a reduced price</h2>' +
-        '<p class="mt-3 text-base leading-relaxed text-ink-600 text-pretty">The printed field maps of six Season 2026 missions: $35 per map with the game items, $15 more per map with a frame.</p>' +
+        '<h2 id="season-2026-heading" tabindex="-1" class="text-2xl text-ink-900 sm:text-3xl">Season 2026 maps</h2>' +
+        '<p class="mt-3 text-base leading-relaxed text-ink-600 text-pretty">The printed field maps of six Season 2026 missions, each with its game items. SportsWonderland, Smart Logistics and Locker Room: $35 per map. Football: $50 per map. For these four maps, a frame is $15 more per map. Code Courier and Signal Rise: price from the organiser, with or without a frame.</p>' +
         '<ul aria-labelledby="season-2026-heading"',
     ),
     'the part of the Season 2026 maps',
@@ -199,15 +214,52 @@ test('/shop: the hero and its steps, the Season 2027 maps and the link to the Se
   }
   for (const unconfirmed of ['Printed map,', 'Includes:', ' × ', 'wooden', 'Frame (optional, ']) assert.ok(!words.includes(unconfirmed), unconfirmed);
 
-  // the notice, under the maps and before "Your order", in the organiser's terms (copying or printing); the two maps
-  // of the MakeX world season are their owner's
+  // The prices of 2026-12-09, card by card (a card is its <li>, to the next card or the end of the list): every
+  // amount a card shows, visible or in a label. Football: $50 and $65. Code Courier and Signal Rise: none at all,
+  // no "$" and no digit, the organiser's words in the place of the price and in the labels of both buttons.
+  const cardOf = (id: string): string => new RegExp(`<li data-shop-card="${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? '';
+  const amountsOf = (id: string): string[] => [...new Set(cardOf(id).match(/\$[\d,]+/g) ?? [])].sort();
+  assert.deepEqual(amountsOf('fire-cadet'), ['$15', '$60', '$75']);
+  for (const id of ['2026-sportswonderland', '2026-smart-logistics', '2026-locker-room']) assert.deepEqual(amountsOf(id), ['$15', '$35', '$50'], id);
+  assert.deepEqual(amountsOf('2026-football'), ['$15', '$50', '$65']);
+  assert.ok(cardOf('2026-football').includes('>$50 per map</span>') && cardOf('2026-football').includes('>$65 with a frame</span>'));
+  for (const [id, title, ages] of [
+    ['2026-code-courier', 'Code Courier field map', '8–12 years'],
+    ['2026-signal-rise', 'Signal Rise field map', '10–13 years'],
+  ]) {
+    const card = cardOf(id);
+    assert.ok(card.includes(`>${title}</h3>`), `${id}: its card`);
+    assert.ok(!card.includes('$'), `${id}: no "$" in its card`);
+    // (no number in its words or in its labels, but the ages of its badge)
+    const said = [card.replace(/<[^>]+>/g, ' '), ...[...card.matchAll(/aria-label="([^"]*)"/g)].map((match) => match[1])].join(' ');
+    assert.ok(said.includes(ages) && !/\d/.test(said.replace(ages, '')), `${id}: no number in its card: ${said}`);
+    assert.ok(!/per map|with a frame/.test(said), `${id}: no price words`);
+    assert.equal(count(card, 'rice from the organiser'), 3, `${id}: where the price stands, and in the labels of both buttons`);
+    assert.ok(card.includes(`aria-label="Add map: ${title}, no frame, price from the organiser"`) && card.includes('>Add map</button>'), `${id}: Add map`);
+    assert.ok(card.includes(`aria-label="Add map with frame: ${title}, price from the organiser"`) && card.includes('>Add map with frame</button>'), `${id}: Add map with frame`);
+    assert.ok(card.includes('<p>Frame (optional): MakeX Lebanon (the organiser) gives you the price of the map and of its frame.</p>'), `${id}: the frame line`);
+  }
+  // no sentence of the page says "reduced price", gives one price for the six Season 2026 maps or a frame price for every map
+  const pageWords = html.replace(/<[^>]+>/g, ' ');
+  for (const absent of [/reduced/i, /from \$/, /Season 2026 missions: \$/, /A frame is \$15 more per map\.(?! Code Courier and Signal Rise: price from the organiser)/]) {
+    assert.ok(!absent.test(pageWords), String(absent));
+  }
+
+  // the notice, under the maps and before "Your order", in the organiser's terms (copying or printing): one notice for
+  // all ten maps, which MakeX Lebanon made and owns, Code Courier and Signal Rise included (the organiser, 2026-12-04)
   assert.match(html, /<h2 id="rights-heading"[^>]*>All rights reserved<\/h2>/);
-  assert.ok(
-    html.includes(
-      `© ${new Date().getFullYear()} MakeX Lebanon. The field maps are protected by copyright. The Code Courier and Signal Rise maps of Season 2026 are official maps of the MakeX world season, protected by the copyright of their owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for those maps, from their owner.`,
-    ),
-    'the notice',
+  const rights = /<section aria-labelledby="rights-heading"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
+  assert.deepEqual(
+    rights.split(/<[^>]+>/).filter(Boolean),
+    [
+      'All rights reserved',
+      `© ${new Date().getFullYear()} MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.`,
+    ],
+    'the heading and the notice, word for word, and nothing more',
   );
+  // no other owner and no world season anywhere on the page; no © but the notice's and the watermarks'
+  for (const absent of [/world.?season/i, /\bowner/i, /makeblock/i]) assert.ok(!absent.test(html), String(absent));
+  assert.equal(count(html, '©'), 1 + marks.length, 'the © of the notice and of each watermark');
   assert.ok(html.indexOf('id="rights-heading"') < html.indexOf('id="order"'));
 
   // the shell of "Your order": its heading, the text without JavaScript (a tel: link, no wa.me), and nothing more yet
@@ -257,6 +309,23 @@ test('a card: what the organiser said while a detail is not confirmed, the confi
   for (const absent of ['<img', 'data-shop-watermark', '©']) assert.ok(!lockerRoom.includes(absent), absent);
   assert.ok(lockerRoom.includes('>$35 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$50 with a frame</span></span>'));
   assert.ok(lockerRoom.includes('>Add map $35</button>') && lockerRoom.includes('>Add map with frame $50</button>'));
+  // Football: its own price; a map at the organiser's price: the organiser's words, no second half of the price line
+  // and no amount in any line
+  const football = renderToStaticMarkup(createElement('ul', null, createElement(ShopCard, { map: shopMap('2026-football') })));
+  assert.ok(football.includes('>$50 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$65 with a frame</span></span>'));
+  assert.ok(football.includes('>Add map $50</button>') && football.includes('>Add map with frame $65</button>'));
+  assert.equal(draw(shopMap('2026-signal-rise')), 'For the MakeX Starter — Signal Rise category. | The printed map with its game items. | Frame (optional): MakeX Lebanon (the organiser) gives you the price of the map and of its frame.');
+  const signalRise = renderToStaticMarkup(createElement('ul', null, createElement(ShopCard, { map: shopMap('2026-signal-rise') })));
+  assert.ok(signalRise.includes('<p><span class="text-lg font-semibold text-ink-900">Price from the organiser</span></p>'), 'the price line');
+  assert.ok(signalRise.includes('>Add map</button>') && signalRise.includes('>Add map with frame</button>'));
+  for (const absent of ['$', ' · ', 'per map', 'whitespace-nowrap']) assert.ok(!signalRise.includes(absent), absent);
+  // the same map with a price again (one line of data): its card is a priced card
+  const priced = renderToStaticMarkup(
+    createElement('ul', null, createElement(ShopCard, { map: toShopMap({ id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', price: 40 }) })),
+  );
+  // (its buttons take the map from the data by its id, so they are not looked at here)
+  assert.ok(priced.includes('>$40 per map</span><span class="text-base font-normal text-ink-600"> · <span class="whitespace-nowrap">$55 with a frame</span></span>'));
+  assert.ok(priced.includes('<p>Frame (optional): $15 more per map.</p>') && !priced.includes('<p>Frame (optional): the organiser'));
 });
 
 test('/shop: metadata with its own title, description, address and share card', async () => {
@@ -266,8 +335,12 @@ test('/shop: metadata with its own title, description, address and share card', 
   assert.equal(metadata.title, 'Field map shop');
   assert.equal(
     metadata.description,
-    'Order the printed field maps of four Season 2027 missions at $60 per map and six Season 2026 missions at $35 per map, each with its game items. A frame is $15 more per map. Send your order on WhatsApp.',
+    'Order the printed field maps of four Season 2027 missions at $60 per map and six Season 2026 missions, each with its game items, with or without a frame. Send your order on WhatsApp.',
   );
+  // the same words on the share cards; no price for the six Season 2026 maps, and no frame price for every map
+  const { openGraph, twitter } = metadata as unknown as { openGraph: { description: string }; twitter: { description: string } };
+  assert.deepEqual([openGraph.description, twitter.description], [metadata.description, metadata.description]);
+  assert.deepEqual(metadata.description.match(/\$\d+/g), ['$60']);
   assert.equal(metadata.alternates.canonical, '/shop');
   assert.equal(metadata.openGraph.url, '/shop');
   assert.equal(metadata.openGraph.images[0]?.url, '/opengraph-image');
@@ -283,9 +356,15 @@ test('/kits: the Season 2027 maps first, then the categories, then the Season 20
   const shopLink = linkTo(html, '/shop');
   assert.equal(shopLink?.text, 'Go to the field map shop');
   assert.ok(shopLink?.tag.includes('bg-white text-ink-900'), 'the secondary button (not white on brand-500)');
-  // the Season 2026 maps: their price, one row per map of the season (the shop sells the same six), and their part of the shop
+  // the Season 2026 maps: what they cost (the four with a price, and the two at the organiser's price), one row per
+  // map of the season (the shop sells the same six), and their part of the shop
   assert.ok(html.includes('>Season 2026 field maps</h2>'));
-  assert.ok(html.includes('The six Season 2026 field maps are in our field map shop at a reduced price: $35 per map with the game items, $15 more per map with a frame.'));
+  assert.ok(
+    html.includes(
+      '>The six Season 2026 field maps are in our field map shop. The organiser gives the price of the Code Courier and Signal Rise maps, with or without a frame. The other four cost $35 or $50 per map with the game items, and $15 more per map with a frame.</p>',
+    ),
+  );
+  assert.ok(!/reduced|: \$35 per map/.test(html), 'no reduced price, and no one price for the six maps');
   const maps = getSeason('2026')?.categories.filter((category) => category.hasMap) ?? [];
   assert.equal(maps.length, 6);
   assert.equal(count(html, '<td class="py-4 pr-4 font-medium text-ink-800">'), maps.length);
@@ -300,7 +379,7 @@ test('/kits: the Season 2027 maps first, then the categories, then the Season 20
   assert.ok(!html.includes(site.contact.whatsapp), 'not the short link');
   assert.ok(!html.includes('Order on WhatsApp'));
   assert.ok(!html.includes('>Official field maps<'));
-  // (the section comes from the seasons sold at a reduced price, not from the current season of content/seasons.ts)
+  // (the section comes from the older seasons on sale, not from the current season of content/seasons.ts)
   assert.ok(!withoutComments(readFileSync(fromRoot('src/app/kits/page.tsx'), 'utf8')).includes('currentSeason'));
 });
 
@@ -338,7 +417,12 @@ test('/season/2027 shows the block of the shop (plain category lines, no links t
   assert.ok(past.includes('>Official field maps</h2>'), 'the 2026 list');
   const rows = /<tbody>([\s\S]*?)<\/tbody>/.exec(past)?.[1] ?? '';
   assert.equal(count(rows, '<tr '), 6);
-  assert.ok(past.includes('The six Season 2026 field maps are in our field map shop at a reduced price: $35 per map with the game items, $15 more per map with a frame.'));
+  assert.ok(
+    past.includes(
+      '>The six Season 2026 field maps are in our field map shop. The organiser gives the price of the Code Courier and Signal Rise maps, with or without a frame. The other four cost $35 or $50 per map with the game items, and $15 more per map with a frame.</p>',
+    ),
+  );
+  assert.ok(!/reduced|: \$35 per map/.test(past), 'no reduced price, and no one price for the six maps');
   const order = linkTo(past, '/shop#season-2026');
   assert.equal(order?.text, 'Order a Season 2026 map');
   assert.ok(order?.tag.includes('bg-white text-ink-900'), 'the secondary button');
@@ -352,9 +436,10 @@ test('/contact and the home page lead to the shop', async () => {
   assert.ok(contact.includes('<h3 class="text-base text-ink-900">Order official field maps</h3>'));
   assert.ok(
     contact.includes(
-      'Our field map shop sells the Season 2027 field maps at $60 per map and the Season 2026 field maps at a reduced price of $35 per map. Each map comes with its game items, and a frame is $15 more per map. For an older map, email or call us.',
+      '>Our field map shop sells the Season 2027 field maps at $60 per map and the six Season 2026 field maps. Four of the Season 2026 maps cost $35 or $50 per map. For the Season 2027 maps and these four Season 2026 maps, a frame is $15 more per map. The organiser gives the price of the Code Courier and Signal Rise maps, with or without a frame. Each map comes with its game items. For an older map, email or call us.</p>',
     ),
   );
+  assert.ok(!/reduced|the Season 2026 field maps at/.test(contact), 'no reduced price, and no one price for the six maps');
   assert.match(contact, /<a [^>]*href="\/shop"[^>]*>Go to the field map shop<svg/);
   assert.match(contact, /<a [^>]*href="\/shop#season-2026"[^>]*>Order a Season 2026 map<svg/);
 

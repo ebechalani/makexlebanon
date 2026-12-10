@@ -14,16 +14,16 @@ import { getCategory, getSeason } from '../../content/seasons';
 import {
   cardLines,
   checkShopData,
+  dollars,
   mapName,
   mapTitle,
-  reducedSeasons,
+  olderSeasons,
   shop,
   shopMap,
   shopMaps,
   shopProducts,
   shopText,
   toShopMap,
-  worldSeasonMaps,
   type ShopProductId,
   type ShopSeasonYear,
 } from '../../content/shop';
@@ -41,11 +41,12 @@ import {
   cleanLine,
   cleanNote,
   focusAfterRemove,
-  formatDollars,
   isLongLink,
   isShopProductId,
+  lineAmount,
   lineTotal,
   normalizeCart,
+  orderAmount,
   orderMessage,
   parseCart,
   readSavedCart,
@@ -66,7 +67,7 @@ const fromRoot = (file: string): string => path.join(REPO_ROOT, file);
 
 /** The four maps of Season 2027, in the shop order. */
 const IDS_2027: ShopProductId[] = ['fire-cadet', 'fire-fighter', 'fire-rescue', 'fire-chief'];
-/** The six maps of Season 2026, sold at a reduced price, in the shop order (after the 2027 maps). */
+/** The six maps of Season 2026, in the shop order (after the 2027 maps). */
 const IDS_2026: ShopProductId[] = ['2026-sportswonderland', '2026-smart-logistics', '2026-locker-room', '2026-football', '2026-code-courier', '2026-signal-rise'];
 /** Every map of the shop, in its order: ten. */
 const IDS: ShopProductId[] = shopProducts.map((product) => product.id);
@@ -75,7 +76,9 @@ const PHONE = site.contact.phoneHref;
 const chars = (...codePoints: number[]): string => String.fromCodePoint(...codePoints);
 
 // The cases of the design: the example, the smallest message, cleaning at work (Season 2027 maps only), an order of
-// Season 2026 maps only, and an order of both seasons with frames and a note of two lines.
+// Season 2026 maps only, and an order of both seasons with frames and a note of two lines; then the cases of the
+// prices of 2026-12-09: Football alone at its own price, a map at the organiser's price among priced maps (the mixed
+// order), and an order of nothing but maps at the organiser's price.
 const EXAMPLE_CART: Cart = [
   { product: 'fire-cadet', maps: 2, frames: 0 },
   { product: 'fire-rescue', maps: 1, frames: 1 },
@@ -88,10 +91,16 @@ const SEASON_2026_CART: Cart = [
   { product: '2026-locker-room', maps: 1, frames: 1 },
 ];
 const SEASON_2026_BUYER: Buyer = { name: 'Nour Saad', school: 'Tripoli Robotics Club', city: 'Tripoli', note: '' };
+// (a Season 2027 map, a Season 2026 map at the price of its season, Football with a frame, Code Courier with a frame)
 const MIXED_CART: Cart = [
   { product: 'fire-fighter', maps: 1, frames: 1 },
-  { product: 'fire-chief', maps: 2, frames: 0 },
   { product: '2026-sportswonderland', maps: 3, frames: 2 },
+  { product: '2026-football', maps: 2, frames: 1 },
+  { product: '2026-code-courier', maps: 2, frames: 1 },
+];
+const FOOTBALL_CART: Cart = [{ product: '2026-football', maps: 2, frames: 1 }];
+const ORGANISER_CART: Cart = [
+  { product: '2026-code-courier', maps: 1, frames: 1 },
   { product: '2026-signal-rise', maps: 1, frames: 0 },
 ];
 const MIXED_BUYER: Buyer = { name: 'Rania Haddad', school: 'Al Amal School', city: 'Zahle', note: 'We need them by 15 January.\nWe can pick them up in Beirut.' };
@@ -179,20 +188,21 @@ const SEASON_2026_MESSAGE = [
   ...AGREE_AND_CLOSE,
 ].join('\n');
 
-// (two seasons: both in the header, a heading over each season's lines, one numbering for the whole order)
+// (two seasons: both in the header, a heading over each season's lines, one numbering for the whole order; the line
+// of Code Courier has no amount, and the total counts the three other lines and says how many maps it leaves out)
 const MIXED_MESSAGE = [
   '*Field map order (Seasons 2027 and 2026)*',
   'Hello MakeX Lebanon, I would like to order:',
   '',
   'Season 2027:',
   '1. Fire Fighter field map: 1 map, 1 with a frame ($75)',
-  '2. Fire Chief field map: 2 maps, no frame ($120)',
   '',
   'Season 2026:',
-  '3. SportsWonderland field map: 3 maps, 2 with a frame ($135)',
-  '4. Signal Rise field map: 1 map, no frame ($35)',
+  '2. SportsWonderland field map: 3 maps, 2 with a frame ($135)',
+  '3. Football field map: 2 maps, 1 with a frame ($115)',
+  '4. Code Courier field map: 2 maps, 1 with a frame (price from the organiser)',
   '',
-  '*Total: $365* (7 maps, 3 frames)',
+  '*Total: $325 + price from the organiser for 2 maps* (8 maps, 5 frames)',
   '',
   'Name: Rania Haddad',
   'School, academy or club: Al Amal School',
@@ -204,11 +214,50 @@ const MIXED_MESSAGE = [
   ...AGREE_AND_CLOSE,
 ].join('\n');
 
+// (Football alone: $50 per map, its own price, and $15 for its frame)
+const FOOTBALL_MESSAGE = [
+  '*Field map order (Season 2026)*',
+  'Hello MakeX Lebanon, I would like to order:',
+  '',
+  '1. Football field map: 2 maps, 1 with a frame ($115)',
+  '',
+  '*Total: $115* (2 maps, 1 frame)',
+  '',
+  'Name: Nour Saad',
+  'School, academy or club: Tripoli Robotics Club',
+  'City or area: Tripoli',
+  '',
+  ...AGREE_AND_CLOSE,
+].join('\n');
+
+// (only maps at the organiser's price: no amount anywhere in the message)
+const ORGANISER_MESSAGE = [
+  '*Field map order (Season 2026)*',
+  'Hello MakeX Lebanon, I would like to order:',
+  '',
+  '1. Code Courier field map: 1 map, 1 with a frame (price from the organiser)',
+  '2. Signal Rise field map: 1 map, no frame (price from the organiser)',
+  '',
+  '*Total: price from the organiser* (2 maps, 1 frame)',
+  '',
+  'Name: Nour Saad',
+  'School, academy or club: Tripoli Robotics Club',
+  'City or area: Tripoli',
+  '',
+  ...AGREE_AND_CLOSE,
+].join('\n');
+
 /** The order kept in a tab by the shop as it was before the Season 2026 maps (this morning's live shop). */
 const STORED_BEFORE = '{"season":2027,"lines":[{"product":"fire-cadet","maps":2,"frames":0},{"product":"fire-rescue","maps":1,"frames":1}]}';
 /** The order of both seasons, as the tab keeps it: the newest season on sale, whatever the seasons of the lines. */
 const STORED_MIXED =
-  '{"season":2027,"lines":[{"product":"fire-fighter","maps":1,"frames":1},{"product":"fire-chief","maps":2,"frames":0},{"product":"2026-sportswonderland","maps":3,"frames":2},{"product":"2026-signal-rise","maps":1,"frames":0}]}';
+  '{"season":2027,"lines":[{"product":"fire-fighter","maps":1,"frames":1},{"product":"2026-sportswonderland","maps":3,"frames":2},{"product":"2026-football","maps":2,"frames":1},{"product":"2026-code-courier","maps":2,"frames":1}]}';
+/**
+ * An order kept in a tab by the shop as it was before the prices of 2026-12-09 (every Season 2026 map at $35): the
+ * stored text holds no price, so it is the text the shop writes today.
+ */
+const STORED_BEFORE_PRICES =
+  '{"season":2027,"lines":[{"product":"2026-locker-room","maps":1,"frames":0},{"product":"2026-football","maps":1,"frames":1},{"product":"2026-code-courier","maps":2,"frames":1},{"product":"2026-signal-rise","maps":1,"frames":0}]}';
 
 /** 10 lines of 99 maps, each with a frame: the largest order there can be. */
 const WORST_CART: Cart = IDS.map((product) => ({ product, maps: shop.maxMaps, frames: shop.maxMaps }));
@@ -237,7 +286,7 @@ function fakeStorage(initial: Record<string, string> = {}) {
 
 // ---- 1. the catalogue
 
-test('catalogue: ten maps in the shop order, their facts taken from the categories of their season, their prices from their season, their pictures on disk', () => {
+test('catalogue: ten maps in the shop order, their facts taken from the categories of their season, their prices (of their season, their own, or from the organiser), their pictures on disk', () => {
   const maps = shopMaps();
   assert.deepEqual(
     maps.map((map) => map.id),
@@ -274,9 +323,11 @@ test('catalogue: ten maps in the shop order, their facts taken from the categori
     assert.deepEqual(map.ages, [...new Set(categories.map((category) => category?.ageRange))]);
     // (a category with no platform gives none: Code Courier and Signal Rise)
     assert.deepEqual(map.platforms, [...new Set(categories.flatMap((category) => (category?.platform ? [category.platform] : [])))]);
-    // the season and the price of the map: its season's
+    // the season and the price of the map: no price at all (null, never 0) when the organiser gives it, else its
+    // own price, else its season's
     assert.equal(map.season, product.season);
-    assert.equal(map.price, shop.seasons.find((season) => season.year === product.season)?.mapPrice, `${product.id}: the price of its season`);
+    const seasonPrice = shop.seasons.find((season) => season.year === product.season)?.mapPrice;
+    assert.equal(map.price, 'priceFromOrganiser' in product ? null : 'price' in product ? product.price : seasonPrice, `${product.id}: its price`);
     // the picture: the mat of its categories for 'mat', with its alt text; none for the 2026 maps (and so no watermark)
     if ('picture' in product && product.picture === 'mat') {
       assert.deepEqual(map.picture, { src: categories[0]?.simulator?.mat, alt: `The ${map.title}, seen from above` });
@@ -313,10 +364,25 @@ test('catalogue: ten maps in the shop order, their facts taken from the categori
     { year: 2026, mapPrice: 35 },
   ]);
   assert.deepEqual([shop.framePrice, shop.maxMaps], [15, 99]);
+  // Football at $50 and the organiser's price for Code Courier and Signal Rise (the organiser, 2026-12-09): the only
+  // map with a price of its own, and the only two with no price
   assert.deepEqual(
     maps.map((map) => map.price),
-    [60, 60, 60, 60, 35, 35, 35, 35, 35, 35],
+    [60, 60, 60, 60, 35, 35, 35, 50, null, null],
   );
+  assert.deepEqual(
+    shopProducts.flatMap((product) => ('price' in product ? [[product.id, product.price]] : [])),
+    [['2026-football', 50]],
+  );
+  assert.deepEqual(
+    shopProducts.flatMap((product) => ('priceFromOrganiser' in product ? [product.id] : [])),
+    ['2026-code-courier', '2026-signal-rise'],
+  );
+  // a map without a price is one line of data: with a price in its place, or with neither, the map has a price again
+  const codeCourier = { id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier' } as const;
+  assert.equal(toShopMap({ ...codeCourier, priceFromOrganiser: true }).price, null);
+  assert.equal(toShopMap({ ...codeCourier, price: 40 }).price, 40);
+  assert.equal(toShopMap(codeCourier).price, 35, 'the price of its season');
   assert.equal(isShopProductId('fire-chief'), true);
   assert.equal(isShopProductId('2026-locker-room'), true);
   assert.equal(isShopProductId('locker-room'), false, 'a 2026 map is named by its season and its category');
@@ -325,13 +391,13 @@ test('catalogue: ten maps in the shop order, their facts taken from the categori
 });
 
 test('catalogue: the Season 2026 maps are the season categories with a map, in their order, each with a short plain ASCII name', () => {
-  // the maps of every season sold at a reduced price are the categories that /kits and /season/<year> list
-  // (hasMap), in their order, with the ids <year>-<category slug>
+  // the maps of every older season on sale are the categories that /kits and /season/<year> list (hasMap), in
+  // their order, with the ids <year>-<category slug>
   assert.deepEqual(
-    reducedSeasons.map((season) => season.year),
+    olderSeasons.map((season) => season.year),
     [2026],
   );
-  for (const season of reducedSeasons) {
+  for (const season of olderSeasons) {
     const withMap = (getSeason(String(season.year))?.categories ?? []).filter((category) => category.hasMap).map((category) => category.slug);
     assert.ok(withMap.length > 0, `Season ${season.year} has categories with a map`);
     const products = shopProducts.filter((product) => product.season === season.year);
@@ -363,12 +429,10 @@ test('catalogue: the Season 2026 maps are the season categories with a map, in t
   // (the dash of the category names: U+2014 with a space on each side)
   assert.ok(shopMap('2026-locker-room').forLine.includes(` ${String.fromCodePoint(0x2014)} `));
   for (const map of shopMaps()) assert.match(map.title, /^[ -~]+$/, `${map.id}: a plain ASCII title`);
-  // the two official maps of the MakeX world season, and only they, are marked: the notice names them
-  assert.deepEqual(
-    shopMaps().filter((map) => map.worldSeason).map((map) => map.id),
-    ['2026-code-courier', '2026-signal-rise'],
-  );
-  assert.deepEqual(worldSeasonMaps(), { names: ['Code Courier', 'Signal Rise'], season: 2026 });
+  // no map is marked apart: MakeX Lebanon made every map of the shop, Code Courier and Signal Rise included, and owns
+  // them (the organiser, 2026-12-04), so one notice covers them all (the test "rights" below)
+  for (const product of shopProducts) assert.ok(!('worldSeason' in product), `${product.id}: no worldSeason`);
+  for (const map of shopMaps()) assert.ok(!('worldSeason' in map), `${map.id}: no worldSeason`);
 });
 
 test('catalogue: the data checks refuse broken data, each case with the message of the rule it breaks, and pass the real data', () => {
@@ -395,15 +459,21 @@ test('catalogue: the data checks refuse broken data, each case with the message 
     ['the seasons oldest first', () => checkShopData([{ year: 2026, mapPrice: 60 }, { year: 2027, mapPrice: 35 }], 15, [products[1], products[0]]), /the seasons must be newest first, each once/],
     // (and every map of a season on sale)
     ['one season twice', () => checkShopData([seasons[0], { year: 2027, mapPrice: 35 }], 15, [products[0]]), /the seasons must be newest first, each once/],
-    ['an older season at the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 60 }], 15, products), /Season 2026 is sold at a reduced price: its map price must be below the map price of Season 2027/],
-    ['an older season above the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 70 }], 15, products), /Season 2026 is sold at a reduced price: its map price must be below the map price of Season 2027/],
+    ['an older season at the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 60 }], 15, products), /Season 2026 is an older season: its map price must be below the map price of Season 2027/],
+    ['an older season above the price of the newest', () => checkShopData([seasons[0], { year: 2026, mapPrice: 70 }], 15, products), /Season 2026 is an older season: its map price must be below the map price of Season 2027/],
     ['a season with no map', () => checkShopData(seasons, 15, [products[0]]), /Season 2026 has no map/],
     ['an id used twice', () => checkShopData(seasons, 15, [...products, { id: 'a', season: 2026 }]), /the id "a" is used twice/],
     ['a map of a season not on sale', () => checkShopData(seasons, 15, [...products, { id: 'c', season: 2025 }]), /the map "c" is of Season 2025, which is not in shop\.seasons/],
     // (the cart, the order panel and the message keep the order of the maps: the newest season first, as the page)
     ['the maps of an older season first', () => checkShopData(seasons, 15, [products[1], products[0]]), /the map "a" comes after maps of an older season: list the maps of each season together, the newest season first/],
-    ['maps of the world season of two seasons', () => checkShopData(seasons, 15, [{ id: 'a', season: 2027, worldSeason: true }, { id: 'b', season: 2026, worldSeason: true }]), /the maps of the MakeX world season must all be of one season/],
+    // a map has a price of its own or the organiser gives its price, never both; its own price is whole dollars above 0
+    ['a price and the organiser\'s price on one map', () => checkShopData(seasons, 15, [products[0], { ...products[1], price: 50, priceFromOrganiser: true }]), /the map "b" has a price and priceFromOrganiser: it can have only one of the two/],
+    ['a price of 0 on a map', () => checkShopData(seasons, 15, [products[0], { ...products[1], price: 0 }]), /the price 0 of the map "b" is not a whole number of dollars above 0/],
+    ['a price of 49.5 on a map', () => checkShopData(seasons, 15, [products[0], { ...products[1], price: 49.5 }]), /the price 49\.5 of the map "b" is not a whole number of dollars above 0/],
+    ['a price below 0 on a map', () => checkShopData(seasons, 15, [{ ...products[0], price: -5 }, products[1]]), /the price -5 of the map "a" is not a whole number of dollars above 0/],
   ];
+  // (and what they let through: a price of its own, the organiser's price, each on one map)
+  assert.doesNotThrow(() => checkShopData(seasons, 15, [products[0], { ...products[1], price: 50 }, { id: 'c', season: 2026, priceFromOrganiser: true }]));
   for (const [label, check, problem] of cases) assert.throws(check, { message: refused(problem) }, label);
 
   // a map: its category, its season, its short name, its title and its picture
@@ -422,13 +492,20 @@ test('catalogue: the data checks refuse broken data, each case with the message 
     // (its title would be "Capelli Starter — Locker Room field map": not plain ASCII)
     ['a 2026 map with no name', () => toShopMap({ id: '2026-locker-room', season: 2026, categories: ['locker-room'] }), /the title "Capelli Starter — Locker Room field map" is not plain ASCII/],
     ['the picture of the mat, for a category with no mat', () => toShopMap({ id: '2026-football', season: 2026, categories: ['football'], name: 'Football', picture: 'mat' }), /the categories of the map "2026-football" must share one picture/],
-    ['a picture on a map of the world season', () => toShopMap({ id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', worldSeason: true, picture: '/shop/code-courier.webp' }), /the map "2026-code-courier" is a map of the MakeX world season: it never has a picture/],
-    ['the picture of the mat on a map of the world season', () => toShopMap({ id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', worldSeason: true, picture: 'mat' }), /the map "2026-signal-rise" is a map of the MakeX world season: it never has a picture/],
   ];
   for (const [label, make, problem] of maps) assert.throws(make, { message: refused(problem) }, label);
   // a picture given as a path is used as it is; Locker Room has a mat on the site (README, "A picture for a Season 2026 map")
   assert.deepEqual(toShopMap({ ...lockerRoom, picture: 'mat' }).picture, { src: '/simulator/locker-room/mat.webp', alt: 'The Locker Room field map, seen from above' });
   assert.deepEqual(toShopMap({ ...lockerRoom, picture: '/shop/locker-room.webp' }).picture, { src: '/shop/locker-room.webp', alt: 'The Locker Room field map, seen from above' });
+  // Code Courier and Signal Rise take a picture as every map does: they are MakeX Lebanon's maps too (the organiser, 2026-12-04)
+  assert.deepEqual(
+    toShopMap({ id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', picture: '/shop/code-courier.webp' }).picture,
+    { src: '/shop/code-courier.webp', alt: 'The Code Courier field map, seen from above' },
+  );
+  assert.deepEqual(
+    toShopMap({ id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', picture: '/shop/signal-rise.webp' }).picture,
+    { src: '/shop/signal-rise.webp', alt: 'The Signal Rise field map, seen from above' },
+  );
   assert.doesNotThrow(() => shopMaps());
 });
 
@@ -442,13 +519,25 @@ test('catalogue: a map name is the words its categories share at the start, else
   assert.equal(shopText.card.forLine(['Alpha', 'Beta']), 'One field for Alpha and Beta.');
 });
 
-test('catalogue: while a map has no size, game items or frame, its card says only what the organiser said', () => {
+test('catalogue: while a map has no size, game items or frame, its card says only what the organiser said; no frame price on a map at the organiser\'s price', () => {
   const said = ['The printed map with its game items.', 'Frame (optional): $15 more per map.'];
-  for (const map of shopMaps()) assert.deepEqual(cardLines(map), [map.forLine, ...said], map.id);
-  assert.deepEqual(cardLines(shopMap('fire-rescue')), ['One field for Fire Rescue Junior and Fire Rescue Senior.', ...said]);
+  const saidOrganiser = ['The printed map with its game items.', 'Frame (optional): MakeX Lebanon (the organiser) gives you the price of the map and of its frame.'];
+  for (const map of shopMaps()) assert.deepEqual(cardLines(map, site.name), [map.forLine, ...(map.price === null ? saidOrganiser : said)], map.id);
+  assert.deepEqual(cardLines(shopMap('fire-rescue'), site.name), ['One field for Fire Rescue Junior and Fire Rescue Senior.', ...said]);
+  assert.deepEqual(cardLines(shopMap('2026-football'), site.name), ['For the Capelli Sport — Football category.', ...said]);
+  assert.deepEqual(cardLines(shopMap('2026-code-courier'), site.name), ['For the MakeX Inspire — Code Courier category.', ...saidOrganiser]);
+  assert.deepEqual(cardLines(shopMap('2026-signal-rise'), site.name), ['For the MakeX Starter — Signal Rise category.', ...saidOrganiser]);
   // an empty text or list is no detail
-  assert.deepEqual(cardLines({ forLine: 'For the Fire Cadet category.', size: '', includes: [], frameText: '' }), ['For the Fire Cadet category.', ...said]);
-  assert.deepEqual([shopText.card.withItems, shopText.card.frameOptional], said);
+  assert.deepEqual(cardLines({ forLine: 'For the Fire Cadet category.', price: 60, size: '', includes: [], frameText: '' }, site.name), ['For the Fire Cadet category.', ...said]);
+  assert.deepEqual([shopText.card.withItems, shopText.card.frameOptional(60, site.name), shopText.card.frameOptional(50, site.name)], [said[0], said[1], said[1]]);
+  assert.deepEqual([shopText.card.withItems, shopText.card.frameOptional(null, site.name)], saidOrganiser);
+  // no card line of a map at the organiser's price holds an amount, with a confirmed frame text either
+  for (const id of ['2026-code-courier', '2026-signal-rise'] as const) assert.ok(!cardLines(shopMap(id), site.name).join(' ').includes('$'), id);
+  assert.deepEqual(cardLines({ forLine: 'For the MakeX Inspire — Code Courier category.', price: null, frameText: 'a wooden border.' }, site.name), [
+    'For the MakeX Inspire — Code Courier category.',
+    'The printed map with its game items.',
+    'Frame (optional, price from the organiser): a wooden border.',
+  ]);
 });
 
 test('catalogue: once the organiser confirms a size, the game items or the frame, the map carries it and its card says it', () => {
@@ -463,7 +552,7 @@ test('catalogue: once the organiser confirms a size, the game items or the frame
     frameText: 'the wooden border that goes around the map.',
   });
   assert.equal(confirmed.title, 'Fire Cadet field map', 'the rest comes from the category, as for every map');
-  assert.deepEqual(cardLines(confirmed), [
+  assert.deepEqual(cardLines(confirmed, site.name), [
     'For the Fire Cadet category.',
     'Printed map, 1.25 × 1.25 m',
     'Includes: the fire, 4 rescue items (water, cat, person, equipment) and 3 obstacles (Road Closed, Fallen Tree, Broken Vehicle).',
@@ -471,15 +560,15 @@ test('catalogue: once the organiser confirms a size, the game items or the frame
   ]);
   // one detail at a time: the others keep the organiser's words
   const forLine = 'For the Fire Chief category.';
-  assert.deepEqual(cardLines({ forLine, size: '1.5 × 1.5 m' }), [forLine, 'Printed map, 1.5 × 1.5 m', 'The printed map with its game items.', 'Frame (optional): $15 more per map.']);
-  assert.deepEqual(cardLines({ forLine, includes: ['4 buckets', '4 people'] }), [forLine, 'Includes: 4 buckets and 4 people.', 'Frame (optional): $15 more per map.']);
-  assert.deepEqual(cardLines({ forLine, frameText: 'a wooden border.' }), [forLine, 'The printed map with its game items.', 'Frame (optional, $15 more per map): a wooden border.']);
+  assert.deepEqual(cardLines({ forLine, price: 60, size: '1.5 × 1.5 m' }, site.name), [forLine, 'Printed map, 1.5 × 1.5 m', 'The printed map with its game items.', 'Frame (optional): $15 more per map.']);
+  assert.deepEqual(cardLines({ forLine, price: 60, includes: ['4 buckets', '4 people'] }, site.name), [forLine, 'Includes: 4 buckets and 4 people.', 'Frame (optional): $15 more per map.']);
+  assert.deepEqual(cardLines({ forLine, price: 60, frameText: 'a wooden border.' }, site.name), [forLine, 'The printed map with its game items.', 'Frame (optional, $15 more per map): a wooden border.']);
   // a detail that is not set is not on the map at all
   const sizeOnly = toShopMap({ id: 'fire-chief', season: 2027, categories: ['fire-chief'], picture: 'mat', size: '1.5 × 1.5 m' });
   assert.deepEqual([sizeOnly.size, 'includes' in sizeOnly, 'frameText' in sizeOnly], ['1.5 × 1.5 m', false, false]);
 });
 
-test('catalogue: the price line, the buttons and the description, with "per map" prices of each season', () => {
+test('catalogue: the price line and the buttons, with the price of each map, and no amount for a map at the organiser\'s price', () => {
   // (the card keeps "$75 with a frame" on one line: ShopCard)
   assert.deepEqual([shopText.card.price(60), shopText.card.priceWithFrame(60)], ['$60 per map', '$75 with a frame']);
   assert.deepEqual([shopText.card.price(35), shopText.card.priceWithFrame(35)], ['$35 per map', '$50 with a frame']);
@@ -489,17 +578,150 @@ test('catalogue: the price line, the buttons and the description, with "per map"
   assert.equal(shopText.card.addWithFrameLabel(60, 'Fire Cadet field map'), 'Add map with frame $75: Fire Cadet field map');
   assert.equal(shopText.card.addLabel(35, 'Locker Room field map'), 'Add map $35: Locker Room field map, no frame');
   assert.equal(shopText.card.addWithFrameLabel(35, 'Locker Room field map'), 'Add map with frame $50: Locker Room field map');
-  // every map's button names the price of its season
-  for (const map of shopMaps()) assert.equal(shopText.card.add(map.price), map.season === 2027 ? 'Add map $60' : 'Add map $35', map.id);
+  // Football, at its own price
+  assert.deepEqual([shopText.card.price(50), shopText.card.priceWithFrame(50)], ['$50 per map', '$65 with a frame']);
+  assert.deepEqual([shopText.card.add(50), shopText.card.addWithFrame(50)], ['Add map $50', 'Add map with frame $65']);
+  assert.equal(shopText.card.addLabel(50, 'Football field map'), 'Add map $50: Football field map, no frame');
+  assert.equal(shopText.card.addWithFrameLabel(50, 'Football field map'), 'Add map with frame $65: Football field map');
+  // a map at the organiser's price: the organiser's words where the price stands, buttons without an amount, and
+  // labels that name the map and say whose price it is
+  assert.equal(shopText.card.price(null), 'Price from the organiser');
+  assert.deepEqual([shopText.card.add(null), shopText.card.addWithFrame(null)], ['Add map', 'Add map with frame']);
+  assert.equal(shopText.card.addLabel(null, 'Code Courier field map'), 'Add map: Code Courier field map, no frame, price from the organiser');
+  assert.equal(shopText.card.addWithFrameLabel(null, 'Signal Rise field map'), 'Add map with frame: Signal Rise field map, price from the organiser');
+  // every map's buttons name its own price, and none when the organiser gives it
+  assert.deepEqual(
+    shopMaps().map((map) => [shopText.card.price(map.price), shopText.card.add(map.price), shopText.card.addWithFrame(map.price)].join(' | ')),
+    [
+      ...IDS_2027.map(() => '$60 per map | Add map $60 | Add map with frame $75'),
+      ...['SportsWonderland', 'Smart Logistics', 'Locker Room'].map(() => '$35 per map | Add map $35 | Add map with frame $50'),
+      '$50 per map | Add map $50 | Add map with frame $65',
+      'Price from the organiser | Add map | Add map with frame',
+      'Price from the organiser | Add map | Add map with frame',
+    ],
+  );
+  for (const map of shopMaps().filter((candidate) => candidate.price === null)) {
+    const texts = [shopText.card.price(map.price), shopText.card.add(map.price), shopText.card.addWithFrame(map.price), shopText.card.addLabel(map.price, map.title), shopText.card.addWithFrameLabel(map.price, map.title)];
+    assert.ok(!/[$\d]/.test(texts.join(' ')), `${map.id}: ${texts.join(' | ')}`);
+  }
   assert.equal(shopText.prices(35), '$35 per map with the game items, $15 more per map with a frame');
-  // the metadata description gives each season with its number of maps and its price (ten names would be far too long)
+});
+
+test('catalogue: the sentences about the prices of a season are built from its maps: one price, several prices, and the maps at the organiser\'s price', () => {
+  const [season2027, season2026] = shop.seasons;
+  // Season 2027, one price: its sentences are as they were
+  assert.equal(shopText.older.lead(season2027), 'The printed field maps of four Season 2027 missions: $60 per map with the game items, $15 more per map with a frame.');
+  assert.equal(
+    shopText.teaser.lead,
+    'The printed field maps of four Season 2027 missions: $60 per map with the game items, $15 more per map with a frame. Order them in our field map shop and send your order on WhatsApp.',
+  );
+  assert.equal(shopText.teaser.title, 'Season 2027 field maps');
+  assert.equal(shopText.page.mapsHeading, 'Season 2027 maps');
+  // Season 2026, two prices and two maps at the organiser's price: no "reduced price", no one price for its six maps
+  assert.equal(shopText.older.heading(season2026), 'Season 2026 maps');
+  assert.equal(
+    shopText.older.lead(season2026),
+    'The printed field maps of six Season 2026 missions, each with its game items. SportsWonderland, Smart Logistics and Locker Room: $35 per map. Football: $50 per map. For these four maps, a frame is $15 more per map. Code Courier and Signal Rise: price from the organiser, with or without a frame.',
+  );
+  assert.equal(
+    shopText.older.pages(season2026),
+    'The six Season 2026 field maps are in our field map shop. The organiser gives the price of the Code Courier and Signal Rise maps, with or without a frame. The other four cost $35 or $50 per map with the game items, and $15 more per map with a frame.',
+  );
+  assert.equal(
+    shopText.contact,
+    'Our field map shop sells the Season 2027 field maps at $60 per map and the six Season 2026 field maps. Four of the Season 2026 maps cost $35 or $50 per map. For the Season 2027 maps and these four Season 2026 maps, a frame is $15 more per map. The organiser gives the price of the Code Courier and Signal Rise maps, with or without a frame. Each map comes with its game items. For an older map, email or call us.',
+  );
+  // the metadata description: each season with its number of maps (ten names would be far too long), and its price
+  // only when it has one price; no frame price, since the organiser gives the price of a frame on two maps
   assert.equal(
     shopText.page.description,
-    'Order the printed field maps of four Season 2027 missions at $60 per map and six Season 2026 missions at $35 per map, each with its game items. A frame is $15 more per map. Send your order on WhatsApp.',
+    'Order the printed field maps of four Season 2027 missions at $60 per map and six Season 2026 missions, each with its game items, with or without a frame. Send your order on WhatsApp.',
   );
-  // the teaser of /kits and /season/2027 stays about the four maps of the newest season
-  assert.ok(shopText.teaser.lead.startsWith('The printed field maps of four Season 2027 missions'), shopText.teaser.lead);
-  assert.equal(shopText.teaser.title, 'Season 2027 field maps');
+  // the first step of the page, for the same reason
+  assert.deepEqual(shopText.page.steps, [
+    'Add the maps you need, each with its game items, with or without a frame.',
+    'Send your order on WhatsApp.',
+    'We confirm it, tell you how to pay and agree delivery or pick-up. You do not pay on this website.',
+  ]);
+  // no sentence about the six Season 2026 maps, or about all ten, says "reduced price" or gives one price for all six
+  for (const text of [shopText.older.heading(season2026), shopText.older.lead(season2026), shopText.older.pages(season2026), shopText.contact, shopText.page.description, ...shopText.page.steps]) {
+    assert.ok(!/reduced|from \$|the Season 2026 field maps at|six Season 2026 (?:field maps|missions) at/.test(text), text);
+  }
+  // no sentence gives a frame price that seems to cover the maps at the organiser's price: it names the maps it is for
+  for (const text of [shopText.older.lead(season2026), shopText.older.pages(season2026), shopText.contact]) {
+    assert.ok(!/(?:^|\. )A frame is \$15/.test(text), text);
+    assert.ok(text.indexOf('$15') < 0 || text.indexOf('Code Courier') < 0 || /these (?:four|five) |The other four cost/.test(text), text);
+  }
+});
+
+test('catalogue: the sentences follow the prices of the maps: one price again, a price for one of the two maps, a price for both', () => {
+  const season2026 = shop.seasons[1];
+  /** The sentences while the maps have these prices: the prices are set on the maps as the shop made them, and put back. */
+  const withPrices = (prices: Partial<Record<ShopProductId, number | null>>, check: () => void): void => {
+    const before = shopMaps().map((map) => map.price);
+    try {
+      for (const map of shopMaps()) if (map.id in prices) map.price = prices[map.id] ?? null;
+      check();
+    } finally {
+      shopMaps().forEach((map, index) => (map.price = before[index]));
+    }
+  };
+  // the six Season 2026 maps at the price of their season again: every sentence is the one of before 2026-12-09
+  withPrices({ '2026-football': 35, '2026-code-courier': 35, '2026-signal-rise': 35 }, () => {
+    assert.equal(shopText.older.heading(season2026), 'Season 2026 maps at a reduced price');
+    assert.equal(shopText.older.lead(season2026), 'The printed field maps of six Season 2026 missions: $35 per map with the game items, $15 more per map with a frame.');
+    assert.equal(shopText.older.pages(season2026), 'The six Season 2026 field maps are in our field map shop at a reduced price: $35 per map with the game items, $15 more per map with a frame.');
+    assert.equal(
+      shopText.contact,
+      'Our field map shop sells the Season 2027 field maps at $60 per map and the Season 2026 field maps at a reduced price of $35 per map. Each map comes with its game items, and a frame is $15 more per map. For an older map, email or call us.',
+    );
+    assert.equal(
+      shopText.page.description,
+      'Order the printed field maps of four Season 2027 missions at $60 per map and six Season 2026 missions at $35 per map, each with its game items. A frame is $15 more per map. Send your order on WhatsApp.',
+    );
+    assert.equal(shopText.page.steps[0], 'Add the maps you need, each with its game items. A frame is $15 more per map.');
+  });
+  // a price for both maps, Football still at its own: two prices, and no word about the organiser; every map has a
+  // frame price again, so the sentences about all the maps give it
+  withPrices({ '2026-code-courier': 35, '2026-signal-rise': 35 }, () => {
+    assert.equal(shopText.older.heading(season2026), 'Season 2026 maps');
+    assert.equal(
+      shopText.older.lead(season2026),
+      'The printed field maps of six Season 2026 missions, each with its game items. SportsWonderland, Smart Logistics, Locker Room, Code Courier and Signal Rise: $35 per map. Football: $50 per map. A frame is $15 more per map.',
+    );
+    assert.equal(shopText.older.pages(season2026), 'The six Season 2026 field maps are in our field map shop: $35 or $50 per map with the game items, $15 more per map with a frame.');
+    assert.equal(
+      shopText.contact,
+      'Our field map shop sells the Season 2027 field maps at $60 per map and the Season 2026 field maps at $35 or $50 per map. Each map comes with its game items, and a frame is $15 more per map. For an older map, email or call us.',
+    );
+    assert.equal(
+      shopText.page.description,
+      'Order the printed field maps of four Season 2027 missions at $60 per map and six Season 2026 missions, each with its game items. A frame is $15 more per map. Send your order on WhatsApp.',
+    );
+    assert.equal(shopText.page.steps[0], 'Add the maps you need, each with its game items. A frame is $15 more per map.');
+  });
+  // a price for Code Courier only: it joins the maps with a price, lowest price first, and Signal Rise stays alone at
+  // the organiser's price
+  withPrices({ '2026-code-courier': 40 }, () => {
+    assert.equal(
+      shopText.older.lead(season2026),
+      'The printed field maps of six Season 2026 missions, each with its game items. SportsWonderland, Smart Logistics and Locker Room: $35 per map. Code Courier: $40 per map. Football: $50 per map. For these five maps, a frame is $15 more per map. Signal Rise: price from the organiser, with or without a frame.',
+    );
+    assert.equal(
+      shopText.older.pages(season2026),
+      'The six Season 2026 field maps are in our field map shop. The organiser gives the price of the Signal Rise map, with or without a frame. The other five cost $35, $40 or $50 per map with the game items, and $15 more per map with a frame.',
+    );
+    assert.equal(
+      shopText.contact,
+      'Our field map shop sells the Season 2027 field maps at $60 per map and the six Season 2026 field maps. Five of the Season 2026 maps cost $35, $40 or $50 per map. For the Season 2027 maps and these five Season 2026 maps, a frame is $15 more per map. The organiser gives the price of the Signal Rise map, with or without a frame. Each map comes with its game items. For an older map, email or call us.',
+    );
+    assert.equal(shopText.page.steps[0], 'Add the maps you need, each with its game items, with or without a frame.');
+  });
+  // (and the prices are back)
+  assert.deepEqual(
+    shopMaps().map((map) => map.price),
+    [60, 60, 60, 60, 35, 35, 35, 50, null, null],
+  );
 });
 
 // ---- 2. and 3. the lines
@@ -566,19 +788,43 @@ test('setFrames: whole numbers from 0 to the maps; NaN changes nothing. remove: 
 
 // ---- 4. money
 
-test('money: a line is maps × the price of its season plus frames × $15; whole dollars with a thousands comma', () => {
+test('money: a line is maps × the price of its map plus frames × $15, and has no amount at the organiser\'s price; the total counts the priced lines; whole dollars with a thousands comma', () => {
   assert.equal(lineTotal({ product: 'fire-cadet', maps: 2, frames: 1 }), 135);
   assert.equal(lineTotal({ product: '2026-locker-room', maps: 2, frames: 1 }), 85);
-  assert.equal(lineTotal({ product: '2026-code-courier', maps: 1, frames: 0 }), 35);
-  assert.deepEqual(totals(EXAMPLE_CART), { maps: 3, frames: 1, total: 195 });
-  assert.deepEqual(totals(SEASON_2026_CART), { maps: 3, frames: 1, total: 120 });
-  assert.deepEqual(totals(MIXED_CART), { maps: 7, frames: 3, total: 365 });
-  assert.deepEqual(totals([]), { maps: 0, frames: 0, total: 0 });
-  // ten lines of 99 maps, each with a frame: 4 × 99 × $75 + 6 × 99 × $50
-  assert.deepEqual(totals(WORST_CART), { maps: 990, frames: 990, total: 59_400 });
-  assert.equal(formatDollars(60), '$60');
-  assert.equal(formatDollars(1500), '$1,500');
-  assert.equal(formatDollars(59400), '$59,400');
+  // Football: $50 per map, and $15 for its frame
+  assert.equal(lineTotal({ product: '2026-football', maps: 1, frames: 0 }), 50);
+  assert.equal(lineTotal({ product: '2026-football', maps: 2, frames: 1 }), 115);
+  // Code Courier and Signal Rise: no amount (never 0), with or without a frame
+  assert.equal(lineTotal({ product: '2026-code-courier', maps: 1, frames: 0 }), null);
+  assert.equal(lineTotal({ product: '2026-signal-rise', maps: 3, frames: 3 }), null);
+  assert.deepEqual(
+    [{ product: '2026-football', maps: 2, frames: 1 } as const, { product: '2026-code-courier', maps: 2, frames: 1 } as const, { product: '2026-signal-rise', maps: 1, frames: 0 } as const].map(lineAmount),
+    ['$115', 'price from the organiser', 'price from the organiser'],
+  );
+  const none = { organiserMaps: 0, organiser: [] };
+  assert.deepEqual(totals(EXAMPLE_CART), { maps: 3, frames: 1, total: 195, ...none });
+  assert.deepEqual(totals(SEASON_2026_CART), { maps: 3, frames: 1, total: 120, ...none });
+  assert.deepEqual(totals(FOOTBALL_CART), { maps: 2, frames: 1, total: 115, ...none });
+  assert.deepEqual(totals([]), { maps: 0, frames: 0, total: 0, ...none });
+  // the three cases of a total. The counts count every line; the total counts the priced lines only (their maps and
+  // their frames), and the maps at the organiser's price are counted and named apart
+  assert.deepEqual(totals(MIXED_CART), { maps: 8, frames: 5, total: 325, organiserMaps: 2, organiser: ['Code Courier'] });
+  assert.deepEqual(totals(ORGANISER_CART), { maps: 2, frames: 1, total: 0, organiserMaps: 2, organiser: ['Code Courier', 'Signal Rise'] });
+  assert.deepEqual([FOOTBALL_CART, MIXED_CART, ORGANISER_CART].map(orderAmount), ['$115', '$325 + price from the organiser', 'price from the organiser']);
+  assert.deepEqual([shopText.amount(195, false), shopText.amount(115, true), shopText.amount(0, true)], ['$195', '$115 + price from the organiser', 'price from the organiser']);
+  // where an amount stands by itself, on a line of the order and in the total, it begins with a capital
+  assert.deepEqual(['$115', '$325 + price from the organiser', 'price from the organiser'].map(shopText.order.amount), ['$115', '$325 + price from the organiser', 'Price from the organiser']);
+  // the sentence under the total names the maps at the organiser's price, one or several
+  assert.equal(shopText.order.fromOrganiser(totals(MIXED_CART).organiser, site.name), 'On WhatsApp, MakeX Lebanon (the organiser) gives you the price of the Code Courier map, with or without a frame. This price is not in the total.');
+  assert.equal(
+    shopText.order.fromOrganiser(totals(ORGANISER_CART).organiser, site.name),
+    'On WhatsApp, MakeX Lebanon (the organiser) gives you the price of the Code Courier and Signal Rise maps, with or without a frame. These prices are not in the total.',
+  );
+  // ten lines of 99 maps, each with a frame: 4 × 99 × $75 + 3 × 99 × $50 + 99 × $65, and 2 × 99 maps at the organiser's price
+  assert.deepEqual(totals(WORST_CART), { maps: 990, frames: 990, total: 50_985, organiserMaps: 198, organiser: ['Code Courier', 'Signal Rise'] });
+  assert.equal(dollars(60), '$60');
+  assert.equal(dollars(1500), '$1,500');
+  assert.equal(dollars(50985), '$50,985');
   assert.equal(summary(SMALLEST_CART), '1 map · $60');
   assert.equal(summary([{ product: 'fire-cadet', maps: 3, frames: 0 }]), '3 maps · $180');
   assert.equal(summary(EXAMPLE_CART), '3 maps, 1 frame · $195');
@@ -590,6 +836,11 @@ test('money: a line is maps × the price of its season plus frames × $15; whole
     ]),
     '3 maps, 1 frame · $170',
   );
+  // the phone bar in the three cases
+  assert.equal(summary(FOOTBALL_CART), '2 maps, 1 frame · $115');
+  assert.equal(summary(MIXED_CART), '8 maps, 5 frames · $325 + price from the organiser');
+  assert.equal(summary(ORGANISER_CART), '2 maps, 1 frame · price from the organiser');
+  assert.equal(summary([{ product: '2026-signal-rise', maps: 1, frames: 0 }]), '1 map · price from the organiser');
 });
 
 // ---- 5. the helpers of the islands
@@ -660,6 +911,18 @@ test('helpers: what the status region says', () => {
     'Locker Room field map: 2 maps, 1 with a frame. Your order: 4 maps, 1 frame, $205.',
   );
   assert.equal(announce.removed([{ product: '2026-locker-room', maps: 1, frames: 1 }], 'fire-cadet'), 'Removed: Fire Cadet field map. Your order: 1 map, 1 frame, $50.');
+  // the three cases of the amount: priced maps only (Football at its own price), priced maps and maps at the
+  // organiser's price, and maps at the organiser's price only
+  assert.equal(announce.added([{ product: '2026-football', maps: 1, frames: 1 }], '2026-football', true), 'Added: 1 Football field map with a frame. Your order: 1 map, 1 frame, $65.');
+  assert.equal(
+    announce.added([{ product: '2026-football', maps: 1, frames: 1 }, { product: '2026-code-courier', maps: 1, frames: 0 }], '2026-code-courier', false),
+    'Added: 1 Code Courier field map. Your order: 2 maps, 1 frame, $65 + price from the organiser.',
+  );
+  assert.equal(announce.added([{ product: '2026-code-courier', maps: 1, frames: 1 }], '2026-code-courier', true), 'Added: 1 Code Courier field map with a frame. Your order: 1 map, 1 frame, price from the organiser.');
+  assert.equal(announce.line(MIXED_CART, '2026-code-courier'), 'Code Courier field map: 2 maps, 1 with a frame. Your order: 8 maps, 5 frames, $325 + price from the organiser.');
+  assert.equal(announce.line(ORGANISER_CART, '2026-signal-rise'), 'Signal Rise field map: 1 map, no frame. Your order: 2 maps, 1 frame, price from the organiser.');
+  assert.equal(announce.removed(ORGANISER_CART, '2026-football'), 'Removed: Football field map. Your order: 2 maps, 1 frame, price from the organiser.');
+  assert.equal(announce.removed(FOOTBALL_CART, '2026-code-courier'), 'Removed: Code Courier field map. Your order: 2 maps, 1 frame, $115.');
   assert.equal(announce.limit(), 'You can add up to 99 of this map.');
   assert.equal(announce.emptied(), 'Your order is empty.');
   assert.equal(shopText.card.limit, 'You can add up to 99 of this map. Need more? Write how many in the note.');
@@ -671,7 +934,7 @@ test('storage: the stored text, and back', () => {
   const two: Cart = [{ product: 'fire-cadet', maps: 2, frames: 0 }];
   assert.equal(STORAGE_KEY, 'makexlebanon:shop-order:v1');
   assert.equal(serializeCart(two), '{"season":2027,"lines":[{"product":"fire-cadet","maps":2,"frames":0}]}');
-  for (const cart of [two, EXAMPLE_CART, SEASON_2026_CART, MIXED_CART, WORST_CART, [] as Cart]) assert.deepEqual(parseCart(serializeCart(cart)), cart);
+  for (const cart of [two, EXAMPLE_CART, SEASON_2026_CART, MIXED_CART, FOOTBALL_CART, ORGANISER_CART, WORST_CART, [] as Cart]) assert.deepEqual(parseCart(serializeCart(cart)), cart);
   assert.deepEqual(parseCart(null), []);
   // an order kept in a tab by the shop of this morning (Season 2027 maps only) loads as it was, and is written back
   // byte for byte: the same maps at the same prices
@@ -680,6 +943,21 @@ test('storage: the stored text, and back', () => {
   // an order of both seasons is saved with the newest season on sale (its lines name their maps by id)
   assert.equal(serializeCart(MIXED_CART), STORED_MIXED);
   assert.deepEqual(parseCart(STORED_MIXED), MIXED_CART);
+  // an order kept in a tab from before the prices of 2026-12-09 loads with every line, and is written back byte for
+  // byte: no price was ever stored, and none is now (nor the organiser's words)
+  const before = parseCart(STORED_BEFORE_PRICES);
+  assert.deepEqual(before, [
+    { product: '2026-locker-room', maps: 1, frames: 0 },
+    { product: '2026-football', maps: 1, frames: 1 },
+    { product: '2026-code-courier', maps: 2, frames: 1 },
+    { product: '2026-signal-rise', maps: 1, frames: 0 },
+  ]);
+  assert.equal(serializeCart(before), STORED_BEFORE_PRICES);
+  // it shows today's prices: Football at $50, and no amount for Code Courier and Signal Rise ($35 + $65, where the
+  // shop of before showed $205: $35, $50, $70 + $15 and $35)
+  assert.deepEqual(before.map(lineAmount), ['$35', '$65', 'price from the organiser', 'price from the organiser']);
+  assert.equal(orderAmount(before), '$100 + price from the organiser');
+  for (const cart of [MIXED_CART, ORGANISER_CART, WORST_CART]) assert.ok(!/price|organiser|\$/.test(serializeCart(cart)), serializeCart(cart));
 });
 
 test('storage: anything else that can be stored gives an empty order, or loses what is wrong in it', () => {
@@ -854,17 +1132,28 @@ test('validation: the cleaned name needs two characters; nothing else is ever an
 
 // ---- 9. to 12. the message and its link
 
-test('message: the five golden messages, character for character, with the season of every map and the line that accepts the rights', () => {
+test('message: the seven golden messages, character for character, with the season of every map and the line that accepts the rights', () => {
   assert.equal(orderMessage(EXAMPLE_CART, EXAMPLE_BUYER), EXAMPLE_MESSAGE);
   assert.equal(orderMessage(SMALLEST_CART, { ...NO_BUYER, name: 'Karim' }), SMALLEST_MESSAGE);
   assert.equal(orderMessage(CLEANING_CART, CLEANING_BUYER), CLEANING_MESSAGE);
   assert.equal(orderMessage(SEASON_2026_CART, SEASON_2026_BUYER), SEASON_2026_MESSAGE);
   assert.equal(orderMessage(MIXED_CART, MIXED_BUYER), MIXED_MESSAGE);
-  const golden = [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE, SEASON_2026_MESSAGE, MIXED_MESSAGE];
+  assert.equal(orderMessage(FOOTBALL_CART, SEASON_2026_BUYER), FOOTBALL_MESSAGE);
+  assert.equal(orderMessage(ORGANISER_CART, SEASON_2026_BUYER), ORGANISER_MESSAGE);
+  const golden = [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE, SEASON_2026_MESSAGE, MIXED_MESSAGE, FOOTBALL_MESSAGE, ORGANISER_MESSAGE];
   assert.deepEqual(
     golden.map((message) => message.length),
-    [494, 321, 456, 455, 658],
+    [494, 321, 456, 455, 729, 401, 513],
   );
+  // the total line in its three cases: an amount; an amount and the number of maps it leaves out; the organiser's words alone
+  assert.deepEqual(
+    [FOOTBALL_MESSAGE, MIXED_MESSAGE, ORGANISER_MESSAGE].map((message) => message.split('\n').find((line) => line.startsWith('*Total'))),
+    ['*Total: $115* (2 maps, 1 frame)', '*Total: $325 + price from the organiser for 2 maps* (8 maps, 5 frames)', '*Total: price from the organiser* (2 maps, 1 frame)'],
+  );
+  assert.equal(shopText.message.total(115, 1, 3, 1), '*Total: $115 + price from the organiser for 1 map* (3 maps, 1 frame)');
+  // no line of Code Courier or Signal Rise holds an amount, and a message of these maps alone holds none at all
+  for (const message of golden) for (const line of message.split('\n')) assert.ok(!/(?:Code Courier|Signal Rise).*\$/.test(line), line);
+  assert.ok(!ORGANISER_MESSAGE.includes('$'), ORGANISER_MESSAGE);
   // the agreement line comes right before the closing sentence, at the end of every message
   for (const message of golden) assert.ok(message.endsWith(`\n\n${AGREE_AND_CLOSE.join('\n')}`));
   assert.deepEqual([shopText.message.agree, shopText.message.close], AGREE_AND_CLOSE);
@@ -876,37 +1165,34 @@ test('message: the five golden messages, character for character, with the seaso
   assert.equal(shopText.message.header([2027, 2026]), '*Field map order (Seasons 2027 and 2026)*');
   assert.equal(orderMessage([], { ...NO_BUYER, name: 'Karim' }).split('\n')[0], '*Field map order*');
   // a heading over each season's lines only in an order of two seasons; one numbering for the whole order
-  for (const message of [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE, SEASON_2026_MESSAGE]) assert.ok(!/^Season \d{4}:$/m.test(message));
+  for (const message of [EXAMPLE_MESSAGE, SMALLEST_MESSAGE, CLEANING_MESSAGE, SEASON_2026_MESSAGE, FOOTBALL_MESSAGE, ORGANISER_MESSAGE]) assert.ok(!/^Season \d{4}:$/m.test(message));
   assert.deepEqual(MIXED_MESSAGE.match(/^Season \d{4}:$/gm), ['Season 2027:', 'Season 2026:']);
   assert.deepEqual(MIXED_MESSAGE.match(/^\d+\. /gm), ['1. ', '2. ', '3. ', '4. ']);
 });
 
-test('rights: the notice, the line by Send and the line of the message say "copied or printed", in the organiser\'s terms; the world-season maps are their owner\'s', () => {
+test('rights: one notice for all ten maps, MakeX Lebanon\'s; the notice, the line by Send and the line of the message say "copied or printed", in the organiser\'s terms', () => {
   assert.equal(shopText.rightsHeading, 'All rights reserved');
-  const notices = [
-    // the two maps of the MakeX world season on sale (as the page shows it)
-    shopText.rightsNotice(2026, 'MakeX Lebanon', worldSeasonMaps()),
-    shopText.rightsNotice(2026, 'MakeX Lebanon', { names: ['Code Courier'], season: 2026 }),
-    shopText.rightsNotice(2026, 'MakeX Lebanon', null),
-  ];
-  assert.deepEqual(notices, [
-    '© 2026 MakeX Lebanon. The field maps are protected by copyright. The Code Courier and Signal Rise maps of Season 2026 are official maps of the MakeX world season, protected by the copyright of their owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for those maps, from their owner.',
-    '© 2026 MakeX Lebanon. The field maps are protected by copyright. The Code Courier map of Season 2026 is an official map of the MakeX world season, protected by the copyright of its owner. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon or, for that map, from its owner.',
+  // the notice as the page makes it (the year of the build and the site's name): MakeX Lebanon made every map of the
+  // shop, Code Courier and Signal Rise included, and owns them (the organiser, 2026-12-04)
+  assert.ok(readFileSync(fromRoot('src/app/shop/page.tsx'), 'utf8').includes('{shopText.rightsNotice(year, site.name)}'), 'the call of the page');
+  assert.equal(site.name, 'MakeX Lebanon');
+  const notice = shopText.rightsNotice(2026, site.name);
+  assert.equal(
+    notice,
     '© 2026 MakeX Lebanon. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from MakeX Lebanon.',
-  ]);
-  assert.deepEqual(
-    notices.map((notice) => notice.length),
-    [365, 343, 187],
   );
-  // the sentence that names the maps of the world season never says they are MakeX Lebanon's
-  for (const notice of notices.slice(0, 2)) {
-    const sentence = notice.split('. ').find((part) => part.includes('MakeX world season'));
-    assert.ok(sentence && !sentence.includes('MakeX Lebanon'), sentence);
+  // one owner for every map: the notice takes the year and the owner only, its © and its permission name MakeX Lebanon
+  // alone, and it names no map, no other owner and no world season
+  assert.equal(shopText.rightsNotice.length, 2, 'the year and the owner only');
+  assert.deepEqual(notice.match(/©[^.]*\.|permission from[^.]*\./g), ['© 2026 MakeX Lebanon.', 'permission from MakeX Lebanon.']);
+  for (const word of ['world season', 'world-season', 'owner', 'Makeblock', 'official', 'MakeX Inspire', 'MakeX Starter']) {
+    assert.ok(!notice.toLowerCase().includes(word.toLowerCase()), `the notice says "${word}"`);
   }
+  for (const map of shopMaps()) assert.ok(!notice.includes(map.name), `the notice names ${map.name}`);
   assert.equal(shopText.send.accept, 'By sending your order, you accept that the maps must not be copied or printed.');
   assert.equal(shopText.message.agree, 'I accept that the maps must not be copied or printed (all rights reserved).');
   assert.equal(shopText.card.watermark('MakeX Lebanon'), '© MakeX Lebanon');
-  for (const text of [...notices, shopText.send.accept, shopText.message.agree]) assert.ok(!/reprint/i.test(text), text);
+  for (const text of [notice, shopText.send.accept, shopText.message.agree]) assert.ok(!/reprint/i.test(text), text);
 });
 
 test('message: pure ASCII but for the buyer\'s own words', () => {
@@ -915,8 +1201,8 @@ test('message: pure ASCII but for the buyer\'s own words', () => {
     { ...NO_BUYER, name: 'Al' },
   );
   for (const character of message) assert.ok(character.codePointAt(0)! < 0x80, `U+${character.codePointAt(0)!.toString(16)} in the message`);
-  // 4 × (2 × $60 + $15) + 6 × (2 × $35 + $15)
-  assert.match(message, /\*Total: \$1,050\* \(20 maps, 10 frames\)/);
+  // 4 × (2 × $60 + $15) + 3 × (2 × $35 + $15) + (2 × $50 + $15), and 2 × 2 maps at the organiser's price
+  assert.ok(message.includes('\n*Total: $910 + price from the organiser for 4 maps* (20 maps, 10 frames)\n'), message);
 });
 
 test('link: wa.me with the number of site.contact.phoneHref and the message encoded; never the short link', () => {
@@ -927,6 +1213,8 @@ test('link: wa.me with the number of site.contact.phoneHref and the message enco
     CLEANING_MESSAGE,
     SEASON_2026_MESSAGE,
     MIXED_MESSAGE,
+    orderMessage(FOOTBALL_CART, SEASON_2026_BUYER),
+    orderMessage(ORGANISER_CART, SEASON_2026_BUYER),
     orderMessage(EXAMPLE_CART, { ...EXAMPLE_BUYER, note: 'رانيا\n& + = ? # % 🙂' }),
   ]) {
     const href = whatsappUrl(PHONE, message);
@@ -946,8 +1234,11 @@ test('link: wa.me with the number of site.contact.phoneHref and the message enco
   assert.equal(whatsappUrl(PHONE, CLEANING_MESSAGE).length, 693);
   // the orders of Season 2026 maps, and of both seasons
   const season2026 = whatsappUrl(PHONE, SEASON_2026_MESSAGE);
-  const mixed = whatsappUrl(PHONE, MIXED_MESSAGE);
-  assert.deepEqual([season2026.length, mixed.length], [696, 1_001]);
+  const mixed = whatsappUrl(PHONE, orderMessage(MIXED_CART, MIXED_BUYER));
+  assert.deepEqual([season2026.length, mixed.length], [696, 1_100]);
+  // (the + of a total with a map at the organiser's price is %2B in the link, or WhatsApp would read a space)
+  assert.ok(mixed.includes('*Total%3A%20%24325%20%2B%20price%20from%20the%20organiser%20for%202%20maps*'), mixed);
+  assert.deepEqual([FOOTBALL_CART, ORGANISER_CART].map((cart) => whatsappUrl(PHONE, orderMessage(cart, SEASON_2026_BUYER)).length), [614, 766]);
   assert.ok(
     mixed.startsWith(
       'https://wa.me/96178859898?text=*Field%20map%20order%20(Seasons%202027%20and%202026)*%0AHello%20MakeX%20Lebanon%2C%20I%20would%20like%20to%20order%3A%0A%0ASeason%202027%3A%0A1.%20Fire%20Fighter%20field',
@@ -956,7 +1247,7 @@ test('link: wa.me with the number of site.contact.phoneHref and the message enco
   );
 });
 
-test('bounds: the largest orders stay within 1,350 characters and 5,600 link characters; long links are told apart', () => {
+test('bounds: the largest orders stay within 1,400 characters and 5,700 link characters; long links are told apart', () => {
   const fill = (character: string, count: number): string => character.repeat(count);
   const fullOf = (make: (count: number) => string): Buyer => ({
     name: make(shop.limits.name),
@@ -984,28 +1275,33 @@ test('bounds: the largest orders stay within 1,350 characters and 5,600 link cha
   for (const [label, buyer] of cases) {
     const message = orderMessage(WORST_CART, buyer);
     const href = whatsappUrl(PHONE, message);
-    assert.ok(Array.from(message).length <= 1_350, `${label}: ${Array.from(message).length} characters`);
-    assert.ok(href.length <= 5_600, `${label}: a link of ${href.length}`);
-    assert.match(message, /\*Total: \$59,400\* \(990 maps, 990 frames\)/);
+    assert.ok(Array.from(message).length <= 1_400, `${label}: ${Array.from(message).length} characters`);
+    assert.ok(href.length <= 5_700, `${label}: a link of ${href.length}`);
+    assert.ok(message.includes('\n*Total: $50,985 + price from the organiser for 198 maps* (990 maps, 990 frames)\n'), label);
     links.set(label, href.length);
   }
-  assert.equal(links.get('a name only'), 1_415);
-  // every field full of W: the longest message, and its link is not long
-  assert.equal(Array.from(orderMessage(WORST_CART, full('W'))).length, 1_310);
-  assert.equal(links.get('ASCII'), 1_831);
-  assert.equal(isLongLink(link(WORST_CART, full('W'))), false);
-  // with ten lines, plain ASCII details can make a link long too: words, or punctuation (a comma is %2C)
-  assert.equal(links.get('words'), 1_955);
+  // (the words of the two lines at the organiser's price and of the total make this order's message 78 characters
+  // longer, and its link 98, than when every map had a price)
+  assert.equal(links.get('a name only'), 1_513);
+  assert.equal(isLongLink(link(WORST_CART, { ...NO_BUYER, name: 'Al' })), false);
+  // every field full of W: the longest message, and with this order its link is just long
+  assert.equal(Array.from(orderMessage(WORST_CART, full('W'))).length, 1_386);
+  assert.equal(links.get('ASCII'), 1_929);
+  assert.equal(isLongLink(link(WORST_CART, full('W'))), true);
+  // with ten lines, plain ASCII details make a link long: words, or punctuation (a comma is %2C)
+  assert.equal(links.get('words'), 2_053);
   assert.equal(isLongLink(link(WORST_CART, fullOf(words))), true);
-  assert.equal(links.get('commas'), 2_511);
+  assert.equal(links.get('commas'), 2_609);
   assert.equal(isLongLink(link(WORST_CART, full(','))), true);
-  assert.equal(links.get('a note of short lines'), 1_937);
+  assert.equal(links.get('a note of short lines'), 2_035);
   // emoji give the largest link
-  assert.equal(links.get('emoji'), 5_571);
-  assert.equal(Math.max(...links.values()), 5_571);
+  assert.equal(links.get('emoji'), 5_669);
+  assert.equal(Math.max(...links.values()), 5_669);
   // ten lines of 1 map each
   const tenLines: Cart = IDS.map((product) => ({ product, maps: 1, frames: 0 }));
-  assert.equal(link(tenLines, fullOf(words)).length, 1_767);
+  assert.equal(link(tenLines, full('W')).length, 1_749);
+  assert.equal(isLongLink(link(tenLines, full('W'))), false);
+  assert.equal(link(tenLines, fullOf(words)).length, 1_873);
   assert.equal(isLongLink(link(tenLines, fullOf(words))), false);
   assert.equal(isLongLink(link(tenLines, full(','))), true);
   // against LONG_LINK, with the four Season 2027 maps as before

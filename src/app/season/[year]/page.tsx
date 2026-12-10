@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getSeason, seasons } from '@content/seasons';
-import { reducedSeason, shop, shopSectionHref, shopText } from '@content/shop';
+import { olderSeason, shop, shopSectionHref, shopText } from '@content/shop';
 import { countCategoryImages } from '@/lib/gallery';
 import { PageHero } from '@/components/PageHero';
 import {
@@ -46,8 +46,8 @@ export default async function SeasonPage({ params }: Params) {
   const mapsForSale = season.categories.filter((c) => c.hasMap);
   // the newest season on sale (2027): the block of the shop, in place of the hasMap table
   const sellsThisSeason = season.year === shop.seasons[0].year;
-  // a season sold at a reduced price (2026): its list leads to its part of the shop
-  const sale = reducedSeason(season.year);
+  // an older season on sale (2026): its list says what its maps cost and leads to its part of the shop
+  const older = olderSeason(season.year);
 
   return (
     <>
@@ -131,7 +131,7 @@ export default async function SeasonPage({ params }: Params) {
           <SectionHeading
             eyebrow="Equipment"
             title="Official field maps"
-            lead={sale ? shopText.sale.pages(sale) : 'Printed competition mats, sold to participating schools and teams. Contact us to place an order.'}
+            lead={older ? shopText.older.pages(older) : 'Printed competition mats, sold to participating schools and teams. Contact us to place an order.'}
           />
 
           <div className="mt-10 overflow-x-auto">
@@ -158,10 +158,10 @@ export default async function SeasonPage({ params }: Params) {
           </div>
 
           <div className="mt-8">
-            {sale ? (
+            {older ? (
               // (never fetched ahead: the shop's script stays on the shop; NavLink in content/site.ts)
               <Button href={shopSectionHref(season.year)} variant="secondary" prefetch={false}>
-                {shopText.sale.link(season.year)}
+                {shopText.older.link(season.year)}
               </Button>
             ) : (
               <Button href="/contact" variant="secondary">

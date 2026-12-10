@@ -3,7 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { shop, shopMap, shopText, type ShopProductId } from '@content/shop';
 import { ArrowIcon } from '@/components/ui';
-import { announce, focusAfterRemove, formatDollars, lineTotal, remove, setFrames, setMaps, totals, type Cart, type CartLine } from './cart';
+import { announce, focusAfterRemove, lineAmount, orderAmount, remove, setFrames, setMaps, totals, type Cart, type CartLine } from './cart';
 import { focusAfterJump } from './focus';
 import { say } from './LiveRegion';
 import { orderStore, useHydrated, useOrder } from './order-store';
@@ -44,8 +44,12 @@ function changeLine(product: ShopProductId, change: (cart: Cart, line: CartLine)
  * the note and "Continue: your details". A fragment, so that these are the section's own children
  * (the rule in globals.css that keeps "Your order" in view on a computer). Nothing before the page
  * has hydrated: no "empty" message flashes at a returning buyer.
+ *
+ * A line of a map at the organiser's price shows "Price from the organiser" where its amount would
+ * stand, and no frame price. The total counts the other lines, and a sentence under it names the
+ * maps it leaves out, and names the organiser (`owner`: the site's name, handed in by the page).
  */
-export function OrderLines() {
+export function OrderLines({ owner }: { owner: string }) {
   const cart = useOrder();
   const hydrated = useHydrated();
   const removeButtons = useRef(new Map<ShopProductId, HTMLButtonElement>());
@@ -93,12 +97,13 @@ export function OrderLines() {
     <>
       <ul data-shop-lines="" className="mt-3 divide-y divide-slate-200">
         {cart.map((line) => {
-          const { title } = shopMap(line.product);
+          const { title, price } = shopMap(line.product);
           return (
             <li key={line.product} data-shop-line={line.product} className="py-4">
-              <div className="flex items-baseline justify-between gap-3">
+              {/* (the words of a line at the organiser's price go under the title when both do not fit on one line) */}
+              <div className={`flex items-baseline justify-between gap-x-3 ${price === null ? 'flex-wrap' : ''}`}>
                 <span className="font-semibold text-ink-900">{title}</span>
-                <span className="font-semibold tabular-nums text-ink-900">{formatDollars(lineTotal(line))}</span>
+                <span className="font-semibold tabular-nums text-ink-900">{words.amount(lineAmount(line))}</span>
               </div>
               {/* (wraps: in a window of 320 px, Remove goes under the steppers instead of widening the page) */}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -150,7 +155,7 @@ export function OrderLines() {
                 >
                   +
                 </StepButton>
-                <span className="ml-1 text-sm text-ink-500">{words.frameEach}</span>
+                {price === null ? null : <span className="ml-1 text-sm text-ink-500">{words.frameEach}</span>}
               </div>
             </li>
           );
@@ -166,11 +171,17 @@ export function OrderLines() {
           <dt className="text-sm text-ink-500">{words.frames}</dt>
           <dd className="text-lg font-semibold tabular-nums text-ink-900">{sums.frames}</dd>
         </div>
-        <div>
+        {/* (a total with words in it takes a row of its own, under the maps and the frames) */}
+        <div className={sums.organiser.length > 0 ? 'col-span-3' : undefined}>
           <dt className="text-sm text-ink-500">{words.total}</dt>
-          <dd className="text-lg font-bold tabular-nums text-ink-900">{formatDollars(sums.total)}</dd>
+          <dd className="text-lg font-bold tabular-nums text-ink-900">{words.amount(orderAmount(cart))}</dd>
         </div>
       </dl>
+      {sums.organiser.length > 0 ? (
+        <p data-shop-organiser="" className="mt-3 text-sm leading-relaxed text-ink-600">
+          {words.fromOrganiser(sums.organiser, owner)}
+        </p>
+      ) : null}
 
       <p className="mt-3 text-sm leading-relaxed text-ink-500">{words.note}</p>
 

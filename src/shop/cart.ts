@@ -1,11 +1,11 @@
 /**
- * The order of the field map shop, as pure functions: its lines and totals, the words that describe
- * them, the order kept in the browser tab (read with care: anything can be stored there), the buyer's
- * details cleaned, and the WhatsApp message with its link. Nothing here reads `window`: the store
- * (order-store.ts) and the islands hand in what they have. See "The field map shop (/shop)" in the
- * README.
+ * The order of the field map shop, as pure functions: its lines and totals (a map at the organiser's
+ * price has no amount, and no total counts it), the words that describe them, the order kept in the
+ * browser tab (read with care: anything can be stored there), the buyer's details cleaned, and the
+ * WhatsApp message with its link. Nothing here reads `window`: the store (order-store.ts) and the
+ * islands hand in what they have. See "The field map shop (/shop)" in the README.
  */
-import { dollars, shop, shopMap, shopProducts, shopText, type ShopProductId } from '@content/shop';
+import { shop, shopMap, shopProducts, shopText, type ShopProductId } from '@content/shop';
 
 /** One line per map: so many maps, and so many of them with a frame (0 to maps). */
 export type CartLine = { product: ShopProductId; maps: number; frames: number };
@@ -80,27 +80,51 @@ export function remove(cart: Cart, product: ShopProductId): Cart {
 
 // ---- money and the words around it
 
-/** maps × the map's own price (its season's) + frames × the frame price */
-export function lineTotal(line: CartLine): number {
-  return line.maps * shopMap(line.product).price + line.frames * shop.framePrice;
+/**
+ * maps × the price of the map + frames × the frame price. null for a map at the organiser's price:
+ * the organiser gives the price of the map and of its frames, so the line has no amount.
+ */
+export function lineTotal(line: CartLine): number | null {
+  const { price } = shopMap(line.product);
+  return price === null ? null : line.maps * price + line.frames * shop.framePrice;
 }
 
-export function totals(cart: Cart): { maps: number; frames: number; total: number } {
-  return cart.reduce(
-    (sum, line) => ({ maps: sum.maps + line.maps, frames: sum.frames + line.frames, total: sum.total + lineTotal(line) }),
-    { maps: 0, frames: 0, total: 0 },
-  );
+/** A line's amount in words: "$115"; "price from the organiser" for a map at the organiser's price. */
+export function lineAmount(line: CartLine): string {
+  const amount = lineTotal(line);
+  return shopText.amount(amount ?? 0, amount === null);
 }
 
-/** for example "$195", "$59,400" */
-export function formatDollars(amount: number): string {
-  return dollars(amount);
+/**
+ * The maps and the frames of every line. `total` counts the priced lines only, their maps and their
+ * frames; `organiserMaps` counts the maps at the organiser's price and `organiser` gives their names.
+ */
+export function totals(cart: Cart): { maps: number; frames: number; total: number; organiserMaps: number; organiser: string[] } {
+  const sum = { maps: 0, frames: 0, total: 0, organiserMaps: 0, organiser: [] as string[] };
+  for (const line of cart) {
+    const amount = lineTotal(line);
+    sum.maps += line.maps;
+    sum.frames += line.frames;
+    if (amount === null) {
+      sum.organiserMaps += line.maps;
+      sum.organiser.push(shopMap(line.product).name);
+    } else {
+      sum.total += amount;
+    }
+  }
+  return sum;
 }
 
-/** The phone bar: for example "3 maps, 1 frame · $195", "1 map · $60". */
+/** The order's amount in words: "$195", "$115 + price from the organiser", "price from the organiser". */
+export function orderAmount(cart: Cart): string {
+  const { total, organiserMaps } = totals(cart);
+  return shopText.amount(total, organiserMaps > 0);
+}
+
+/** The phone bar: for example "3 maps, 1 frame · $195", "1 map · $60", "2 maps · $50 + price from the organiser". */
 export function summary(cart: Cart): string {
-  const { maps, frames, total } = totals(cart);
-  return shopText.bar.summary(maps, frames, total);
+  const { maps, frames } = totals(cart);
+  return shopText.bar.summary(maps, frames, orderAmount(cart));
 }
 
 /** A card's line: "In your order: 3 maps, 1 with a frame." - or nothing when the map is not in the order. */
@@ -286,16 +310,17 @@ export function buyerErrors(buyer: Buyer): Partial<Record<keyof Buyer, string>> 
  * The WhatsApp message of an order (README, "The field map shop (/shop)"). Its header names the
  * season of the order, or its seasons. In an order of two seasons, each season's lines come under a
  * heading ("Season 2026:"), the second after a blank line, with one numbering for the whole order.
+ * A line at the organiser's price says so in place of its amount, and the total counts the others.
  */
 export function orderMessage(cart: Cart, buyer: Buyer): string {
   const words = shopText.message;
-  const { maps, frames, total } = totals(cart);
+  const { maps, frames, total, organiserMaps } = totals(cart);
   const { name, school, city, note } = cleanBuyer(buyer);
   // the seasons of the order, newest first (the cart keeps the shop order)
   const seasons = [...new Set(cart.map((line) => shopMap(line.product).season))];
   const lines = cart.flatMap((line, index) => {
     const map = shopMap(line.product);
-    const text = words.line(index + 1, map.title, line.maps, line.frames, formatDollars(lineTotal(line)));
+    const text = words.line(index + 1, map.title, line.maps, line.frames, lineAmount(line));
     // in an order of two seasons, each season's lines come under its heading, the second after a blank line
     const first = index === 0 || shopMap(cart[index - 1].product).season !== map.season;
     return seasons.length > 1 && first ? [...(index > 0 ? [''] : []), words.season(map.season), text] : [text];
@@ -306,7 +331,7 @@ export function orderMessage(cart: Cart, buyer: Buyer): string {
     '',
     ...lines,
     '',
-    words.total(formatDollars(total), maps, frames),
+    words.total(total, organiserMaps, maps, frames),
     '',
     `${words.name} ${name}`,
     ...(school ? [`${words.school} ${school}`] : []),
@@ -336,8 +361,8 @@ export function isLongLink(href: string): boolean {
 
 function orderWords(cart: Cart): string | null {
   if (cart.length === 0) return null;
-  const { maps, frames, total } = totals(cart);
-  return shopText.live.order(maps, frames, total);
+  const { maps, frames } = totals(cart);
+  return shopText.live.order(maps, frames, orderAmount(cart));
 }
 
 export const announce = {

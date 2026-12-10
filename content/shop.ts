@@ -13,15 +13,18 @@ import { getCategory } from './seasons';
 export type ShopSeason = {
   /** Its year in content/seasons.ts: its categories give the maps' names, ages, platforms and pictures. */
   year: number;
-  /** One map with its game items, in whole US dollars. */
+  /**
+   * One map with its game items, in whole US dollars: the price of every map of the season but a map
+   * with a price of its own, or at the organiser's price (ShopProduct).
+   */
   mapPrice: number;
 };
 
 export const shop = {
   /**
    * The seasons on sale, newest first. The first is the season of the shop: the teaser of /kits and
-   * /season/<year>, and the season an order is saved with. The others are sold at a reduced price,
-   * below the first one's (checkShopData), each in its own part of /shop.
+   * /season/<year>, and the season an order is saved with. The others are the older seasons, each in
+   * its own part of /shop; their map price is below the first one's (checkShopData).
    */
   seasons: [
     { year: 2027, mapPrice: 60 },
@@ -47,11 +50,11 @@ export type ShopSeasonYear = (typeof shop.seasons)[number]['year'];
 
 /** The season on sale with that year, if there is one. */
 export const shopSeason = (year: number): ShopSeason | undefined => shop.seasons.find((season) => season.year === year);
-/** The seasons sold at a reduced price: every season on sale but the newest. */
-export const reducedSeasons: readonly ShopSeason[] = shop.seasons.slice(1);
-/** The season sold at a reduced price with that year, if there is one. */
-export const reducedSeason = (year: number): ShopSeason | undefined => reducedSeasons.find((season) => season.year === year);
-/** The part of /shop of a season sold at a reduced price: 'season-2026'. Its heading is 'season-2026-heading'. */
+/** The older seasons on sale: every season but the newest. */
+export const olderSeasons: readonly ShopSeason[] = shop.seasons.slice(1);
+/** The older season on sale with that year, if there is one. */
+export const olderSeason = (year: number): ShopSeason | undefined => olderSeasons.find((season) => season.year === year);
+/** The part of /shop of an older season: 'season-2026'. Its heading is 'season-2026-heading'. */
 export const shopSectionId = (year: number): string => `season-${year}`;
 /** '/shop#season-2026': the address of /kits, /season/2026 and /contact (prefetch off). */
 export const shopSectionHref = (year: number): string => `/shop#${shopSectionId(year)}`;
@@ -75,10 +78,20 @@ export type ShopProduct = {
    * has a dash needs one, because the message is plain ASCII. Not set: mapName() of the names.
    */
   name?: string;
+  /**
+   * Its own price with its game items, in whole US dollars, in place of the map price of its season
+   * (Football: 50). Not set: the map price of its season.
+   */
+  price?: number;
+  /**
+   * true: the organiser gives the price of this map, and of a frame for it, on WhatsApp. The shop
+   * then shows no amount for it anywhere ("Price from the organiser" stands where a price would) and
+   * the total of an order leaves it out. Never together with `price` (checkShopData). To give the
+   * map a price, put `price` in its place; without either, the map has the price of its season.
+   */
+  priceFromOrganiser?: true;
   /** 'mat': the simulator.mat its categories share; '/shop/<file>': a file under public/. Not set: no picture and no watermark. */
   picture?: 'mat' | `/${string}`;
-  /** An official map of the MakeX world season, not MakeX Lebanon's own design: the notice names it, and it never has a picture (the watermark says © MakeX Lebanon). */
-  worldSeason?: true;
   /** The printed size: '1.25 × 1.25 m' gives the line "Printed map, 1.25 × 1.25 m". Not set: no size line. */
   size?: string;
   /** The game items that come with the map: the line "Includes: …". Not set: "The printed map with its game items." */
@@ -127,14 +140,15 @@ export const shopProducts = [
   // (one field for both Fire Rescue categories: Junior and Senior play the same map)
   { id: 'fire-rescue', season: 2027, categories: ['fire-rescue-junior', 'fire-rescue-senior'], picture: 'mat' },
   { id: 'fire-chief', season: 2027, categories: ['fire-chief'], picture: 'mat' },
-  // Season 2026, at a reduced price: its six categories with hasMap, in their order. No pictures
-  // (README, "A picture for a Season 2026 map").
+  // Season 2026: its six categories with hasMap, in their order. No pictures (README, "A picture
+  // for a Season 2026 map"). Football has a price of its own, and the organiser gives the price of
+  // Code Courier and Signal Rise (the organiser, 2026-12-09; README, "How the prices work").
   { id: '2026-sportswonderland', season: 2026, categories: ['sportswonderland'], name: 'SportsWonderland' },
   { id: '2026-smart-logistics', season: 2026, categories: ['smart-logistics'], name: 'Smart Logistics' },
   { id: '2026-locker-room', season: 2026, categories: ['locker-room'], name: 'Locker Room' },
-  { id: '2026-football', season: 2026, categories: ['football'], name: 'Football' },
-  { id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', worldSeason: true },
-  { id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', worldSeason: true },
+  { id: '2026-football', season: 2026, categories: ['football'], name: 'Football', price: 50 },
+  { id: '2026-code-courier', season: 2026, categories: ['code-courier'], name: 'Code Courier', priceFromOrganiser: true },
+  { id: '2026-signal-rise', season: 2026, categories: ['signal-rise'], name: 'Signal Rise', priceFromOrganiser: true },
 ] as const satisfies readonly ShopProduct[];
 
 export type ShopProductId = (typeof shopProducts)[number]['id'];
@@ -144,16 +158,17 @@ export type ShopMap = {
   id: ShopProductId;
   /** its season: the part of the page it is in, the message's header and headings */
   season: ShopSeasonYear;
-  /** its season's mapPrice: one map with its game items */
-  price: number;
+  /**
+   * one map with its game items, in whole US dollars: the product's own price, else its season's
+   * mapPrice. null: the organiser gives the price, and no amount is shown or counted (never 0)
+   */
+  price: number | null;
   /** 'Fire Rescue', 'Locker Room': the product's name, else mapName() of its categories' names */
   name: string;
   /** `${name} field map`, plain ASCII */
   title: string;
   /** not set: the card has no picture block and no watermark */
   picture?: { src: string; alt: string };
-  /** an official map of the MakeX world season (the notice names it) */
-  worldSeason?: true;
   /** 'For the Fire Cadet category.' | 'One field for Fire Rescue Junior and Fire Rescue Senior.' */
   forLine: string;
   /** ['10–12 years', '13–15 years'] */
@@ -171,9 +186,9 @@ export type ShopMap = {
 /** "$60", "$1,500", "$59,400" */
 export const dollars = (amount: number): string => `$${amount.toLocaleString('en-US')}`;
 
-/** "A", "A and B", "A, B and C" */
-export function andList(items: readonly string[]): string {
-  return items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items.join('');
+/** "A", "A and B", "A, B and C" (or with another word before the last) */
+export function andList(items: readonly string[], word = 'and'): string {
+  return items.length > 1 ? `${items.slice(0, -1).join(', ')} ${word} ${items[items.length - 1]}` : items.join('');
 }
 
 /** "four" (up to ten; a larger number stays in digits) */
@@ -199,21 +214,81 @@ export const mapTitle = (names: readonly string[]): string => `${mapName(names)}
 
 // ---------------------------------------------------------------------------------------------
 // The words. Prices, counts and the seasons are worked in from the data above, so a price change
-// in `shop` reaches every text. The copy has no apostrophes and no quotation marks.
+// in `shop` or on a map reaches every text. The copy has no apostrophes and no quotation marks.
 // ---------------------------------------------------------------------------------------------
 
 const FRAME_PRICE = dollars(shop.framePrice);
 /** The season of the shop: its maps are the teaser's. */
 const NEWEST = shop.seasons[0];
 const YEARS = shop.seasons.map((season) => season.year);
-/** "$35 per map with the game items, $15 more per map with a frame" */
-const prices = (mapPrice: number): string => `${dollars(mapPrice)} per map with the game items, ${FRAME_PRICE} more per map with a frame`;
-/** "$50": a map with a frame */
-const withFrame = (mapPrice: number): string => dollars(mapPrice + shop.framePrice);
+/** What stands where a price would, for a map at the organiser's price (the organiser: "put it as the organiser"). */
+const FROM_ORGANISER = 'price from the organiser';
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+/**
+ * An amount in words. The one place that words it: a card, a line of the order, the total, the
+ * phone bar, the status region and the message all take it from here. `priced` is what the priced
+ * maps and their frames come to; `fromOrganiser` says that there are also maps at the organiser's
+ * price, which no amount counts: "$195", "$115 + price from the organiser", "price from the organiser".
+ */
+const amountWords = (priced: number, fromOrganiser: boolean): string =>
+  !fromOrganiser ? dollars(priced) : priced > 0 ? `${dollars(priced)} + ${FROM_ORGANISER}` : FROM_ORGANISER;
+/** "$35 per map with the game items, $15 more per map with a frame"; `amounts` is "$35", or "$35 or $50" */
+const prices = (amounts: string): string => `${amounts} per map with the game items, ${FRAME_PRICE} more per map with a frame`;
+/** "Add map $50", "Add map with frame $65"; at the organiser's price "Add map", "Add map with frame" */
+const addWords = (price: number | null, frame: boolean): string =>
+  `Add map${frame ? ' with frame' : ''}${price === null ? '' : ` ${dollars(price + (frame ? shop.framePrice : 0))}`}`;
 /** "four": the maps of one season (never of the whole shop) */
 const countOf = (year: number): string => numberWord(shopProducts.filter((product) => product.season === year).length);
 /** "Season 2026", "Seasons 2027 and 2026" */
 const seasonsWords = (years: readonly number[]): string => `${years.length > 1 ? 'Seasons' : 'Season'} ${andList(years.map(String))}`;
+
+/**
+ * What the maps of one season cost. Read from the maps, so only when a text is asked for, never
+ * while this file loads: the maps are made further down, with these words.
+ */
+function seasonPrices(season: ShopSeason) {
+  const maps = seasonMaps(season.year);
+  const priced = maps.flatMap((map) => (map.price === null ? [] : [{ name: map.name, price: map.price }]));
+  const amounts = [...new Set(priced.map((map) => map.price))].sort((a, b) => a - b);
+  return {
+    /** true: every map has the map price of its season, and the sentences give that one price */
+    onePrice: priced.length === maps.length && amounts.every((amount) => amount === season.mapPrice),
+    /** the prices of its maps, lowest first, each with the names of its maps */
+    groups: amounts.map((price) => ({ price, names: priced.filter((map) => map.price === price).map((map) => map.name) })),
+    /** "$35 or $50" */
+    amounts: andList(amounts.map((amount) => dollars(amount)), 'or'),
+    /** how many of its maps have a price */
+    priced: priced.length,
+    /** the names of its maps at the organiser's price */
+    organiser: maps.filter((map) => map.price === null).map((map) => map.name),
+  };
+}
+/** True when the organiser gives the price of a map of the shop: no sentence then gives one frame price for every map. */
+const someFromOrganiser = (): boolean => shopMaps().some((map) => map.price === null);
+/** "these four maps", "this map", "these four Season 2026 maps": the maps with a price, just named */
+const theseMaps = (n: number, season = ''): string => (n === 1 ? `this ${season}map` : `these ${numberWord(n)} ${season}maps`);
+/** "MakeX Lebanon (the organiser) gives you": names the organiser once where a sentence explains "Price from the organiser" */
+const byOrganiser = (owner: string): string => `${owner} (the organiser) gives you`;
+/** "the price of the Code Courier and Signal Rise maps, with or without a frame": what the organiser gives */
+const organiserPrice = (names: readonly string[]): string =>
+  `the price of the ${andList(names)} ${names.length === 1 ? 'map' : 'maps'}, with or without a frame`;
+/**
+ * The lead of a season's maps (its part of /shop; the teaser). One price: "The printed field maps
+ * of four Season 2027 missions: $60 per map with the game items, $15 more per map with a frame."
+ * Else the maps by price, lowest first, then the maps at the organiser's price.
+ */
+function seasonLead(season: ShopSeason): string {
+  const start = `The printed field maps of ${countOf(season.year)} Season ${season.year} missions`;
+  const { onePrice, groups, priced, organiser } = seasonPrices(season);
+  if (onePrice) return `${start}: ${prices(dollars(season.mapPrice))}.`;
+  return [
+    `${start}, each with its game items.`,
+    ...groups.map((group) => `${andList(group.names)}: ${dollars(group.price)} per map.`),
+    // (while maps are at the organiser's price, the frame sentence names the maps it is for)
+    ...(groups.length > 0 ? [`${organiser.length > 0 ? `For ${theseMaps(priced)}, a` : 'A'} frame is ${FRAME_PRICE} more per map.`] : []),
+    ...(organiser.length > 0 ? [`${andList(organiser)}: ${FROM_ORGANISER}, with or without a frame.`] : []),
+  ].join(' ');
+}
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 /** "1 map", "3 maps" */
@@ -225,38 +300,67 @@ const lineFramesWords = (n: number): string => (n === 0 ? 'no frame' : `${n} wit
 
 /**
  * Every word of the shop: the page, the cards, the order, the form, the message, the teaser of /kits
- * and /season/2027, the links of /kits, /season/2026 and /contact to the part of the 2026 maps, and
- * the field-map card of /contact.
+ * and /season/2027, the sentences and links of /kits, /season/2026 and /contact about the 2026 maps,
+ * and the field-map card of /contact.
  */
 export const shopText = {
-  /** "$60 per map with the game items, $15 more per map with a frame": the prices of one season */
-  prices,
+  /** "$60 per map with the game items, $15 more per map with a frame": the prices of a season with one price */
+  prices: (mapPrice: number): string => prices(dollars(mapPrice)),
+  /** an amount in words (amountWords): "$195", "$115 + price from the organiser", "price from the organiser" */
+  amount: amountWords,
 
+  // (the texts written as `get` are read from the maps: seasonPrices)
   page: {
     title: 'Field map shop',
-    /** the metadata description: each season with its number of maps and its price (ten names would be far too long) */
-    description: `Order the printed field maps of ${andList(shop.seasons.map((season) => `${countOf(season.year)} Season ${season.year} missions at ${dollars(season.mapPrice)} per map`))}, each with its game items. A frame is ${FRAME_PRICE} more per map. Send your order on WhatsApp.`,
+    /**
+     * the metadata description: each season with its number of maps, and its price when it has one
+     * price (ten names would be far too long); no frame price while the organiser gives a price
+     */
+    get description(): string {
+      const seasons = shop.seasons.map(
+        (season) => `${countOf(season.year)} Season ${season.year} missions${seasonPrices(season).onePrice ? ` at ${dollars(season.mapPrice)} per map` : ''}`,
+      );
+      const frame = someFromOrganiser() ? ', with or without a frame.' : `. A frame is ${FRAME_PRICE} more per map.`;
+      return `Order the printed field maps of ${andList(seasons)}, each with its game items${frame} Send your order on WhatsApp.`;
+    },
     eyebrow: seasonsWords(YEARS),
     lead: `Printed field maps of ${seasonsWords(YEARS)}. Prices in US dollars.`,
     stepsHeading: 'How to order',
-    steps: [
-      `Add the maps you need, each with its game items. A frame is ${FRAME_PRICE} more per map.`,
-      'Send your order on WhatsApp.',
-      'We confirm it, tell you how to pay and agree delivery or pick-up. You do not pay on this website.',
-    ],
+    get steps(): string[] {
+      return [
+        someFromOrganiser()
+          ? 'Add the maps you need, each with its game items, with or without a frame.'
+          : `Add the maps you need, each with its game items. A frame is ${FRAME_PRICE} more per map.`,
+        'Send your order on WhatsApp.',
+        'We confirm it, tell you how to pay and agree delivery or pick-up. You do not pay on this website.',
+      ];
+    },
     /** the heading of the newest season's maps (each part of the page names its season) */
     mapsHeading: `Season ${NEWEST.year} maps`,
   },
 
-  /** The part of /shop of a season sold at a reduced price, and the links to it. */
-  sale: {
-    heading: (year: number): string => `Season ${year} maps at a reduced price`,
+  /** The part of /shop of an older season, and the links to it. */
+  older: {
+    /** "at a reduced price" only while every map of the season has its one price, below the newest season's (checkShopData) */
+    heading: (season: ShopSeason): string => `Season ${season.year} maps${seasonPrices(season).onePrice ? ' at a reduced price' : ''}`,
     /** the link beside the heading of the newest season's maps */
     jump: (year: number): string => `See the Season ${year} maps`,
-    lead: (season: ShopSeason): string => `The printed field maps of ${countOf(season.year)} Season ${season.year} missions: ${prices(season.mapPrice)}.`,
+    lead: seasonLead,
     /** the lead of its /kits section and of "Official field maps" on /season/<year> */
-    pages: (season: ShopSeason): string =>
-      `The ${countOf(season.year)} Season ${season.year} field maps are in our field map shop at a reduced price: ${prices(season.mapPrice)}.`,
+    pages: (season: ShopSeason): string => {
+      const start = `The ${countOf(season.year)} Season ${season.year} field maps are in our field map shop`;
+      const { onePrice, amounts, priced, organiser } = seasonPrices(season);
+      if (onePrice) return `${start} at a reduced price: ${prices(dollars(season.mapPrice))}.`;
+      if (organiser.length === 0) return `${start}: ${prices(amounts)}.`;
+      // (the maps at the organiser's price first, so that the prices and the frame are those of the other maps)
+      return [
+        `${start}.`,
+        `The organiser gives ${organiserPrice(organiser)}.`,
+        ...(priced > 0
+          ? [`${priced === 1 ? 'The other map costs' : `The other ${numberWord(priced)} cost`} ${amounts} per map with the game items, and ${FRAME_PRICE} more per map with a frame.`]
+          : []),
+      ].join(' ');
+    },
     link: (year: number): string => `Order a Season ${year} map`,
   },
 
@@ -268,18 +372,21 @@ export const shopText = {
     includes: (items: readonly string[]): string => `Includes: ${andList(items)}.`,
     /** while a map has no `includes`: what the organiser said ("60$ per map including items"; the same for the 2026 maps) */
     withItems: 'The printed map with its game items.',
-    frame: (text: string): string => `Frame (optional, ${FRAME_PRICE} more per map): ${text}`,
+    // (the texts below take the map's price; null is a map at the organiser's price: they then give no amount)
+    frame: (text: string, price: number | null): string => `Frame (optional, ${price === null ? FROM_ORGANISER : `${FRAME_PRICE} more per map`}): ${text}`,
     /** while a map has no `frameText`: what the organiser said ("Frame separate +15$", for the 2026 maps too) */
-    frameOptional: `Frame (optional): ${FRAME_PRICE} more per map.`,
-    // (the four price texts and the two labels take the map's price: its season's)
-    price: (mapPrice: number): string => `${dollars(mapPrice)} per map`,
-    /** after the price and a separator ("$60 per map · $75 with a frame"); never broken across two lines */
-    priceWithFrame: (mapPrice: number): string => `${withFrame(mapPrice)} with a frame`,
-    add: (mapPrice: number): string => `Add map ${dollars(mapPrice)}`,
-    addWithFrame: (mapPrice: number): string => `Add map with frame ${withFrame(mapPrice)}`,
+    // (`owner`: the site's name, which names the organiser: the shop's other texts say "we")
+    frameOptional: (price: number | null, owner: string): string =>
+      price === null ? `Frame (optional): ${byOrganiser(owner)} the price of the map and of its frame.` : `Frame (optional): ${FRAME_PRICE} more per map.`,
+    /** "$60 per map"; "Price from the organiser" */
+    price: (price: number | null): string => (price === null ? capital(amountWords(0, true)) : `${dollars(price)} per map`),
+    /** after the price and a separator ("$60 per map · $75 with a frame"); never broken across two lines; not for a map at the organiser's price */
+    priceWithFrame: (price: number): string => `${dollars(price + shop.framePrice)} with a frame`,
+    add: (price: number | null): string => addWords(price, false),
+    addWithFrame: (price: number | null): string => addWords(price, true),
     /** the accessible names start with the visible words and name the map */
-    addLabel: (mapPrice: number, title: string): string => `Add map ${dollars(mapPrice)}: ${title}, no frame`,
-    addWithFrameLabel: (mapPrice: number, title: string): string => `Add map with frame ${withFrame(mapPrice)}: ${title}`,
+    addLabel: (price: number | null, title: string): string => `${addWords(price, false)}: ${title}, no frame${price === null ? `, ${FROM_ORGANISER}` : ''}`,
+    addWithFrameLabel: (price: number | null, title: string): string => `${addWords(price, true)}: ${title}${price === null ? `, ${FROM_ORGANISER}` : ''}`,
     watermark: (owner: string): string => `© ${owner}`,
     feedback: (maps: number, frames: number): string => `In your order: ${mapsWords(maps)}, ${lineFramesWords(frames)}.`,
     seeOrder: 'See your order',
@@ -287,22 +394,9 @@ export const shopText = {
   },
 
   rightsHeading: 'All rights reserved',
-  /**
-   * The notice under the maps, in the organiser's terms (copying or printing): the year and the owner
-   * as the footer has them. The maps of the MakeX world season are not MakeX Lebanon's designs: the
-   * notice names them and says they are their owner's, without naming the owner (README, Q6).
-   */
-  rightsNotice: (year: number, owner: string, world: { names: readonly string[]; season: number } | null): string => {
-    const restriction = 'Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from';
-    if (!world) return `© ${year} ${owner}. The field maps are protected by copyright. ${restriction} ${owner}.`;
-    const many = world.names.length > 1;
-    return (
-      `© ${year} ${owner}. The field maps are protected by copyright. ` +
-      `The ${andList(world.names)} ${many ? 'maps' : 'map'} of Season ${world.season} ${many ? 'are official maps' : 'is an official map'} ` +
-      `of the MakeX world season, protected by the copyright of ${many ? 'their' : 'its'} owner. ` +
-      `${restriction} ${owner} or, for ${many ? 'those maps' : 'that map'}, from ${many ? 'their' : 'its'} owner.`
-    );
-  },
+  /** The notice under the maps, in the organiser's terms (copying or printing): the year and the owner as the footer has them. */
+  rightsNotice: (year: number, owner: string): string =>
+    `© ${year} ${owner}. The field maps are protected by copyright. Copying, reproducing or printing a map, in whole or in part, is not allowed without written permission from ${owner}.`,
 
   order: {
     heading: 'Your order',
@@ -312,7 +406,13 @@ export const shopText = {
     emptyHint: 'Add a field map to start your order.',
     maps: 'Maps',
     frames: 'Frames',
+    /** (not on a line at the organiser's price) */
     frameEach: `(+${FRAME_PRICE} each)`,
+    /** an amount that stands by itself (a line, the total) begins with a capital: "Price from the organiser" */
+    amount: capital,
+    /** under the total, while the order has maps at the organiser's price: their names; `owner`: the site's name */
+    fromOrganiser: (names: readonly string[], owner: string): string =>
+      `On WhatsApp, ${byOrganiser(owner)} ${organiserPrice(names)}. ${names.length === 1 ? 'This price is' : 'These prices are'} not in the total.`,
     mapsGroup: (title: string): string => `Maps: ${title}`,
     framesGroup: (title: string): string => `Frames: ${title}`,
     mapLess: (title: string): string => `One map less: ${title}`,
@@ -365,17 +465,15 @@ export const shopText = {
   },
 
   bar: {
-    /** for example "3 maps, 1 frame · $195", "1 map · $60" */
-    summary: (maps: number, frames: number, total: number): string =>
-      `${mapsWords(maps)}${frames > 0 ? `, ${framesWords(frames)}` : ''} · ${dollars(total)}`,
+    /** for example "3 maps, 1 frame · $195", "1 map · $60", "2 maps · $50 + price from the organiser" (`amount`: amountWords) */
+    summary: (maps: number, frames: number, amount: string): string => `${mapsWords(maps)}${frames > 0 ? `, ${framesWords(frames)}` : ''} · ${amount}`,
     seeOrder: 'See your order',
   },
 
   /** What the status region says (for a screen reader). */
   live: {
-    /** for example "3 maps, $180", "3 maps, 1 frame, $195" */
-    order: (maps: number, frames: number, total: number): string =>
-      `${mapsWords(maps)}${frames > 0 ? `, ${framesWords(frames)}` : ''}, ${dollars(total)}`,
+    /** for example "3 maps, $180", "3 maps, 1 frame, $195", "1 map, price from the organiser" (`amount`: amountWords) */
+    order: (maps: number, frames: number, amount: string): string => `${mapsWords(maps)}${frames > 0 ? `, ${framesWords(frames)}` : ''}, ${amount}`,
     added: (title: string, frame: boolean, order: string): string => `Added: 1 ${title}${frame ? ' with a frame' : ''}. Your order: ${order}.`,
     line: (title: string, maps: number, frames: number, order: string): string =>
       `${title}: ${mapsWords(maps)}, ${lineFramesWords(frames)}. Your order: ${order}.`,
@@ -397,9 +495,15 @@ export const shopText = {
     /** over the lines of one season, in an order of two seasons */
     season: (year: number): string => `Season ${year}:`,
     hello: 'Hello MakeX Lebanon, I would like to order:',
+    /** `amount`: amountWords of the line ("$115", "price from the organiser") */
     line: (n: number, title: string, maps: number, frames: number, amount: string): string =>
       `${n}. ${title}: ${mapsWords(maps)}, ${lineFramesWords(frames)} (${amount})`,
-    total: (amount: string, maps: number, frames: number): string => `*Total: ${amount}* (${mapsWords(maps)}, ${framesWords(frames)})`,
+    /**
+     * `priced`: what the priced lines come to; `organiserMaps`: how many maps are at the organiser's
+     * price, said when the total holds an amount too ("*Total: $115 + price from the organiser for 2 maps*")
+     */
+    total: (priced: number, organiserMaps: number, maps: number, frames: number): string =>
+      `*Total: ${amountWords(priced, organiserMaps > 0)}${priced > 0 && organiserMaps > 0 ? ` for ${mapsWords(organiserMaps)}` : ''}* (${mapsWords(maps)}, ${framesWords(frames)})`,
     name: 'Name:',
     school: 'School, academy or club:',
     city: 'City or area:',
@@ -408,15 +512,43 @@ export const shopText = {
     close: 'Please confirm my order, and tell me how to pay and how I can get the maps.',
   },
 
-  /** The field-map card of /contact. */
-  contact: `Our field map shop sells ${andList(
-    shop.seasons.map((season, index) => `the Season ${season.year} field maps at ${index === 0 ? '' : 'a reduced price of '}${dollars(season.mapPrice)} per map`),
-  )}. Each map comes with its game items, and a frame is ${FRAME_PRICE} more per map. For an older map, email or call us.`,
+  /**
+   * The field-map card of /contact: each season with its price or its prices. A season with maps at
+   * the organiser's price is named with all its maps, then a sentence says how many of them have a
+   * price; then the frame, the maps at the organiser's price and the game items.
+   */
+  get contact(): string {
+    const seasons = shop.seasons.map((season) => ({ season, ...seasonPrices(season) }));
+    const sells = seasons.map(({ season, onePrice, amounts, organiser }, index) =>
+      onePrice
+        ? `the Season ${season.year} field maps at ${index === 0 ? '' : 'a reduced price of '}${dollars(season.mapPrice)} per map`
+        : organiser.length === 0
+          ? `the Season ${season.year} field maps at ${amounts} per map`
+          : `the ${countOf(season.year)} Season ${season.year} field maps`,
+    );
+    // ("Four of the Season 2026 maps cost $35 or $50 per map.": never one price for maps the organiser prices;
+    // then the frame, for the maps with a price only: "For the Season 2027 maps and these four Season 2026 maps")
+    const counted = seasons.flatMap(({ season, amounts, priced, organiser }) =>
+      organiser.length > 0 && priced > 0 ? [`${capital(numberWord(priced))} of the Season ${season.year} maps ${priced === 1 ? 'costs' : 'cost'} ${amounts} per map.`] : [],
+    );
+    const organiser = seasons.flatMap((season) => season.organiser);
+    const frame = `a frame is ${FRAME_PRICE} more per map`;
+    const framed = seasons.flatMap(({ season, priced, organiser }) =>
+      priced === 0 ? [] : [organiser.length === 0 ? `the Season ${season.year} maps` : theseMaps(priced, `Season ${season.year} `)],
+    );
+    const rest =
+      organiser.length === 0
+        ? [`Each map comes with its game items, and ${frame}.`]
+        : [...counted, ...(framed.length > 0 ? [`For ${andList(framed)}, ${frame}.`] : []), `The organiser gives ${organiserPrice(organiser)}.`, 'Each map comes with its game items.'];
+    return [`Our field map shop sells ${andList(sells)}.`, ...rest, 'For an older map, email or call us.'].join(' ');
+  },
 
   /** The block of /kits and /season/2027 (src/shop/ShopMapsTeaser.tsx), about the newest season's maps; its eyebrow is the page's. */
   teaser: {
     title: `Season ${NEWEST.year} field maps`,
-    lead: `The printed field maps of ${countOf(NEWEST.year)} Season ${NEWEST.year} missions: ${prices(NEWEST.mapPrice)}. Order them in our field map shop and send your order on WhatsApp.`,
+    get lead(): string {
+      return `${seasonLead(NEWEST)} Order them in our field map shop and send your order on WhatsApp.`;
+    },
     /** one plain line per category (never a link) */
     category: (name: string, ageRange: string): string => `${name}, ${ageRange}`,
     button: 'Go to the field map shop',
@@ -427,14 +559,14 @@ export const shopText = {
  * What a card says about its map, line by line: what the map is for, then its size, its game items
  * and its frame, each as far as the organiser has confirmed it. A detail that is not set gives only
  * what the organiser said: no size line, "The printed map with its game items." and "Frame
- * (optional): $15 more per map.".
+ * (optional): $15 more per map.". The frame line of a map at the organiser's price gives no amount.
  */
-export function cardLines(map: Pick<ShopMap, 'forLine' | 'size' | 'includes' | 'frameText'>): string[] {
+export function cardLines(map: Pick<ShopMap, 'forLine' | 'price' | 'size' | 'includes' | 'frameText'>, owner: string): string[] {
   return [
     map.forLine,
     ...(map.size ? [shopText.card.size(map.size)] : []),
     map.includes && map.includes.length > 0 ? shopText.card.includes(map.includes) : shopText.card.withItems,
-    map.frameText ? shopText.card.frame(map.frameText) : shopText.card.frameOptional,
+    map.frameText ? shopText.card.frame(map.frameText, map.price) : shopText.card.frameOptional(map.price, owner),
   ];
 }
 
@@ -476,7 +608,6 @@ export function toShopMap(product: ShopProduct & { id: ShopProductId }): ShopMap
   if (!ASCII.test(title)) shopDataError(`the title "${title}" is not plain ASCII: give the map a short name (the message is plain ASCII)`);
   let picture: ShopMap['picture'];
   if (product.picture !== undefined) {
-    if (product.worldSeason) shopDataError(`the map "${product.id}" is a map of the MakeX world season: it never has a picture (the watermark says © MakeX Lebanon)`);
     let src: string = product.picture;
     if (product.picture === 'mat') {
       const mats = [...new Set(categories.map((category) => category.simulator?.mat))];
@@ -489,11 +620,10 @@ export function toShopMap(product: ShopProduct & { id: ShopProductId }): ShopMap
   return {
     id: product.id,
     season: product.season,
-    price: season.mapPrice,
+    price: product.priceFromOrganiser ? null : (product.price ?? season.mapPrice),
     name,
     title,
     ...(picture ? { picture } : {}),
-    ...(product.worldSeason ? { worldSeason: true as const } : {}),
     forLine: shopText.card.forLine(names),
     ages: [...new Set(categories.map((category) => category.ageRange))],
     platforms: [...new Set(categories.flatMap((category) => (category.platform ? [category.platform] : [])))],
@@ -512,7 +642,7 @@ export function toShopMap(product: ShopProduct & { id: ShopProductId }): ShopMap
 export function checkShopData(
   seasons: readonly ShopSeason[],
   framePrice: number,
-  products: ReadonlyArray<{ id: string; season: number; worldSeason?: true }>,
+  products: ReadonlyArray<{ id: string; season: number; price?: number; priceFromOrganiser?: boolean }>,
 ): void {
   const whole = (amount: number): boolean => Number.isInteger(amount) && amount > 0;
   if (seasons.length === 0) shopDataError('no season is on sale');
@@ -521,7 +651,7 @@ export function checkShopData(
     if (!whole(season.mapPrice)) shopDataError(`the map price ${season.mapPrice} of Season ${season.year} is not a whole number of dollars above 0`);
     if (index > 0 && season.year >= seasons[index - 1].year) shopDataError('the seasons must be newest first, each once');
     if (index > 0 && season.mapPrice >= seasons[0].mapPrice) {
-      shopDataError(`Season ${season.year} is sold at a reduced price: its map price must be below the map price of Season ${seasons[0].year}`);
+      shopDataError(`Season ${season.year} is an older season: its map price must be below the map price of Season ${seasons[0].year}`);
     }
     if (!products.some((product) => product.season === season.year)) shopDataError(`Season ${season.year} has no map`);
   });
@@ -536,9 +666,9 @@ export function checkShopData(
     if (index < 0) shopDataError(`the map "${product.id}" is of Season ${product.season}, which is not in shop.seasons`);
     if (index < previous) shopDataError(`the map "${product.id}" comes after maps of an older season: list the maps of each season together, the newest season first`);
     previous = index;
-  }
-  if (new Set(products.filter((product) => product.worldSeason).map((product) => product.season)).size > 1) {
-    shopDataError('the maps of the MakeX world season must all be of one season (the notice names one)');
+    // (a map has its own price, or the organiser gives its price, or neither: never both)
+    if (product.priceFromOrganiser && product.price !== undefined) shopDataError(`the map "${product.id}" has a price and priceFromOrganiser: it can have only one of the two`);
+    if (product.price !== undefined && !whole(product.price)) shopDataError(`the price ${product.price} of the map "${product.id}" is not a whole number of dollars above 0`);
   }
 }
 
@@ -564,9 +694,3 @@ export function shopMap(id: ShopProductId): ShopMap {
 
 /** The maps of one season, in the shop order. */
 export const seasonMaps = (year: number): ShopMap[] => shopMaps().filter((map) => map.season === year);
-
-/** The world-season maps on sale ({ names: ['Code Courier', 'Signal Rise'], season: 2026 }), or null: for the notice. */
-export function worldSeasonMaps(): { names: string[]; season: number } | null {
-  const world = shopMaps().filter((map) => map.worldSeason);
-  return world.length === 0 ? null : { names: world.map((map) => map.name), season: world[0].season };
-}

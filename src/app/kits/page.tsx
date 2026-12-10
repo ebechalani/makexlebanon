@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { kits } from '@content/outreach';
 import { getSeason } from '@content/seasons';
-import { reducedSeasons, shopSectionHref, shopText } from '@content/shop';
+import { olderSeasons, shopSectionHref, shopText } from '@content/shop';
 import { PageHero } from '@/components/PageHero';
 import { ArrowIcon, Badge, Button, Section, SectionHeading } from '@/components/ui';
 import { ShopMapsTeaser } from '@/shop/ShopMapsTeaser';
@@ -52,12 +52,12 @@ export default function KitsPage() {
         </div>
       </Section>
 
-      {/* the seasons sold at a reduced price (2026): their maps, and the way to their part of the shop */}
-      {reducedSeasons.map((season) => {
+      {/* the older seasons on sale (2026): their maps, what they cost, and the way to their part of the shop */}
+      {olderSeasons.map((season) => {
         const maps = getSeason(String(season.year))?.categories.filter((category) => category.hasMap) ?? [];
         return (
           <Section key={season.year} className="bg-slate-50">
-            <SectionHeading eyebrow={`Season ${season.year}`} title={`Season ${season.year} field maps`} lead={shopText.sale.pages(season)} />
+            <SectionHeading eyebrow={`Season ${season.year}`} title={`Season ${season.year} field maps`} lead={shopText.older.pages(season)} />
 
             <div className="mt-10 overflow-x-auto">
               <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
@@ -93,7 +93,7 @@ export default function KitsPage() {
                 prefetch={false}
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-700 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-800"
               >
-                {shopText.sale.link(season.year)}
+                {shopText.older.link(season.year)}
                 <ArrowIcon />
               </Link>
               <Button href="/contact" variant="secondary">
