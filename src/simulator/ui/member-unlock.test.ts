@@ -13,21 +13,31 @@ import { readCards } from '../fire-cadet/cards';
 import { ALL_GAMES, DRONE, FIRE_CADET, FIRE_CHIEF, FIRE_FIGHTER, FIRE_RESCUE, LOCKER_ROOM, LOGISTIQUE_INTELLIGENTE, ROBOT_EN_FETE, WAREHOUSE_SORT } from '../members/all-examples';
 import { fingerprintOf } from '../members/code-fingerprint.mjs';
 import { normalizeCode } from '../members/code-format.mjs';
+import { RUN_LOCK_FROM } from '../members/run-lock-date';
 import { GAME_WHEN_NONE_IS_NAMED, handleUnlockRequest, type UnlockSetup } from '../members/unlock';
 import { blankProgram } from './program-file';
 import {
+  acceptedNote,
+  acceptedRecently,
   answerIsAbout,
   codeAnswerUse,
   followSavedCode,
+  deviceDay,
   hiddenCode,
+  isAcceptedNote,
   isSavedCode,
+  lockPreview,
+  noteAfterYes,
   readUnlockAnswer,
   requestUnlock,
   requestUnlockPatiently,
+  runGate,
   savedCodeChange,
   savedCodeIn,
   savedCodeNow,
   tidyCode,
+  ACCEPTED_DAYS,
+  ACCEPTED_KEY,
   CODE_LOOKS_LIKE,
   CODE_PLACEHOLDER,
   EXAMPLES_GAMES,
@@ -38,7 +48,7 @@ import {
   type ExamplesSource,
   type SavedCodeChange,
 } from './member-unlock';
-import { storageKey } from './storage';
+import { loadJson, removeKey, saveJson, storageKey } from './storage';
 
 const CODE = 'FIRE-AAAA-2222';
 
@@ -82,11 +92,11 @@ describe('reading the server\'s answer', () => {
   });
 
   test('no code: the cards a visitor may see, and the examples that are open to everyone - often none', () => {
-    assert.deepEqual(readUnlockAnswer(200, answer(false, [card('hello')], [])), { kind: 'examples', member: false, levels: [STARTER], cards: [card('hello')], examples: [] });
+    assert.deepEqual(readUnlockAnswer(200, answer(false, [card('hello')], [])), { kind: 'examples', member: false, levels: [STARTER], cards: [card('hello')], examples: [], lock: false });
     const some = readUnlockAnswer(200, answer(false, [card('hello'), card('locked', 'harder')], [example('hello')]));
     assert.ok(some.kind === 'examples' && !some.member && some.cards.length === 2 && some.examples.length === 1);
     // no card at all is an answer too (the website has nothing to show to this visitor)
-    assert.deepEqual(readUnlockAnswer(200, answer(false, [], [], [])), { kind: 'examples', member: false, levels: [], cards: [], examples: [] });
+    assert.deepEqual(readUnlockAnswer(200, answer(false, [], [], [])), { kind: 'examples', member: false, levels: [], cards: [], examples: [], lock: false });
   });
 
   test('the window is drawn from the answer alone: the levels are whatever the server names, in its order', () => {
@@ -148,7 +158,7 @@ describe('reading the server\'s answer', () => {
     assert.deepEqual(readUnlockAnswer(200, answer(true, [], [example('a')])), { kind: 'unreachable' }, 'an example without its card');
     assert.deepEqual(readUnlockAnswer(200, answer(true, [card('a')], [example('a')], [])), { kind: 'unreachable' }, 'cards without a heading');
     // an accepted code for which the website has nothing at all is a "yes" all the same
-    assert.deepEqual(readUnlockAnswer(200, answer(true, [], [], [])), { kind: 'examples', member: true, levels: [], cards: [], examples: [] });
+    assert.deepEqual(readUnlockAnswer(200, answer(true, [], [], [])), { kind: 'examples', member: true, levels: [], cards: [], examples: [], lock: false });
   });
 
   test('"no" is a refusal of the code; "wait" is busy', () => {
@@ -1275,5 +1285,166 @@ describe('several tabs of one browser and the one saved code', () => {
     browser.memory = null;
     browser.answer(third);
     assert.deepEqual([third.open, third.saved, third.phase], [null, null, 'none']);
+  });
+});
+
+describe('from 12 December 2026: running needs a code (the run gate)', () => {
+  const DAY = 86_400_000;
+  const BEFORE = RUN_LOCK_FROM - 1;
+  const ON = RUN_LOCK_FROM;
+
+  test('the answer says whether running needs a code: `lock` counts only when it is exactly true', () => {
+    const good = answer(true, [card('a')], [example('a')]);
+    const lockOf = (body: unknown): boolean | undefined => {
+      const outcome = readUnlockAnswer(200, body);
+      return outcome.kind === 'examples' ? outcome.lock : undefined;
+    };
+    assert.equal(lockOf({ ...good, lock: true }), true);
+    for (const notTrue of [undefined, false, 'true', 1, null, {}]) assert.equal(lockOf({ ...good, lock: notTrue }), false, JSON.stringify(notTrue));
+    // a visitor's answer carries it too
+    assert.equal(lockOf({ ...answer(false, [card('hello')], []), lock: true }), true);
+  });
+
+  test('a paused code is a refusal that says so; nothing else is called paused', () => {
+    assert.deepEqual(readUnlockAnswer(403, { ok: false, reason: 'code-paused' }), { kind: 'rejected', paused: true });
+    assert.deepEqual(readUnlockAnswer(403, { ok: false, reason: 'invalid-code' }), { kind: 'rejected' });
+    // the reason counts only on a 403, as every other refusal
+    assert.deepEqual(readUnlockAnswer(200, { ok: false, reason: 'code-paused' }), { kind: 'unreachable' });
+    assert.deepEqual(readUnlockAnswer(500, { ok: false, reason: 'code-paused' }), { kind: 'unreachable' });
+  });
+
+  test('the gate: before the date nothing changes for anybody - also while the website has not answered, or never does', () => {
+    for (const phase of ['none', 'checking', 'unlocked', 'rejected', 'busy', 'unreachable'] as const) {
+      for (const openList of ['loading', 'ready', 'unreachable'] as const) {
+        for (const recently of [false, true]) {
+          assert.equal(runGate({ preview: false, lock: null, phase, openList, acceptedRecently: recently, deviceNow: BEFORE }), 'yes', `${phase}/${openList}`);
+          assert.equal(runGate({ preview: false, lock: false, phase, openList, acceptedRecently: recently, deviceNow: ON + 30 * DAY }), 'yes', `the website says no lock: ${phase}/${openList}`);
+        }
+      }
+    }
+  });
+
+  test('the gate when running needs a code (the website says so, or ?lock=preview): an accepted code runs, a code being checked waits, nothing else runs', () => {
+    for (const asked of [
+      { preview: false, lock: true, deviceNow: BEFORE },
+      { preview: true, lock: false, deviceNow: BEFORE },
+      { preview: true, lock: null, deviceNow: BEFORE },
+    ]) {
+      const gate = (phase: Parameters<typeof runGate>[0]['phase'], acceptedHere = false, openList: 'loading' | 'ready' | 'unreachable' = 'ready') =>
+        runGate({ ...asked, phase, openList, acceptedRecently: acceptedHere });
+      const where = JSON.stringify(asked);
+      assert.equal(gate('unlocked'), 'yes', where);
+      assert.equal(gate('checking'), 'checking', where);
+      assert.equal(gate('none'), 'no', where);
+      assert.equal(gate('none', false, 'loading'), 'no', `${where}: the open list being asked for changes nothing once the lock is known`);
+      assert.equal(gate('rejected'), 'no', where);
+      assert.equal(gate('rejected', true), 'no', `${where}: a refused code never runs, accepted here or not`);
+      // could not be checked: runs only when this device saw it accepted in the last 14 days
+      for (const phase of ['unreachable', 'busy'] as const) {
+        assert.equal(gate(phase), 'no', `${where}: ${phase}`);
+        assert.equal(gate(phase, true), 'yes', `${where}: ${phase}, accepted here`);
+      }
+    }
+  });
+
+  test('the gate when the website has not answered yet, from the date: the device clock decides - wait while asking, then locked', () => {
+    const gate = (phase: Parameters<typeof runGate>[0]['phase'], openList: 'loading' | 'ready' | 'unreachable', acceptedHere = false) =>
+      runGate({ preview: false, lock: null, phase, openList, acceptedRecently: acceptedHere, deviceNow: ON });
+    assert.equal(gate('none', 'loading'), 'checking');
+    assert.equal(gate('checking', 'ready'), 'checking');
+    assert.equal(gate('checking', 'unreachable'), 'checking');
+    assert.equal(gate('none', 'unreachable'), 'no');
+    assert.equal(gate('unreachable', 'unreachable'), 'no');
+    assert.equal(gate('unreachable', 'unreachable', true), 'yes', 'accepted on this device in the last 14 days');
+    assert.equal(gate('rejected', 'unreachable', true), 'no');
+    // the edge of the date, by the device's clock
+    assert.equal(runGate({ preview: false, lock: null, phase: 'none', openList: 'unreachable', acceptedRecently: false, deviceNow: ON - 1 }), 'yes');
+  });
+
+  test('?lock=preview in the address: only that exact word, read without ever throwing', () => {
+    assert.equal(lockPreview('?lock=preview'), true);
+    assert.equal(lockPreview('?a=1&lock=preview'), true);
+    for (const other of ['', '?lock=Preview', '?lock=on', '?preview', '?lock=preview2', '?lock']) assert.equal(lockPreview(other), false, other);
+  });
+
+  test('"accepted on this device": its own key, the code and the device date; 14 days and not one more', () => {
+    assert.equal(ACCEPTED_KEY, 'mbot2-sim:simulator:code-accepted');
+    assert.notEqual(ACCEPTED_KEY, SAVED_CODE_KEY);
+    assert.equal(ACCEPTED_DAYS, 14);
+    const noon = new Date(2026, 11, 12, 12, 0, 0).getTime();
+    assert.deepEqual(acceptedNote('fire 7k2m 9qxd', noon), { code: 'FIRE-7K2M-9QXD', on: '2026-12-12' });
+    assert.equal(deviceDay(new Date(2026, 0, 5, 23, 59).getTime()), '2026-01-05');
+    const note = acceptedNote('FIRE-7K2M-9QXD', noon);
+    const daysLater = (days: number, hour = 12) => new Date(2026, 11, 12 + days, hour, 0, 0).getTime();
+    assert.equal(acceptedRecently(note, 'FIRE-7K2M-9QXD', noon), true);
+    assert.equal(acceptedRecently(note, 'fire-7k2m-9qxd', daysLater(14, 23)), true, 'the 14th day, to its last hour');
+    assert.equal(acceptedRecently(note, 'FIRE-7K2M-9QXD', daysLater(15, 0)), false, 'the 15th day');
+    assert.equal(acceptedRecently(note, 'FIRE-7K2M-9QXD', daysLater(-1)), false, 'a note from the future');
+    assert.equal(acceptedRecently(note, 'FIRE-2222-2222', noon), false, 'another code');
+    assert.equal(acceptedRecently(note, null, noon), false, 'no code');
+    for (const broken of [null, 'text', {}, { code: 'FIRE-7K2M-9QXD' }, { code: 'no code', on: '2026-12-12' }, { code: 'FIRE-7K2M-9QXD', on: '12/12/2026' }]) {
+      assert.equal(isAcceptedNote(broken), false, JSON.stringify(broken));
+      assert.equal(acceptedRecently(broken, 'FIRE-7K2M-9QXD', noon), false, JSON.stringify(broken));
+    }
+  });
+
+  test('"accepted on this device" is noted only for a "yes" that carries the lock: a "yes" before the date notes nothing and takes out a note of that code', () => {
+    const now = new Date(2026, 11, 12, 12).getTime();
+    // a "yes" with the lock: the note is written
+    assert.deepEqual(noteAfterYes(true, 'fire 7k2m 9qxd', now, null), { kind: 'write', note: { code: 'FIRE-7K2M-9QXD', on: '2026-12-12' } });
+    // a "yes" without the lock (before the date, or the switch off): nothing is written
+    assert.deepEqual(noteAfterYes(false, CODE, now, null), { kind: 'keep' });
+    // ... and a note of that very code is taken out
+    assert.deepEqual(noteAfterYes(false, CODE, now, { code: CODE, on: '2026-12-09' }), { kind: 'remove' });
+    // a note of another code is left alone
+    assert.deepEqual(noteAfterYes(false, CODE, now, { code: 'FIRE-7K2M-9QXD', on: '2026-12-12' }), { kind: 'keep' });
+  });
+
+  test('"accepted on this device": a note dated before the day of the lock never counts as recent (security-F1)', () => {
+    const lockDay = deviceDay(RUN_LOCK_FROM);
+    const before = new Date(RUN_LOCK_FROM - 3 * DAY);
+    const old = { code: CODE, on: deviceDay(before.getTime()) };
+    assert.ok(old.on < lockDay);
+    for (const later of [ON, ON + DAY, ON + 10 * DAY]) assert.equal(acceptedRecently(old, CODE, later), false, new Date(later).toISOString());
+    // a note of the day of the lock (by this device's date) still counts
+    assert.equal(acceptedRecently({ code: CODE, on: lockDay }, CODE, ON + DAY), true);
+    // and a code that could not be checked with such an old note does not run
+    assert.equal(runGate({ preview: false, lock: null, phase: 'unreachable', openList: 'unreachable', acceptedRecently: acceptedRecently(old, CODE, ON + DAY), deviceNow: ON + DAY }), 'no');
+  });
+
+  test('"accepted on this device" is written, read and cleared without ever throwing - also when the browser refuses its storage', () => {
+    const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const kept = new Map<string, string>();
+    const working = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    const refusing = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+      removeItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    try {
+      Object.defineProperty(globalThis, 'localStorage', { value: working, configurable: true, writable: true });
+      const noon = new Date(2026, 11, 12, 12).getTime();
+      assert.equal(saveJson(ACCEPTED_KEY, acceptedNote(CODE, noon)), true);
+      assert.deepEqual(loadJson(ACCEPTED_KEY, isAcceptedNote), { code: CODE, on: '2026-12-12' });
+      assert.equal(acceptedRecently(loadJson(ACCEPTED_KEY, isAcceptedNote), CODE, noon), true);
+      removeKey(ACCEPTED_KEY);
+      assert.equal(loadJson(ACCEPTED_KEY, isAcceptedNote), null);
+      assert.equal(kept.size, 0, 'nothing else was written');
+
+      Object.defineProperty(globalThis, 'localStorage', { value: refusing, configurable: true, writable: true });
+      assert.equal(saveJson(ACCEPTED_KEY, acceptedNote(CODE, noon)), false);
+      assert.equal(loadJson(ACCEPTED_KEY, isAcceptedNote), null);
+      assert.doesNotThrow(() => removeKey(ACCEPTED_KEY));
+      assert.equal(acceptedRecently(loadJson(ACCEPTED_KEY, isAcceptedNote), CODE, noon), false, 'no note: a code that cannot be checked does not run');
+    } finally {
+      if (was) Object.defineProperty(globalThis, 'localStorage', was);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 });

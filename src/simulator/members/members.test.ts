@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -67,6 +67,7 @@ import { SAMPLE_PROGRAMS as SORT_PROGRAMS } from '../warehouse-sort/samples';
 import { ALL_GAMES, DRONE, FIRE_CADET, FIRE_CHIEF, FIRE_FIGHTER, FIRE_RESCUE, LOCKER_ROOM, LOGISTIQUE_INTELLIGENTE, ROBOT_EN_FETE, WAREHOUSE_SORT } from './all-examples';
 import { FINGERPRINT_BYTES, FINGERPRINT_PATTERN, FINGERPRINT_ROUNDS, FINGERPRINT_SALT, fingerprintOf } from './code-fingerprint.mjs';
 import { CODE_ALPHABET, CODE_EXAMPLE, CODE_LENGTH, CODE_PREFIX, formatCode, maskCode, normalizeCode } from './code-format.mjs';
+import { RUN_LOCK_FROM } from './run-lock-date';
 import {
   AttemptLimiter,
   GAME_WHEN_NONE_IS_NAMED,
@@ -77,6 +78,7 @@ import {
   mistakesInSetup,
   type CodeEntry,
   type GameExamples,
+  type PortalAnswer,
   type UnlockedExample,
   type UnlockRequest,
   type UnlockResponse,
@@ -2747,6 +2749,15 @@ describe('content/simulator-codes.ts', () => {
 // =============================================================================================
 
 describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () => {
+  // The clock of these tests is a day before the date from which running needs a code: the
+  // answers they pin are the ones of before. The date itself is tried at the end, with a clock of its own.
+  const DAY_BEFORE = RUN_LOCK_FROM - 24 * 3600 * 1000;
+  let clock: { mock: { restore: () => void } } | null = null;
+  before(() => {
+    clock = mock.method(Date, 'now', () => DAY_BEFORE);
+  });
+  after(() => clock?.mock.restore());
+
   const ask = (body: string, contentType: string | null = 'application/json'): Promise<Response> =>
     routePost(new Request('http://localhost/api/simulator/unlock', { method: 'POST', headers: contentType === null ? {} : { 'Content-Type': contentType }, body }));
 
@@ -2948,6 +2959,265 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
     // one limiter for the whole address, made once: not one per game, and not one per request
     assert.equal(source.split('new AttemptLimiter(').length, 2);
     assert.ok(source.includes('\nconst limiter = new AttemptLimiter();\n'));
+  });
+
+  test('the day running needs a code, the emergency switch and the portal are handed over too - and a request may take 15 seconds at most', () => {
+    const source = readFileSync(path.join(REPO_ROOT, 'src/app/api/simulator/unlock/route.ts'), 'utf8');
+    for (const line of ['runLockFrom: runLockFrom(),', 'runLockOff: runLockSwitchedOff,', 'askPortal: (code, game) => askPortal(code, game),']) {
+      assert.equal(source.split(`\n  ${line}\n`).length, 2, `route.ts says "${line}" once`);
+    }
+    assert.ok(source.includes('\nexport const maxDuration = 15;\n'));
+  });
+
+  test('from the date: "lock": true in the answer to a visitor - and, while the portal cannot be asked (here: no secret), a code of the right shape is let in', async () => {
+    const secret = process.env.SIMULATOR_CHECK_SECRET;
+    delete process.env.SIMULATOR_CHECK_SECRET;
+    clock?.mock.restore();
+    const onTheDay = mock.method(Date, 'now', () => RUN_LOCK_FROM + 60_000);
+    const quiet = mock.method(console, 'error', () => {});
+    try {
+      const visitor = await ask(JSON.stringify({ game: 'fire-chief' }));
+      assert.equal(visitor.status, 200);
+      const seen = await visitor.json();
+      assert.equal(seen.lock, true);
+      assert.equal(seen.member, false);
+      const student = await ask(JSON.stringify({ game: 'fire-chief', code: 'FIRE-7K2M-9QXD' }));
+      assert.equal(student.status, 200);
+      const opened = await student.json();
+      assert.equal(opened.member, true);
+      assert.equal(opened.lock, true);
+      assert.deepEqual(
+        opened.examples.map((example: { id: string }) => example.id),
+        FIRE_CHIEF.examples.map((example) => example.id).filter((id) => !examplesForAdvancedCodesOnly.includes(id)),
+        'the members\' examples, never more',
+      );
+    } finally {
+      quiet.mock.restore();
+      onTheDay.mock.restore();
+      clock = mock.method(Date, 'now', () => DAY_BEFORE);
+      if (secret !== undefined) process.env.SIMULATOR_CHECK_SECRET = secret;
+    }
+  });
+});
+
+// =============================================================================================
+// The day running needs a code: students' codes from the portal, the old member codes, "lock"
+// =============================================================================================
+
+describe('from 12 December 2026: the students\' codes of the portal, the member codes off, and "lock" in every "yes"', () => {
+  const FOR_MEMBERS = ['hello', 'line-follow', 'gripper-demo', 'one-bucket', 'one-person'];
+  const STARTERS = ['hello', 'line-follow', 'gripper-demo'];
+  const HIDDEN = ['smart-bucket', 'full-mission'];
+  /** A made-up student's code: on neither list, the pretend portal knows it. */
+  const STUDENT = 'FIRE-7K2M-9QXD';
+  const BEFORE = RUN_LOCK_FROM - 1;
+  const ON_THE_DAY = RUN_LOCK_FROM;
+  const LATER = RUN_LOCK_FROM + 30 * 24 * 3600 * 1000;
+
+  let base: UnlockSetup;
+  before(async () => {
+    base = {
+      codes: [await entryFor(1, CODE_A), await entryFor(2, CODE_B)],
+      advancedCodes: [await entryFor(1, CODE_ADVANCED)],
+      games: rescueOnly(),
+      openToEveryone: STARTERS,
+      advancedOnly: HIDDEN,
+    };
+  });
+
+  /** A pretend portal that answers `verdict` to every question, and writes the questions down. */
+  function portal(verdict: PortalAnswer | ((code: string) => PortalAnswer)) {
+    const asked: Array<[string, string]> = [];
+    return {
+      asked,
+      askPortal: async (code: string, game: string): Promise<PortalAnswer> => {
+        asked.push([code, game]);
+        return typeof verdict === 'function' ? verdict(code) : verdict;
+      },
+    };
+  }
+
+  /** The setup with the lock date and a clock at `at`, a limiter of its own, and the portal given. */
+  function setupAt(at: number, ask?: UnlockSetup['askPortal'], more: Partial<UnlockSetup> = {}): UnlockSetup {
+    return { ...base, limiter: new AttemptLimiter(3, 60_000), now: () => at, runLockFrom: RUN_LOCK_FROM, ...(ask ? { askPortal: ask } : {}), ...more };
+  }
+
+  /** How many wrong codes the address 10.0.0.1 has used up (read from the limiter's own count). */
+  function triesUsed(setup: UnlockSetup): number {
+    const counts = (setup.limiter as unknown as { clients: Map<string, { tries: number }> }).clients;
+    return counts.get('10.0.0.1')?.tries ?? 0;
+  }
+
+  const body = (response: UnlockResponse) => {
+    assert.ok(response.body.ok, JSON.stringify(response.body));
+    return response.body;
+  };
+  const ids = (list: Array<{ id: string }>): string[] => list.map((item) => item.id);
+
+  test('the date is Friday 11 December 2026, 22:00 UTC: Saturday 12 December, 00:00 in Beirut', () => {
+    assert.equal(new Date(RUN_LOCK_FROM).toISOString(), '2026-12-11T22:00:00.000Z');
+  });
+
+  test('before the date: every answer is the one of today, field for field - no "lock", member codes work, advanced codes work', async () => {
+    const plain: UnlockSetup = { ...base };
+    for (const request of [{}, { code: CODE_A }, { code: CODE_ADVANCED }, { game: 'fire-rescue' }, { game: 'fire-rescue', code: CODE_B }, { code: CODE_NOT_LISTED }, { code: 'nonsense' }]) {
+      const today = await handleUnlockRequest(post(request), plain);
+      const withLock = await handleUnlockRequest(post(request), setupAt(BEFORE, portal('unknown').askPortal));
+      assert.deepEqual(withLock, today, JSON.stringify(request));
+      if (today.body.ok) assert.ok(!('lock' in today.body), 'no "lock" before the date');
+    }
+  });
+
+  test('before the date: a student\'s code the portal says "ok" to opens what a member code opens - the same answer, field for field', async () => {
+    const { askPortal, asked } = portal('ok');
+    const student = await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setupAt(BEFORE, askPortal));
+    const member = await handleUnlockRequest(post({ game: 'fire-rescue', code: CODE_A }), setupAt(BEFORE, askPortal));
+    assert.equal(student.status, 200);
+    assert.deepEqual(student, member);
+    assert.deepEqual(asked, [['7K2M9QXD', 'fire-rescue']], 'the 8 characters and the game: the member code did not reach the portal');
+    assert.deepEqual(ids(body(student).examples), FOR_MEMBERS);
+  });
+
+  test('before the date: the portal cannot answer - the code is refused, and counts as a wrong code', async () => {
+    const setup = setupAt(BEFORE, portal('unreachable').askPortal);
+    const response = await handleUnlockRequest(post({ code: STUDENT }), setup);
+    assert.equal(response.status, 403);
+    assert.deepEqual(response.body, { ok: false, reason: 'invalid-code' });
+    assert.equal(triesUsed(setup), 1);
+  });
+
+  test('from the date: "lock": true in every "yes" - no code, a student\'s code, an advanced code, with and without "game"', async () => {
+    const { askPortal } = portal('ok');
+    for (const at of [ON_THE_DAY, LATER]) {
+      for (const request of [{}, { game: 'fire-rescue' }, { code: STUDENT }, { game: 'fire-rescue', code: STUDENT }, { code: CODE_ADVANCED }, { game: 'fire-rescue', code: CODE_ADVANCED }]) {
+        const response = await handleUnlockRequest(post(request), setupAt(at, askPortal));
+        assert.equal(response.status, 200, JSON.stringify(request));
+        assert.equal(body(response).lock, true, JSON.stringify(request));
+        assert.equal(Object.keys(response.body).at(-1), 'lock', 'the last field');
+      }
+    }
+  });
+
+  test('from the date: no code - the same cards and starters as before, with "lock"', async () => {
+    const before_ = await handleUnlockRequest(post({}), setupAt(BEFORE));
+    const after_ = await handleUnlockRequest(post({}), setupAt(ON_THE_DAY));
+    assert.deepEqual(after_.body, { ...before_.body, lock: true });
+  });
+
+  test('from the date: a member code of the list is refused as a wrong code - the portal is not asked, and the try is given back', async () => {
+    const { askPortal, asked } = portal('ok');
+    const setup = setupAt(ON_THE_DAY, askPortal);
+    for (const code of [CODE_A, CODE_B, 'aaaa2222']) {
+      const response = await handleUnlockRequest(post({ game: 'fire-rescue', code }), setup);
+      assert.equal(response.status, 403, code);
+      assert.deepEqual(response.body, { ok: false, reason: 'invalid-code' });
+    }
+    assert.deepEqual(asked, [], 'the portal was not asked');
+    assert.equal(triesUsed(setup), 0, 'they never count');
+  });
+
+  test('from the date: an advanced code opens every example, without the portal - also when the portal is down - and the log line holds no code', async () => {
+    for (const verdict of ['ok', 'unreachable', 'busy'] as const) {
+      const { askPortal, asked } = portal(verdict);
+      const lines: string[] = [];
+      const spy = mock.method(console, 'info', (line: string) => void lines.push(line));
+      const response = await handleUnlockRequest(post({ game: 'fire-rescue', code: CODE_ADVANCED }), setupAt(ON_THE_DAY, askPortal));
+      spy.mock.restore();
+      assert.equal(response.status, 200);
+      assert.deepEqual(ids(body(response).examples), MENU_ORDER);
+      assert.equal(body(response).lock, true);
+      assert.deepEqual(asked, []);
+      assert.deepEqual(lines, ['[simulator] advanced code used']);
+    }
+  });
+
+  test('from the date: "ok" - the members\' examples, not one card of the advanced ones, in the very shape of a member answer', async () => {
+    const { askPortal } = portal('ok');
+    const response = await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setupAt(ON_THE_DAY, askPortal));
+    const student = body(response);
+    assert.equal(student.member, true);
+    assert.deepEqual(ids(student.cards), FOR_MEMBERS);
+    assert.deepEqual(ids(student.examples), FOR_MEMBERS);
+    const text = JSON.stringify(response);
+    for (const id of HIDDEN) assert.ok(!text.includes(`"${id}"`), id);
+    assert.ok(!text.includes('dvanced'));
+    // what a member code got the day before, with "lock"
+    const member = await handleUnlockRequest(post({ game: 'fire-rescue', code: CODE_A }), setupAt(BEFORE));
+    assert.deepEqual(response.body, { ...member.body, lock: true });
+    assert.deepEqual(response.headers, member.headers);
+  });
+
+  test('from the date: "paused" - 403 "code-paused", nothing else, and the try is given back', async () => {
+    const setup = setupAt(ON_THE_DAY, portal('paused').askPortal);
+    const response = await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.equal(response.status, 403);
+    assert.deepEqual(response.body, { ok: false, reason: 'code-paused' });
+    assertNoExampleData(response, 'a paused code');
+    assert.equal(triesUsed(setup), 0);
+  });
+
+  test('"paused" before the date too: refused, as "code-paused"', async () => {
+    const response = await handleUnlockRequest(post({ code: STUDENT }), setupAt(BEFORE, portal('paused').askPortal));
+    assert.deepEqual(response.body, { ok: false, reason: 'code-paused' });
+  });
+
+  test('from the date: "unknown" - 403 "invalid-code", and it counts as a wrong code', async () => {
+    const setup = setupAt(ON_THE_DAY, portal('unknown').askPortal);
+    const response = await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.equal(response.status, 403);
+    assert.deepEqual(response.body, { ok: false, reason: 'invalid-code' });
+    assertNoExampleData(response, 'an unknown code');
+    assert.equal(triesUsed(setup), 1);
+  });
+
+  test('from the date: "busy" - 429 "too-many-attempts", Retry-After 2, and the try is given back', async () => {
+    const setup = setupAt(ON_THE_DAY, portal('busy').askPortal);
+    const response = await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.equal(response.status, 429);
+    assert.deepEqual(response.body, { ok: false, reason: 'too-many-attempts' });
+    assert.equal(response.headers['Retry-After'], '2');
+    assert.equal(triesUsed(setup), 0);
+  });
+
+  test('from the date: the portal cannot answer - the code is let in with the members\' examples (a student is stopped only by a clear "no")', async () => {
+    const setup = setupAt(ON_THE_DAY, portal('unreachable').askPortal);
+    const response = await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.equal(response.status, 200);
+    assert.deepEqual(ids(body(response).examples), FOR_MEMBERS);
+    assert.equal(body(response).lock, true);
+    assert.equal(triesUsed(setup), 0);
+  });
+
+  test('from the date, without a portal to ask: a code on neither list is refused, as today', async () => {
+    const setup = setupAt(ON_THE_DAY);
+    const response = await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.equal(response.status, 403);
+    assert.deepEqual(response.body, { ok: false, reason: 'invalid-code' });
+  });
+
+  test('switched off (SIMULATOR_RUN_LOCK=off): no "lock" in any answer - and the member codes stay off', async () => {
+    const off = { runLockOff: () => true };
+    const { askPortal } = portal('ok');
+    for (const request of [{}, { code: STUDENT }, { code: CODE_ADVANCED }]) {
+      const response = await handleUnlockRequest(post(request), setupAt(ON_THE_DAY, askPortal, off));
+      assert.equal(response.status, 200);
+      assert.ok(!('lock' in response.body), JSON.stringify(request));
+    }
+    const member = await handleUnlockRequest(post({ code: CODE_A }), setupAt(ON_THE_DAY, askPortal, off));
+    assert.deepEqual(member.body, { ok: false, reason: 'invalid-code' });
+  });
+
+  test('the portal is asked with the 8 characters, however the code was typed, and with the game the request named', async () => {
+    const { askPortal, asked } = portal('ok');
+    await handleUnlockRequest(post({ game: 'fire-rescue', code: ' fire 7k2m-9qxd ' }), setupAt(ON_THE_DAY, askPortal));
+    await handleUnlockRequest(post({ code: '7K2M9QXD' }), setupAt(ON_THE_DAY, askPortal));
+    assert.deepEqual(asked, [
+      ['7K2M9QXD', 'fire-rescue'],
+      ['7K2M9QXD', 'fire-rescue'],
+    ]);
+    // not a code at all: nobody is asked
+    await handleUnlockRequest(post({ code: 'hello' }), setupAt(ON_THE_DAY, askPortal));
+    assert.equal(asked.length, 2);
   });
 });
 

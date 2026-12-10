@@ -147,6 +147,7 @@ test('English: the text functions of the table ARE the functions of the plain mo
     ['finishHeadline', matchWords.finishHeadline],
     ['examplesIntro', examplesWords.examplesIntro],
     ['codeMessage', examplesWords.codeMessage],
+    ['noCodeLine', examplesWords.noCodeLine],
     ['examplesWords', examplesWords.EXAMPLES_WORDS],
     ['endSentence', batchWords.endSentence],
     ['scoreTimeText', batchWords.scoreTimeText],
@@ -744,11 +745,14 @@ function frenchTexts(): Array<[string, string]> {
         { phase: 'unlocked', about: 'typed' },
         { phase: 'rejected', about: 'typed' },
         { phase: 'rejected', about: 'saved' },
+        { phase: 'rejected', about: 'typed', paused: true },
+        { phase: 'rejected', about: 'saved', paused: true },
         { phase: 'busy', about: 'typed', waitSeconds: 300 },
         { phase: 'busy', about: 'typed' },
         { phase: 'unreachable', about: 'typed' },
         { phase: 'unreachable', about: 'saved' },
       ].flatMap((status) => [false, true].map((unlocked) => T.codeMessage(status as never, 'MakeX Lebanon', unlocked))),
+    noCodeLine: () => T.noCodeLine('MakeX Lebanon', 'Team Portal').map((piece) => piece.text).join(''),
     speedLabel: () => [T.speedLabel(0.5), T.speedLabel('max')],
     speedHint: () => T.speedHint('match'),
     startHint: () => [T.startHint(true), T.startHint(false)],
@@ -855,4 +859,43 @@ test('French typography: a no-break space before : ; ! ? % » and after «, « �
   // (the check finds each fault)
   for (const bad of ['Score : 5', 'Score: 5', '« x »', 'Il dit "oui"', "l'exemple", 'Attends...']) assert.notEqual(typographyProblem(bad), null, bad);
   assert.equal(typographyProblem(`Score${NB}: 5 à 0:41,5 «${NB}x${NB}»`), null);
+});
+
+test('French: the words of the code from 12 December 2026 (design 5.1), in the "tu" form', () => {
+  const W = FR_TEXT.examplesWords;
+  assert.equal(W.codeLabel, 'J’ai un code');
+  assert.equal(W.needsCode, 'Il faut un code');
+  assert.equal(W.buttonHintLocked, 'Programmes tout prêts pour les élèves qui ont un code');
+  assert.equal(W.runNeedsCode, 'Il te faut un code pour lancer le simulateur.');
+  assert.equal(W.runNeedsCodeRest, 'Sans code, tu peux regarder le terrain, construire ton programme et lire les règles.');
+  assert.equal(W.runCannotCheck, 'Ton code ne peut pas être vérifié pour le moment, donc le simulateur ne peut pas encore se lancer.');
+  assert.equal(W.runCannotCheckRest, `Vérifie ta connexion à Internet, puis appuie sur «${NB}Réessayer${NB}».`);
+  // (design 5.1 says "Départ" and "Recommencer": the buttons of this screen say "Démarrer" and "Relance", and a
+  // screen reader must name a button by the word it shows)
+  assert.equal(W.startNeedsCode, `${FR_TEXT.start} – il faut ton code`);
+  assert.equal(W.startNeedsCode, 'Démarrer – il faut ton code');
+  assert.equal(W.restartNeedsCode, `${FR_TEXT.restartWord} – il faut ton code`);
+  assert.ok(FR_TEXT.testOnMany('dispositions').startsWith(W.testNeedsCode.split(' – ')[0]));
+  assert.equal(W.testNeedsCode, 'Tester sur plusieurs – il faut ton code');
+  assert.equal(W.checkingCode, 'Vérification de ton code…');
+  const say = (status: Parameters<typeof FR_TEXT.codeMessage>[0]): string => {
+    const message = FR_TEXT.codeMessage(status, 'MakeX Lebanon');
+    return [message.lead ?? '', ...message.rest].join(' ').trim();
+  };
+  assert.equal(say({ phase: 'none', about: 'typed' }), 'Ton école ou ton club te donne ton code. Un code ressemble à FIRE-7K2M-9QXD.');
+  assert.equal(say({ phase: 'checking', about: 'saved' }), 'Vérification du code enregistré sur cet appareil…');
+  assert.equal(say({ phase: 'rejected', about: 'typed' }), `Ce code ne marche pas. Vérifie qu’il n’y a pas de faute de frappe${NB}– un code ressemble à FIRE-7K2M-9QXD. S’il est juste, demande à ton professeur.`);
+  assert.equal(say({ phase: 'rejected', about: 'saved' }), 'Le code enregistré sur cet appareil ne marche plus. Chaque élève a son propre code, donné par son école ou son club. Demande le tien à ton professeur, puis tape-le ici.');
+  for (const about of ['typed', 'saved'] as const) {
+    assert.equal(say({ phase: 'rejected', about, paused: true }), 'Ce code est en pause pour le moment. Ton professeur peut régler cela. Ton travail est gardé.');
+  }
+  assert.match(say({ phase: 'unreachable', about: 'saved' }), /^Le site n’a pas pu être joint, donc le code enregistré sur cet appareil n’a pas pu être vérifié\./);
+  assert.equal(FR_TEXT.examplesIntro('locked', 'MakeX Lebanon'), `Ces programmes tout prêts sont pour les élèves qui ont un code${NB}: tape ton code ci-dessous et ils s’ouvrent tout de suite. Sans code, tu peux regarder le terrain, construire un programme et lire les règles.`);
+  assert.equal(FR_TEXT.examplesIntro('checking-saved', 'MakeX Lebanon'), 'Ces programmes tout prêts sont pour les élèves qui ont un code.');
+  assert.match(FR_TEXT.examplesIntro('some-open', 'MakeX Lebanon'), new RegExp(`Ceux marqués «${NB}Il faut un code${NB}» sont pour les élèves qui ont un code\\.$`));
+  const line = FR_TEXT.noCodeLine('MakeX Lebanon', 'Team Portal');
+  assert.equal(line.map((piece) => piece.text).join(''), `Pas d’école ni de club${NB}? Écris à MakeX Lebanon. Professeur, école ou club${NB}? Inscris-toi sur le Team Portal${NB}: chaque élève ajouté reçoit un code.`);
+  assert.deepEqual(line.filter((piece) => piece.link).map((piece) => piece.link), ['organiser', 'portal']);
+  // no word of "membre" is left in the French words of the code
+  for (const value of Object.values(W)) assert.doesNotMatch(value, /membre/i, value);
 });

@@ -22,8 +22,11 @@ import { ALL_GAMES } from '../members/all-examples';
 import { fingerprintOf } from '../members/code-fingerprint.mjs';
 import { normalizeCode } from '../members/code-format.mjs';
 import { handleUnlockRequest, type UnlockSetup } from '../members/unlock';
+import { site } from '@content/site';
 import { ExamplesDialog } from './ExamplesDialog';
-import { codeMessage, examplesIntro, EXAMPLES_WORDS, type CodeMessage, type ExamplesView } from './examples-words';
+import { ScreenTextContext } from './text/context';
+import { FR_TEXT } from './text/fr';
+import { codeMessage, examplesIntro, EXAMPLES_WORDS, noCodeLine, type CodeMessage, type ExamplesView } from './examples-words';
 import { blankProgram } from './program-file';
 import { CODE_LOOKS_LIKE, hiddenCode, PATIENCE_SECONDS, PATIENT_TRIES, readUnlockAnswer, requestUnlock, requestUnlockPatiently, type ExamplesSource } from './member-unlock';
 import { shelfOf, type CodePhase, type CodeStatus, type MemberExamples, type Shelf } from './useMemberExamples';
@@ -60,6 +63,8 @@ function everySentence(): string[] {
     say('busy', 'saved', 420),
     sayWhileOpen('busy', 60),
     textOf(codeMessage({ phase: 'unlocked', about: 'typed', replaced: true }, ORG, true)),
+    ...ABOUT.map((about) => textOf(codeMessage({ phase: 'rejected', about, paused: true }, ORG))),
+    noCodeLine(ORG, 'Team Portal').map((piece) => piece.text).join(''),
     ...VIEWS.map((view) => examplesIntro(view, ORG)),
     ...Object.values(EXAMPLES_WORDS),
   ];
@@ -117,7 +122,7 @@ describe('the words of the Examples window', () => {
       assert.match(telling, HINTS_AT_MORE, `"${telling}"`);
     }
     // ... and lets through what the window really has to say
-    for (const harmless of ['Use a different code', 'Your current code is still in use.', 'Unlocked: every example below is ready to load.', 'Members only']) {
+    for (const harmless of ['Use a different code', 'Your current code is still in use.', 'Unlocked: every example below is ready to load.', 'Needs a code']) {
       assert.doesNotMatch(harmless, HINTS_AT_MORE, `"${harmless}"`);
     }
   });
@@ -144,13 +149,14 @@ describe('the words of the Examples window', () => {
   test('true whichever cards are on the screen: what a code does is said of "the examples it opened"', () => {
     // Some examples may be open without a code. So a sentence about locking must not say that
     // "the examples" are locked - that would be untrue for the cards that stay open.
-    const aboutLocking = [say('rejected', 'saved'), say('unreachable', 'saved'), EXAMPLES_WORDS.forgetQuestion];
+    const aboutLocking = [say('unreachable', 'saved'), EXAMPLES_WORDS.forgetQuestion];
     for (const sentence of aboutLocking) {
       assert.match(sentence, /\block/i, `"${sentence}" is about locking`);
       assert.match(sentence, /the examples it (opened|opens)\b/i, `"${sentence}"`);
       assert.doesNotMatch(sentence, /\b(the|all|every|your) examples? (are|is|stay|stays|will be|were) locked/i, `"${sentence}"`);
     }
-    assert.equal(say('rejected', 'saved').split('.')[0], 'The member code saved on this device no longer works, so the examples it opened are locked again');
+    // (a saved code that is refused says only that it does not work now: nothing about what it opened)
+    assert.equal(say('rejected', 'saved').split('.')[0], 'The code saved on this device does not work now');
     assert.equal(EXAMPLES_WORDS.forgetQuestion, 'Forget this code? The examples it opened will be locked until you type it again.');
     // and nothing else the window can say speaks of locking at all - but for the line over a window in which every card is locked
     for (const sentence of everySentence()) {
@@ -178,28 +184,57 @@ describe('the words of the Examples window', () => {
     for (const phase of ['rejected', 'busy', 'unreachable'] as const) assert.deepEqual(tone(phase), ['bad', 'bad']);
   });
 
-  test('before anything is typed: what a code looks like, and where members get one', () => {
+  test('before anything is typed: where a code comes from, and what it looks like', () => {
     const hint = codeMessage({ phase: 'none', about: 'saved' }, ORG);
     assert.equal(hint.lead, undefined);
-    assert.deepEqual(hint.rest, [`A code looks like ${CODE_LOOKS_LIKE}.`, `Members get theirs from ${ORG}.`]);
+    assert.deepEqual(hint.rest, ['Your school or club gives you your code.', `A code looks like ${CODE_LOOKS_LIKE}.`]);
   });
 
   test('a wrong code: kind, about a typing mistake, shows what a code looks like, says whom to ask', () => {
-    const text = say('rejected', 'typed');
-    assert.match(text, /did not open the examples/);
-    assert.match(text, /typing mistake/);
-    assert.ok(text.includes(CODE_LOOKS_LIKE));
-    assert.ok(text.includes(`ask ${ORG}`));
-    assert.doesNotMatch(text, /\b(wrong|bad|error|failed|denied|you (typed|made|entered))\b/i, 'no blame');
+    const message = codeMessage({ phase: 'rejected', about: 'typed' }, ORG);
+    assert.equal(message.lead, 'That code does not work.');
+    assert.deepEqual(message.rest, [`Check it for a typing mistake – a code looks like ${CODE_LOOKS_LIKE}.`, 'If it is right, ask your teacher.']);
+    assert.doesNotMatch(textOf(message), /\b(bad|error|failed|denied|you (typed|made|entered))\b/i, 'no blame');
   });
 
-  test('a saved code that was cancelled: locked again, ask for a new code - not "check your typing"', () => {
-    const text = say('rejected', 'saved');
-    assert.match(text, /saved on this device/);
-    assert.match(text, /no longer works/);
-    assert.match(text, /locked again/);
-    assert.ok(text.includes(`ask ${ORG} for a new code`));
-    assert.doesNotMatch(text, /typing mistake/);
+  test('a saved code that no longer works (an old member code, a replaced or removed one): ask the teacher - not "check your typing"', () => {
+    const message = codeMessage({ phase: 'rejected', about: 'saved' }, ORG);
+    assert.equal(message.lead, 'The code saved on this device does not work now.');
+    assert.deepEqual(message.rest, ['Each student has a personal code from their school or club.', 'Ask your teacher for yours, then type it here.']);
+    assert.doesNotMatch(textOf(message), /typing mistake/);
+  });
+
+  test('a paused code, typed or saved: paused for now, the teacher can fix it, the work is safe - never money, never blame', () => {
+    for (const about of ABOUT) {
+      const message = codeMessage({ phase: 'rejected', about, paused: true }, ORG);
+      assert.equal(message.tone, 'bad');
+      assert.equal(message.lead, 'This code is paused for now.');
+      assert.deepEqual(message.rest, ['Your teacher can fix it.', 'Your work is safe.']);
+      assert.doesNotMatch(textOf(message), /\b(pay|paid|fee|money|\$|USD|suspend\w*|fault|wrong)\b/i);
+    }
+    // another code typed while one is in use, and paused: the lead of every refusal while open, and the code in use stays
+    const whileOpen = textOf(codeMessage({ phase: 'rejected', about: 'typed', paused: true }, ORG, true));
+    assert.ok(whileOpen.endsWith(EXAMPLES_WORDS.currentCodeStillInUse));
+  });
+
+  test('from 12 December: the words of the run lock, the padlocks and the line for somebody without a code', () => {
+    assert.equal(EXAMPLES_WORDS.codeLabel, 'I have a code');
+    assert.equal(EXAMPLES_WORDS.needsCode, 'Needs a code');
+    assert.equal(EXAMPLES_WORDS.buttonHintLocked, 'Ready-made programs for students with a code');
+    assert.equal(EXAMPLES_WORDS.runNeedsCode, 'You need a code to run the simulator.');
+    assert.equal(EXAMPLES_WORDS.runNeedsCodeRest, 'Without a code you can look at the field, build your program and read the rules.');
+    assert.equal(EXAMPLES_WORDS.runCannotCheck, 'Your code cannot be checked right now, so the simulator cannot run yet.');
+    assert.equal(EXAMPLES_WORDS.runCannotCheckRest, `Check your internet connection, then press “${EXAMPLES_WORDS.tryAgain}”.`);
+    assert.equal(EXAMPLES_WORDS.startNeedsCode, 'Start – needs your code');
+    assert.equal(EXAMPLES_WORDS.restartNeedsCode, 'Restart – needs your code');
+    assert.equal(EXAMPLES_WORDS.testNeedsCode, 'Test on many – needs your code');
+    assert.equal(EXAMPLES_WORDS.checkingCode, 'Checking your code…');
+    // where a code comes from, for somebody with none: two links, the organiser and the portal
+    const line = noCodeLine(ORG, 'Team Portal');
+    assert.equal(line.map((piece) => piece.text).join(''), 'No school or club? Write to MakeX Lebanon. Teacher, school or club? Sign up on the Team Portal: each student you add gets a code.');
+    assert.deepEqual(line.filter((piece) => piece.link).map((piece) => [piece.text, piece.link]), [[ORG, 'organiser'], ['Team Portal', 'portal']]);
+    // not a word of "member" anywhere the window can say (a code comes from the school or club now)
+    for (const sentence of everySentence()) assert.doesNotMatch(sentence, /member/i, `"${sentence}"`);
   });
 
   test('"the website could not be reached" never says or hints that the code is wrong', () => {
@@ -208,7 +243,7 @@ describe('the words of the Examples window', () => {
       assert.match(text, /website could not be reached/);
       assert.match(text, /could not be checked/);
       assert.match(text, /internet connection/);
-      assert.doesNotMatch(text, /did not open|no longer works|typing mistake|new code/);
+      assert.doesNotMatch(text, /does not work|typing mistake|new code|paused/);
     }
     // the saved code: honest that the examples stay locked meanwhile, and how to try again
     assert.match(say('unreachable', 'saved'), /stay locked until it has been checked/);
@@ -224,7 +259,7 @@ describe('the words of the Examples window', () => {
     assert.match(say('busy', 'typed', 45), /Please wait a minute, then try again\.$/);
     assert.match(say('busy', 'saved', 91), /Please wait 2 minutes, then try again\.$/);
     assert.match(say('busy', 'saved', 600), /Please wait 10 minutes, then try again\.$/);
-    assert.doesNotMatch(say('busy', 'typed', 600), /did not open|no longer works/, 'nothing is known about this code');
+    assert.doesNotMatch(say('busy', 'typed', 600), /does not work|typing mistake/, 'nothing is known about this code');
   });
 
   test('a different code, typed while the examples are open: neutral words, and the code in use stays in use', () => {
@@ -249,7 +284,7 @@ describe('the words of the Examples window', () => {
     assert.ok(refused.includes(CODE_LOOKS_LIKE));
     assert.ok(refused.endsWith(EXAMPLES_WORDS.currentCodeStillInUse));
     assert.doesNotMatch(refused, /\b(wrong|bad|error|failed|denied|you (typed|made|entered))\b/i, 'no blame');
-    assert.doesNotMatch(refused, /locked|did not open|no longer works|new code/, 'the examples are still open');
+    assert.doesNotMatch(refused, /locked|does not work|new code/, 'the examples are still open');
 
     // not reached, or asked to wait: said as such, and the code in use is still in use
     for (const phase of ['unreachable', 'busy'] as const) {
@@ -266,31 +301,30 @@ describe('the words of the Examples window', () => {
 
   test('checking: a typed code and the saved code are told apart', () => {
     assert.equal(say('checking', 'typed'), 'Checking your code…');
-    assert.equal(say('checking', 'saved'), 'Checking the member code saved on this device…');
+    assert.equal(say('checking', 'saved'), 'Checking the code saved on this device…');
   });
 
-  test('the line at the top: members only is said plainly, and a visitor without a code is not sent to the examples', () => {
+  test('the line at the top: "students with a code" is said plainly, and a visitor without a code is not sent to the examples', () => {
+    // (this pin changed on purpose from 12 December 2026: running needs a code too, so what works without one is said)
     const locked = examplesIntro('locked', ORG);
-    assert.ok(locked.includes(`for registered ${ORG} members`));
-    assert.match(locked, /type your member code below/);
-    assert.match(locked, /Everything else in the simulator works without a code\.$/);
+    assert.equal(locked, 'These ready-made programs are for students with a code: type your code below and they open right away. Without a code you can look at the field, build a program and read the rules.');
     assert.doesNotMatch(locked, /\b(load|run|read|open) (one|them|an example|the examples)\b/i);
     assert.ok(locked.split(/(?<=[.!?])\s+/).length <= 2, 'one or two sentences');
 
     // a member who is back is not asked to type a code while the saved one is being checked
     const checking = examplesIntro('checking-saved', ORG);
-    assert.ok(checking.includes(`for registered ${ORG} members`));
+    assert.equal(checking, 'These ready-made programs are for students with a code.');
     assert.doesNotMatch(checking, /type/i);
 
     // some examples are open to everyone: the rest is still marked
     const some = examplesIntro('some-open', ORG);
-    assert.ok(some.includes(`“${EXAMPLES_WORDS.membersOnly}” are for registered ${ORG} members`));
+    assert.ok(some.endsWith(`The ones marked “${EXAMPLES_WORDS.needsCode}” are for students with a code.`));
     assert.match(some, /Loading one replaces the blocks/);
 
     // unlocked: nothing about members or codes is left to say
     assert.doesNotMatch(examplesIntro('unlocked', ORG), /member|code/i);
 
-    // every card is open without a code: nothing is marked "Members only", so nothing is said about it
+    // every card is open without a code: nothing is marked "Needs a code", so nothing is said about it
     assert.equal(examplesIntro('all-open', ORG), examplesIntro('unlocked', ORG));
 
     // a member is back, and some cards can be loaded while the saved code is checked: the very
@@ -491,6 +525,10 @@ describe('the window as each kind of visitor sees it', () => {
       cancelChange: nothing,
       refreshOpenList: nothing,
       askAgainIfNotReached: nothing,
+      run: 'yes',
+      acceptedHere: false,
+      runAsked: 0,
+      askToRun: nothing,
       ...over,
     };
   }
@@ -551,13 +589,13 @@ describe('the window as each kind of visitor sees it', () => {
     { status: { phase: 'unlocked', about: 'typed' }, remembered: false },
   ];
 
-  test('a visitor: the starter cards open, the intermediate ones "Members only" - and nothing else', () => {
+  test('a visitor: the starter cards open, the intermediate ones "Needs a code" - and nothing else', () => {
     for (const state of NOT_UNLOCKED) {
       const html = draw(windowWith(visitor, state));
       const where = `${state.status?.phase}/${state.status?.about}`;
       assert.deepEqual(cardsIn(html), ['hello', 'line-follow', 'gripper-demo', 'one-bucket (locked)', 'one-person (locked)'], where);
       assert.deepEqual(headingsIn(html), ['starter', 'intermediate'], where);
-      assert.equal(html.split(EXAMPLES_WORDS.membersOnly).length - 1, 2 + (/“Members only”/.test(wordsOf(html)) ? 1 : 0), `${where}: "Members only" on the two locked cards (and in the line at the top)`);
+      assert.equal(html.split(EXAMPLES_WORDS.needsCode).length - 1, 2 + (/“Needs a code”/.test(wordsOf(html)) ? 1 : 0), `${where}: "Needs a code" on the two locked cards (and in the line at the top)`);
       assert.equal(html.split(EXAMPLES_WORDS.loadExample).length - 1, 3, where);
       for (const telling of TELLING) assert.ok(!html.includes(telling), `${where}: "${telling}" is nowhere in the window`);
       assert.doesNotMatch(ownWords(html), HINTS_AT_MORE, where);
@@ -573,7 +611,7 @@ describe('the window as each kind of visitor sees it', () => {
       assert.equal(html.split(EXAMPLES_WORDS.loadExample).length - 1, 5, where);
       for (const telling of TELLING) assert.ok(!html.includes(telling), `${where}: "${telling}" is nowhere in the window`);
       const words = wordsOf(html);
-      assert.doesNotMatch(words, /members only|\block(ed|s)?\b|\bmissing\b|\bnot available\b|\bcoming soon\b/i, `${where}: nothing is said to be locked or missing`);
+      assert.doesNotMatch(words, /members only|needs a code|\block(ed|s)?\b|\bmissing\b|\bnot available\b|\bcoming soon\b/i, `${where}: nothing is said to be locked or missing`);
       assert.doesNotMatch(ownWords(html), HINTS_AT_MORE, where);
       // no empty heading, no empty list: every heading has its cards
       assert.equal(html.split('<ul').length - 1, 2, where);
@@ -584,7 +622,7 @@ describe('the window as each kind of visitor sees it', () => {
       const html = draw(changingWith(member, status));
       assert.deepEqual(cardsIn(html), ['hello', 'line-follow', 'gripper-demo', 'one-bucket', 'one-person'], status.phase);
       for (const telling of TELLING) assert.ok(!html.includes(telling), `${status.phase}: "${telling}" is nowhere in the window`);
-      assert.doesNotMatch(wordsOf(html), /members only|\block(ed|s)?\b/i, status.phase);
+      assert.doesNotMatch(wordsOf(html), /members only|needs a code|\block(ed|s)?\b/i, status.phase);
       assert.doesNotMatch(ownWords(html), HINTS_AT_MORE, status.phase);
     }
   });
@@ -595,7 +633,7 @@ describe('the window as each kind of visitor sees it', () => {
     assert.deepEqual(headingsIn(html), ['starter', 'intermediate', 'advanced']);
     assert.equal(html.split(EXAMPLES_WORDS.loadExample).length - 1, 7);
     assert.ok(html.includes('Smart bucket') && html.includes('Full mission'));
-    assert.doesNotMatch(wordsOf(html), /members only/i);
+    assert.doesNotMatch(wordsOf(html), /members only|needs a code/i);
   });
 
   test('the window adds the very same words for a member code and for an advanced code: only the cards differ', () => {
@@ -647,7 +685,7 @@ describe('the window as each kind of visitor sees it', () => {
 
     for (const html of [loading, notReached, savedNotReached]) {
       assert.doesNotMatch(wordsOf(html), HINTS_AT_MORE);
-      assert.doesNotMatch(wordsOf(html), /members only/i, 'no card, so nothing is marked');
+      assert.doesNotMatch(wordsOf(html), /members only|needs a code/i, 'no card, so nothing is marked');
     }
   });
 
@@ -699,7 +737,7 @@ describe('the window as each kind of visitor sees it', () => {
       assert.deepEqual(headingsIn(html), ['starter', 'intermediate'], where);
       assert.equal(html.split(EXAMPLES_WORDS.loadExample).length - 1, 5, where);
       for (const telling of [...KEPT, ...OTHER_GAME]) assert.ok(!html.includes(telling), `${where}: "${telling}" is nowhere in the window`);
-      assert.doesNotMatch(wordsOf(html), /members only|\block(ed|s)?\b|\bmissing\b|\bnot available\b|\bcoming soon\b/i, `${where}: nothing is said to be locked or missing`);
+      assert.doesNotMatch(wordsOf(html), /members only|needs a code|\block(ed|s)?\b|\bmissing\b|\bnot available\b|\bcoming soon\b/i, `${where}: nothing is said to be locked or missing`);
       assert.doesNotMatch(ownWords(html), HINTS_AT_MORE, where);
     }
     for (const state of ACCEPTED) {
@@ -732,9 +770,63 @@ describe('the window as each kind of visitor sees it', () => {
     const checking = draw(windowWith(visitor, { status: { phase: 'checking', about: 'saved' }, savedCode: MEMBER_CODE }));
     assert.equal(intro(checking), examplesIntro('checking-some-open', ORG));
     assert.equal(intro(checking), intro(draw(unlockedWith(member, { status: { phase: 'unlocked', about: 'saved' } }))), 'nothing above the cards changes when the code is accepted');
-    assert.ok(wordsOf(checking).includes('Checking the member code saved on this device…'));
+    assert.ok(wordsOf(checking).includes('Checking the code saved on this device…'));
     assert.ok(!checking.includes('name="member-code"'), 'nothing to type while the saved code is checked');
-    // a visitor without a code reads what "Members only" means
+    // a visitor without a code reads what "Needs a code" means
     assert.equal(intro(draw(windowWith(visitor))), examplesIntro('some-open', ORG));
+  });
+
+  test('from 12 December: opened by a locked run button, the panel says why nothing ran - and the line under it says where a code comes from', () => {
+    const drawRun = (examples: MemberExamples, runNeeded: boolean): string =>
+      renderToStaticMarkup(createElement(ExamplesDialog, { examples, onLoad: nothing, onClose: nothing, runNeeded }));
+    const runLine = (html: string): string | null => {
+      const m = /<p[^>]*data-run-needs-code="([^"]+)"[^>]*>([\s\S]*?)<\/p>/.exec(html);
+      return m ? `${m[1]}: ${decode(m[2].replace(/<[^>]+>/g, ''))}` : null;
+    };
+    // no code, running needs one: the top line, its first sentence in bold, and the field to type in
+    const locked = drawRun(windowWith(visitor, { run: 'no' }), true);
+    assert.equal(runLine(locked), `needs-code: ${EXAMPLES_WORDS.runNeedsCode} ${EXAMPLES_WORDS.runNeedsCodeRest}`);
+    assert.match(locked, new RegExp(`<span class="font-bold[^"]*">${EXAMPLES_WORDS.runNeedsCode}</span>`));
+    assert.ok(locked.includes('name="member-code"'), 'the field is there');
+    assert.ok(locked.indexOf('data-run-needs-code') < locked.indexOf('name="member-code"'), 'the line stands above the field');
+    // opened by the Examples button itself, or once a run may start: no such line
+    assert.equal(runLine(drawRun(windowWith(visitor, { run: 'no' }), false)), null);
+    assert.equal(runLine(drawRun(windowWith(visitor, { run: 'checking' }), true)), null, 'checking: "Checking your code…" already stands there');
+    assert.equal(runLine(drawRun(unlockedWith(member, { run: 'yes' }), true)), null);
+    // the saved code could not be checked and was never accepted on this device: "cannot be checked", with "Try again" below
+    const unreachable = drawRun(windowWith(visitor, { run: 'no', savedCode: MEMBER_CODE, status: { phase: 'unreachable', about: 'saved' } }), true);
+    assert.equal(runLine(unreachable), `cannot-check: ${EXAMPLES_WORDS.runCannotCheck} ${EXAMPLES_WORDS.runCannotCheckRest}`);
+    assert.ok(wordsOf(unreachable).includes(EXAMPLES_WORDS.tryAgain));
+    // a typed code that was refused: still "you need a code"
+    assert.equal(runLine(drawRun(windowWith(visitor, { run: 'no', status: { phase: 'rejected', about: 'typed' } }), true))?.split(':')[0], 'needs-code');
+    // a typed code that could not be checked (never accepted here): "cannot be checked", its bold lead only - no "Try again" stands below it (correct-F1)
+    for (const phase of ['unreachable', 'busy'] as const) {
+      const typed = drawRun(windowWith(visitor, { run: 'no', status: { phase, about: 'typed' } }), true);
+      assert.equal(runLine(typed), `cannot-check: ${EXAMPLES_WORDS.runCannotCheck}`, phase);
+      assert.ok(!wordsOf(typed).includes(EXAMPLES_WORDS.runNeedsCode), `${phase}: never "you need a code" above a code that could not be checked`);
+    }
+    // a paused code (typed or saved): no top line - "This code is paused for now." says it all (people-P2)
+    for (const status of [{ phase: 'rejected', about: 'typed', paused: true }, { phase: 'rejected', about: 'saved', paused: true }] as const) {
+      const paused = drawRun(windowWith(visitor, { run: 'no', status, ...(status.about === 'saved' ? { savedCode: MEMBER_CODE } : {}) }), true);
+      assert.equal(runLine(paused), null, status.about);
+      assert.ok(!wordsOf(paused).includes(EXAMPLES_WORDS.runNeedsCode), status.about);
+      // ... and the same in French
+      const fr = renderToStaticMarkup(
+        createElement(ScreenTextContext.Provider, { value: FR_TEXT }, createElement(ExamplesDialog, { examples: windowWith(visitor, { run: 'no', status }), onLoad: nothing, onClose: nothing, runNeeded: true })),
+      );
+      assert.equal(runLine(fr), null, `FR ${status.about}`);
+      assert.ok(!decode(fr).includes(FR_TEXT.examplesWords.runNeedsCode), `FR ${status.about}`);
+    }
+
+    // the line under the panel, while no code is in use: two links, nothing else of the window changes
+    const line = /<p[^>]*data-no-code-line[^>]*>([\s\S]*?)<\/p>/.exec(draw(windowWith(visitor)));
+    assert.ok(line, 'shown to a visitor');
+    assert.equal(decode(line[1].replace(/<[^>]+>/g, '')), noCodeLine(ORG, site.portal.label).map((piece) => piece.text).join(''));
+    const links = [...line[1].matchAll(/<a href="([^"]+)"[^>]*data-no-code-link="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => [m[2], decode(m[1]), decode(m[3])]);
+    assert.deepEqual(links, [
+      ['organiser', `https://wa.me/${site.contact.phoneHref.replace(/\D/g, '')}`, ORG],
+      ['portal', site.portal.href, site.portal.label],
+    ]);
+    for (const state of ACCEPTED) assert.doesNotMatch(draw(unlockedWith(member, state)), /data-no-code-line/, 'not once a code is in use');
   });
 });

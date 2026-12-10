@@ -38,23 +38,38 @@
  * Somebody whose examples are open can type a different code in the place of the one in use.
  * Nothing changes until the server has accepted the different code: when it is refused, or the
  * server cannot be reached, the saved code and the open examples stay exactly as they were.
+ *
+ * From 12 December 2026 running a simulator needs an accepted code as well (design 4.5). The
+ * server's "yes" says so ("lock"); `run` tells the screens whether a run may start now ('yes'),
+ * not without a code ('no'), or once the code being checked is accepted ('checking') - see
+ * runGate in ./member-unlock.ts. A press on a locked Start (or GO, Go, Restart, "Test on
+ * many...") calls `askToRun`, and the screen opens the Examples window at its code field.
+ * `?lock=preview` in the address shows the lock before its day; it opens nothing.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ACCEPTED_KEY,
+  acceptedRecently,
   codeAnswerUse,
   followSavedCode,
+  isAcceptedNote,
   isSavedCode,
+  lockPreview,
+  noteAfterYes,
   requestUnlock,
   requestUnlockPatiently,
   SAVED_CODE_KEY,
+  runGate,
   savedCodeChange,
   tidyCode,
+  type AcceptedNote,
   type CodeAsked,
   type ExampleCard,
   type ExampleLevel,
   type ExampleProgram,
   type ExampleShelf,
   type ExamplesSource,
+  type RunGate,
   type SavedCodeChange,
 } from './member-unlock';
 import { loadJson, removeKey, saveJson } from './storage';
@@ -89,6 +104,8 @@ export interface CodeStatus {
   waitSeconds?: number;
   /** with 'unlocked': true when this code took the place of another one that was in use */
   replaced?: boolean;
+  /** with 'rejected': true when the code is known but paused for now (its school or club) */
+  paused?: boolean;
 }
 
 /**
@@ -143,6 +160,14 @@ export interface MemberExamples {
    * connection that was down for a moment does not leave the window empty.
    */
   askAgainIfNotReached: () => void;
+  /** may a run start now: 'yes', 'no' (a code is needed), or 'checking' (the code is being checked) - see runGate */
+  run: RunGate;
+  /** the code saved on this device was accepted here in the last 14 days (it runs while the website cannot be reached) */
+  acceptedHere: boolean;
+  /** counted up at every press on a locked run button: the screen opens the Examples window at the code field */
+  runAsked: number;
+  /** a run button was pressed while `run` is not 'yes' */
+  askToRun: () => void;
 }
 
 const NO_LEVELS: readonly ExampleLevel[] = [];
@@ -186,6 +211,13 @@ export function useMemberExamples(config: ExamplesConfig): MemberExamples {
   const [openList, setOpenList] = useState<OpenListState>('loading');
   const [remembered, setRemembered] = useState(true);
   const [draft, setDraft] = useState('');
+  /** the `lock` of the latest "yes" of the server, of either kind; null before any */
+  const [lock, setLock] = useState<boolean | null>(null);
+  /** `?lock=preview` in the address (read once, in the browser) */
+  const [preview, setPreview] = useState(false);
+  /** what ACCEPTED_KEY holds: the code accepted on this device last, and on which day */
+  const [accepted, setAccepted] = useState<AcceptedNote | null>(() => loadJson(ACCEPTED_KEY, isAcceptedNote));
+  const [runAsked, setRunAsked] = useState(0);
 
   /** Only the answer to the latest question of each kind counts (and none after the screen is gone). */
   const codeQuestion = useRef(0);
@@ -217,6 +249,7 @@ export function useMemberExamples(config: ExamplesConfig): MemberExamples {
       if (outcome.kind === 'examples') {
         openListKnown.current = true;
         setForVisitor(shelfOf(outcome));
+        setLock(outcome.lock);
         setOpenList('ready');
       } else {
         setOpenList('unreachable');
@@ -250,10 +283,29 @@ export function useMemberExamples(config: ExamplesConfig): MemberExamples {
           // Only a code that was typed here is written into the browser's memory (which tells the
           // other tabs). The saved code is there already: a tab that only follows never writes it.
           setRemembered(use.save ? saveJson(SAVED_CODE_KEY, { code }) : true);
+          setLock(outcome.lock);
+          // From the date, this device saw the code accepted today (see ACCEPTED_KEY: it runs while the
+          // website cannot be reached). A "yes" without the lock notes nothing (see noteAfterYes).
+          const after = noteAfterYes(outcome.lock, code, Date.now(), loadJson(ACCEPTED_KEY, isAcceptedNote));
+          if (after.kind === 'write') {
+            saveJson(ACCEPTED_KEY, after.note);
+            setAccepted(after.note);
+          } else if (after.kind === 'remove') {
+            removeKey(ACCEPTED_KEY);
+            setAccepted(null);
+          }
           setDraft('');
           setStatus(replaced ? { phase: 'unlocked', about, replaced } : { phase: 'unlocked', about });
         } else if (outcome.kind === 'busy') {
           setStatus({ phase: 'busy', about, waitSeconds: outcome.waitSeconds });
+        } else if (outcome.kind === 'rejected') {
+          // a refused code no longer counts as accepted on this device
+          const note = loadJson(ACCEPTED_KEY, isAcceptedNote);
+          if (note && tidyCode(note.code) === code) {
+            removeKey(ACCEPTED_KEY);
+            setAccepted(null);
+          }
+          setStatus(outcome.paused ? { phase: 'rejected', about, paused: true } : { phase: 'rejected', about });
         } else {
           setStatus({ phase: outcome.kind, about });
         }
@@ -303,6 +355,8 @@ export function useMemberExamples(config: ExamplesConfig): MemberExamples {
 
   const forget = useCallback(() => {
     removeKey(SAVED_CODE_KEY);
+    removeKey(ACCEPTED_KEY);
+    setAccepted(null);
     setDraft('');
     lockAgain();
   }, [lockAgain]);
@@ -362,14 +416,26 @@ export function useMemberExamples(config: ExamplesConfig): MemberExamples {
     else if (openList === 'unreachable') askOpenList();
   }, [askCode, askOpenList, openList, savedCode, status.about, status.phase, unlocked]);
 
+  // ?lock=preview: read once, after the first drawing (the server's page knows no address bar)
+  useEffect(() => {
+    setPreview(lockPreview(window.location.search));
+  }, []);
+
+  const askToRun = useCallback(() => setRunAsked((n) => n + 1), []);
+
   // what the window shows: the answer to the accepted code, or else the answer for a visitor
   const shelf = forCode ?? forVisitor;
   const levels = shelf?.levels ?? NO_LEVELS;
   const cards = shelf?.cards ?? NO_CARDS;
   const available = shelf?.available ?? NO_EXAMPLES;
 
+  // may a run start? (a code whose examples are open runs, also while a different code is being typed)
+  const deviceNow = Date.now();
+  const acceptedHere = acceptedRecently(accepted, savedCode, deviceNow);
+  const run = runGate({ preview, lock, phase: unlocked ? 'unlocked' : status.phase, openList, acceptedRecently: acceptedHere, deviceNow });
+
   return useMemo(
-    () => ({ config, levels, cards, available, unlocked, changing, status, openList, savedCode, remembered, draft, setDraft, submit, retry, forget, startChange, cancelChange, refreshOpenList, askAgainIfNotReached }),
-    [config, levels, cards, available, unlocked, changing, status, openList, savedCode, remembered, draft, submit, retry, forget, startChange, cancelChange, refreshOpenList, askAgainIfNotReached],
+    () => ({ config, levels, cards, available, unlocked, changing, status, openList, savedCode, remembered, draft, setDraft, submit, retry, forget, startChange, cancelChange, refreshOpenList, askAgainIfNotReached, run, acceptedHere, runAsked, askToRun }),
+    [config, levels, cards, available, unlocked, changing, status, openList, savedCode, remembered, draft, submit, retry, forget, startChange, cancelChange, refreshOpenList, askAgainIfNotReached, run, acceptedHere, runAsked, askToRun],
   );
 }

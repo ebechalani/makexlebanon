@@ -143,11 +143,12 @@ const HOLDERS: Record<string, string> = {
   [DRONE_CATALOG_FILE]: 'holds the titles of the examples',
 };
 
-/** Files that belong to the server for other reasons: the lists of codes and the code that checks one. */
+/** Files that belong to the server for other reasons: the lists of codes, the code that checks one, and the question to the registration portal (it reads the shared secret). */
 const SERVER_ONLY = [
   'content/simulator-codes.ts',
   'src/simulator/members/unlock.ts',
   'src/simulator/members/code-fingerprint.mjs',
+  'src/simulator/members/portal-check.ts',
   'src/app/api/simulator/unlock/route.ts',
 ];
 
@@ -1229,8 +1230,21 @@ describe('the examples stay on the server', () => {
     assert.deepEqual(importers('src/simulator/drone/samples.ts'), ['src/simulator/members/all-examples.ts']);
     assert.deepEqual(importers('src/simulator/members/all-examples.ts'), ['src/app/api/simulator/unlock/route.ts']);
     assert.deepEqual(importers('src/simulator/members/unlock.ts'), ['src/app/api/simulator/unlock/route.ts']);
+    assert.deepEqual(importers('src/simulator/members/portal-check.ts'), ['src/app/api/simulator/unlock/route.ts']);
     assert.deepEqual(importers('content/simulator-codes.ts'), ['src/app/api/simulator/unlock/route.ts']);
     assert.deepEqual(importers('src/app/api/simulator/unlock/route.ts'), []);
+  });
+
+  test('the question to the registration portal stays on the server: no file the browser gets names a SIMULATOR_ setting, and the date of the lock imports nothing', () => {
+    const reached = reachedByBrowser(files, graph);
+    assert.ok(reached.has('src/simulator/ui/member-unlock.ts'), 'the guard sees the browser\'s side of the code');
+    assert.ok(!reached.has('src/simulator/members/portal-check.ts'), 'the browser never gets portal-check.ts');
+    for (const file of reached) assert.ok(!/SIMULATOR_[A-Z_]+/.test(files.get(file) ?? ''), `${file} names no SIMULATOR_ setting`);
+    // the date is shared by the server and the browser: a plain file, with nothing in it but the date
+    const date = files.get('src/simulator/members/run-lock-date.ts');
+    assert.ok(date !== undefined);
+    assert.deepEqual(graph.edges.get('src/simulator/members/run-lock-date.ts'), [], 'run-lock-date.ts imports nothing');
+    assert.doesNotMatch(date, /process\.env|SECRET/);
   });
 });
 

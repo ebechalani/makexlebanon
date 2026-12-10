@@ -77,7 +77,7 @@ test('an example whose map code does not read: its cards are loaded, the map sta
 test('the window\'s sentence about loading is this game\'s, in every view that says what loading does', () => {
   assert.equal(CADET_WORDS.howLoadingWorks, 'Loading one puts its cards in your row and sets its map (Undo brings your cards back).');
   assert.equal(examplesIntro('unlocked', CADET_WORDS.organisation, CADET_WORDS.howLoadingWorks), `Ready-made programs to run, read and change. ${CADET_WORDS.howLoadingWorks}`);
-  assert.match(examplesIntro('some-open', CADET_WORDS.organisation, CADET_WORDS.howLoadingWorks), /sets its map \(Undo brings your cards back\)\. The ones marked “Members only” are for registered MakeX Lebanon members\.$/);
+  assert.match(examplesIntro('some-open', CADET_WORDS.organisation, CADET_WORDS.howLoadingWorks), /sets its map \(Undo brings your cards back\)\. The ones marked “Needs a code” are for students with a code\.$/);
   // (no view speaks of blocks on this screen)
   for (const view of ['unlocked', 'all-open', 'some-open', 'checking-some-open', 'checking-saved', 'locked', 'not-known'] as const) {
     assert.doesNotMatch(examplesIntro(view, CADET_WORDS.organisation, CADET_WORDS.howLoadingWorks), /block|workspace/i, view);

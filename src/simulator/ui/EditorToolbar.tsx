@@ -4,7 +4,7 @@
  * The strip of buttons above the block workspace: New, Examples, Open file, Save to file,
  * Undo and Redo.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ExamplesDialog } from './ExamplesDialog';
 import { ExamplesIcon, NewFileIcon, OpenIcon, RedoIcon, SaveIcon, UndoIcon } from './icons';
 import type { ExampleProgram } from './member-unlock';
@@ -35,6 +35,19 @@ export function EditorToolbar(props: EditorToolbarProps) {
   const { ready, examples } = props;
   const text = useScreenText();
   const [examplesOpen, setExamplesOpen] = useState(false);
+  /** the window was opened by a press on a run button that needs a code: it opens at the code field (see `runAsked`) */
+  const [runNeeded, setRunNeeded] = useState(false);
+  const runAskedSeen = useRef(examples.runAsked);
+  useEffect(() => {
+    if (examples.runAsked === runAskedSeen.current) return;
+    runAskedSeen.current = examples.runAsked;
+    setRunNeeded(true);
+    setExamplesOpen(true);
+  }, [examples.runAsked]);
+  const closeExamples = () => {
+    setExamplesOpen(false);
+    setRunNeeded(false);
+  };
   // (what the button says when the pointer rests on it must be true for this visitor)
   const canLoadExamples = Object.keys(examples.available).length > 0;
   const fileRef = useRef<HTMLInputElement>(null);
@@ -62,6 +75,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
         onClick={() => {
           // (the website could not be reached earlier: it is asked again now, before the window says so once more)
           examples.askAgainIfNotReached();
+          setRunNeeded(false);
           setExamplesOpen(true);
         }}
         disabled={!ready}
@@ -73,11 +87,12 @@ export function EditorToolbar(props: EditorToolbarProps) {
       {examplesOpen && (
         <ExamplesDialog
           examples={examples}
+          runNeeded={runNeeded}
           onLoad={(example) => {
-            setExamplesOpen(false);
+            closeExamples();
             props.onExample(example);
           }}
-          onClose={() => setExamplesOpen(false)}
+          onClose={closeExamples}
         />
       )}
 

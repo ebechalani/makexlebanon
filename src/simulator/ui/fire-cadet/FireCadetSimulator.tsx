@@ -184,10 +184,24 @@ export default function FireCadetSimulator() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [examplesOpen, setExamplesOpen] = useState(false);
+  /** the Examples window was opened by a press on GO while running needs a code: it opens at the code field */
+  const [runNeeded, setRunNeeded] = useState(false);
   const [fieldWords, setFieldWords] = useState('');
 
   // which examples this visitor may see and load: the website's server says so (more with a code than without)
   const examples = useMemberExamples(EXAMPLES);
+  // from 12 December 2026 a run needs a code: a press on the locked GO opens the Examples window at the code field
+  const runAskedSeen = useRef(examples.runAsked);
+  useEffect(() => {
+    if (examples.runAsked === runAskedSeen.current) return;
+    runAskedSeen.current = examples.runAsked;
+    setRunNeeded(true);
+    setExamplesOpen(true);
+  }, [examples.runAsked]);
+  const closeExamples = () => {
+    setExamplesOpen(false);
+    setRunNeeded(false);
+  };
 
   // the program a press of GO starts: the row (Junior) or the panel (Mini)
   const programRef = useRef<ProgramJson>(cardRowProgram(saved.cards));
@@ -210,6 +224,8 @@ export default function FireCadetSimulator() {
     onActiveBlocks,
     matchWord: 'match',
     scenarioWord: 'map',
+    mayStart: () => examples.run === 'yes',
+    onLocked: examples.askToRun,
   });
   const { snapshot } = sim;
   const face = goFace(snapshot.runState);
@@ -363,6 +379,11 @@ export default function FireCadetSimulator() {
   };
   const onGo = () => {
     if (face === 'go') {
+      // running needs a code that is not there (yet): the Examples window opens at the code field
+      if (examples.run !== 'yes') {
+        examples.askToRun();
+        return;
+      }
       if (mode === 'cards' && row.cards.length === 0) {
         showNote(CADET_WORDS.notes.addFirst);
         return;
@@ -414,7 +435,7 @@ export default function FireCadetSimulator() {
    * back to the start, as with a new map. (During a match the button is locked: see ExamplesButton.)
    */
   const loadExample = (chosen: ExampleProgram) => {
-    setExamplesOpen(false);
+    closeExamples();
     const example = exampleToLoad(chosen.program);
     if (face !== 'go') reset();
     freshMatch();
@@ -452,7 +473,15 @@ export default function FireCadetSimulator() {
     <div className={`${PAGE_FRAME} cadet-app text-ink-900`} data-mode={mode}>
       {/* (wrapOnPhone: on a 360 px phone the title shares its line with Examples and Rules, and would be cut off) */}
       <TitleBar title="Fire Cadet" robot="mTiny" wrapOnPhone>
-        <ExamplesButton examples={examples} locked={during} onOpen={() => setExamplesOpen(true)} className={TITLE_BUTTON} />
+        <ExamplesButton
+          examples={examples}
+          locked={during}
+          onOpen={() => {
+            setRunNeeded(false);
+            setExamplesOpen(true);
+          }}
+          className={TITLE_BUTTON}
+        />
         <button type="button" onClick={() => setRulesOpen(true)} aria-haspopup="dialog" className={TITLE_BUTTON}>
           <RulesIcon className="h-4 w-4" />
           {CADET_WORDS.rulesButton}
@@ -543,7 +572,7 @@ export default function FireCadetSimulator() {
 
         <div ref={barRef} className="cadet-bar">
           {mode === 'cards' ? <SpeedButtons speed={speed} onSpeed={setSpeed} /> : <span />}
-          <GoButton face={face} mode={mode} onPress={onGo} />
+          <GoButton face={goFace(snapshot.runState, examples.run === 'no')} mode={mode} onPress={onGo} checking={examples.run === 'checking'} />
         </div>
       </div>
 
@@ -558,7 +587,7 @@ export default function FireCadetSimulator() {
         />
       )}
       {rulesOpen && <RulesWindow onClose={() => setRulesOpen(false)} />}
-      {examplesOpen && <ExamplesDialog examples={examples} howLoadingWorks={CADET_WORDS.howLoadingWorks} onLoad={loadExample} onClose={() => setExamplesOpen(false)} />}
+      {examplesOpen && <ExamplesDialog examples={examples} howLoadingWorks={CADET_WORDS.howLoadingWorks} runNeeded={runNeeded} onLoad={loadExample} onClose={closeExamples} />}
     </div>
   );
 }

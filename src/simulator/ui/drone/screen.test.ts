@@ -1150,3 +1150,90 @@ test('the console says nothing of its own to a screen reader here: the banner (r
   assert.match(screen, /<ConsolePanel logs=\{logs\} onClear=\{clearLogs\} onSelectBlock=\{selectBlock\} timeText=\{formatRefereeTime\} announce=\{false\} \/>/);
   assert.match(screen, /role="status"/);
 });
+
+// =============================================================================================
+// From 12 December 2026 a run needs a code (design 4.4): Go with a padlock, the hook refuses on its own
+// =============================================================================================
+
+test('Go needs a code: a padlock, its own words, never off - and only on Go (Finished and New run are never locked)', () => {
+  const runs = runsInEveryState();
+  const b = DRONE_WORDS.buttons;
+  assert.equal(b.goNeedsCode, 'Go – needs your code');
+  assert.equal(b.goChecking, 'Checking your code…');
+  const drawWith = (sim: DroneSim, runLocked?: 'no' | 'checking' | null): string =>
+    draw(createElement(RunButtons, { controls: controlsFor(snapshotOf(sim), true, 4), programFlies: false, onPrimary: nothing, onTakeOff: nothing, onLand: nothing, onStop: nothing, onRestart: nothing, runLocked }));
+  for (const ready of [runs.readyManual, runs.readyCoded]) {
+    const open = drawWith(ready);
+    assert.equal(drawWith(ready, null), open, 'null: as today');
+    assert.doesNotMatch(open, /data-run-locked/);
+    const locked = drawWith(ready, 'no');
+    const go = /<button\b([^>]*)data-primary="go"([^>]*)>([\s\S]*?)<\/button>/.exec(locked);
+    assert.ok(go, 'Go is there');
+    const attributes = `${go[1]} ${go[2]}`;
+    assert.match(attributes, /data-run-locked="no"/);
+    assert.match(attributes, new RegExp(`title="${b.goNeedsCode}"`));
+    assert.match(attributes, new RegExp(`aria-label="${b.goNeedsCode}"`));
+    assert.doesNotMatch(attributes, /\sdisabled=""/, 'never off: a press opens the code field');
+    assert.equal(text(go[3]), b.go, 'the same word');
+    assert.equal((go[3].match(/<svg/g) ?? []).length, 2, 'its own picture and a small padlock');
+    assert.match(go[3], /<svg[^>]*class="drone-lock /, 'the padlock stays on a phone, where the other pictures go');
+    assert.deepEqual(buttonsOf(locked).map((x) => [x.what, x.disabled]), buttonsOf(open).map((x) => [x.what, x.disabled]), 'no other button changes');
+    // checking: no padlock, the words of checking
+    const checking = drawWith(ready, 'checking');
+    assert.match(checking, /data-run-locked="checking"/);
+    assert.match(checking, new RegExp(`title="${b.goChecking}"`));
+    assert.equal((checking.match(/<svg/g) ?? []).length, (open.match(/<svg/g) ?? []).length, 'no padlock while checking');
+  }
+  for (const state of ['programFlying', 'pilotLanded', 'finishedManual', 'finishedCoded'] as const) {
+    assert.equal(drawWith(runs[state], 'no'), drawWith(runs[state]), `${state}: a run in progress, or its end, is never locked`);
+  }
+  // a phone: the pictures of the buttons go, the padlock stays
+  const css = read('./drone.css');
+  assert.match(css, /@container \(max-width: 30rem\) \{[\s\S]*?\.drone-buttons > button > svg \{\s*display: none;\s*\}\s*\/\*[^*]*\*\/\s*\.drone-buttons > button > svg\.drone-lock \{\s*display: block;\s*\}/);
+});
+
+test('the screen asks for the code at Go, and the hook refuses Go on its own (a run in progress goes on)', async (t) => {
+  // the screen: Go asks first, both ways in (the button and the keyboard reach onPrimary), and the hook is handed the gate
+  const screen = withoutComments(read('./DroneSimulator.tsx'));
+  assert.match(screen, /mayStart: \(\) => examples\.run === 'yes',\s*onLocked: examples\.askToRun,/);
+  assert.match(screen, /if \(examples\.run !== 'yes'\) \{\s*examples\.askToRun\(\);\s*return;\s*\}/);
+  assert.match(screen, /runLocked=\{examples\.run === 'yes' \? null : examples\.run\}/);
+  const win = withDom();
+  if (!win) {
+    t.skip('jsdom is not installed');
+    return;
+  }
+  const { act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  Object.defineProperty(globalThis, 'requestAnimationFrame', { value: (): number => 1, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'cancelAnimationFrame', { value: nothing, configurable: true, writable: true });
+  let allowed = false;
+  let asked = 0;
+  let handle: DroneSimHandle | null = null;
+  function Host() {
+    handle = useDroneSim({ kind: 'coded', speed: 1, onActiveBlocks: nothing, mayStart: () => allowed, onLocked: () => void asked++ });
+    return null;
+  }
+  const loop = (): DroneSimHandle => {
+    assert.ok(handle);
+    return handle;
+  };
+  const root = createRoot($('#root'));
+  await act(async () => root.render(createElement(Host)));
+  await act(async () => loop().go(flight()));
+  assert.equal(loop().snapshot.status, 'ready', 'nothing started');
+  assert.equal(loop().simRef.current.status, 'ready');
+  assert.equal(asked, 1, 'the screen was told, so that it can open the code field');
+  assert.equal(loop().logs.length, 0, 'not a line in the console');
+  // the gate is read at the call: once a code is in, Go starts
+  allowed = true;
+  await act(async () => loop().go(flight()));
+  assert.equal(loop().snapshot.status, 'running');
+  assert.equal(asked, 1);
+  // the code is forgotten (in another tab): the run goes on, and Finished still works
+  allowed = false;
+  await act(async () => void assert.equal(loop().act('finish'), true));
+  assert.equal(loop().snapshot.status, 'finished');
+  assert.equal(asked, 1, 'nothing in a run is guarded');
+  await act(async () => root.unmount());
+});

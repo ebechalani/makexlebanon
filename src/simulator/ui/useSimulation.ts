@@ -108,6 +108,15 @@ export interface UseSimulationOptions<S> {
   grabbedWord?: string;
   /** the console's name for the edge of the table ("the table wall" when left out: ScreenWords.tableEdge) */
   tableEdgeWord?: string;
+  /**
+   * May a run start now? Asked by Start and by Restart, at the moment they are pressed (left out:
+   * always). From 12 December 2026 running needs a code (see runGate in ./member-unlock.ts): on
+   * false nothing starts, nothing restarts, and `onLocked` is called instead. A run that is going
+   * on is never cut: Stop, Pause, Resume and Finished are not asked.
+   */
+  mayStart?: () => boolean;
+  /** called instead of a start or a restart that `mayStart` refused */
+  onLocked?: () => void;
 }
 
 export interface SimulationController<S> {
@@ -134,7 +143,7 @@ export interface SimulationController<S> {
   /** what the floor sensors read right now (for headless test runs that should match the stage) */
   getSampler: () => MatSampler | undefined;
 
-  /** referee's start signal: fresh field, fresh program, clock starts. False when there is no program yet. */
+  /** referee's start signal: fresh field, fresh program, clock starts. False when there is no program yet, or when `mayStart` said no. */
   start: () => boolean;
   /** stop the run where it is (the field is not put back) */
   stop: () => void;
@@ -407,7 +416,16 @@ export function useSimulation<S>(options: UseSimulationOptions<S>): SimulationCo
     publish();
   }, [build, publish, trail]);
 
+  /** false: running needs a code that is not there (see UseSimulationOptions.mayStart) - and the screen has been told */
+  const allowed = useCallback((): boolean => {
+    const { mayStart, onLocked } = optionsRef.current;
+    if (!mayStart || mayStart()) return true;
+    onLocked?.();
+    return false;
+  }, []);
+
   const start = useCallback((): boolean => {
+    if (!allowed()) return false;
     const program = optionsRef.current.getProgram();
     if (!program) return false;
     const pose = startPoseRef.current;
@@ -448,7 +466,7 @@ export function useSimulation<S>(options: UseSimulationOptions<S>): SimulationCo
     runStateRef.current = 'running';
     publish();
     return true;
-  }, [addLog, build, game, handleEvents, publish, trail, text]);
+  }, [addLog, allowed, build, game, handleEvents, publish, trail, text]);
 
   const stop = useCallback(() => {
     if (runStateRef.current !== 'running' && runStateRef.current !== 'paused') return;
@@ -472,6 +490,7 @@ export function useSimulation<S>(options: UseSimulationOptions<S>): SimulationCo
 
   const restart = useCallback(() => {
     if (runStateRef.current !== 'running' && runStateRef.current !== 'paused') return;
+    if (!allowed()) return;
     const sim = simRef.current;
     sim.restart();
     handleEvents(sim.drainEvents());
@@ -480,7 +499,7 @@ export function useSimulation<S>(options: UseSimulationOptions<S>): SimulationCo
     runStateRef.current = 'running';
     tickDebtRef.current = 0;
     publish();
-  }, [handleEvents, publish, trail]);
+  }, [allowed, handleEvents, publish, trail]);
 
   const declareFinished = useCallback(() => {
     if (runStateRef.current !== 'running' && runStateRef.current !== 'paused') return;

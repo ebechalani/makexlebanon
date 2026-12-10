@@ -70,6 +70,10 @@ export const DRONE_WORDS = {
   buttons: {
     go: 'Go',
     goHint: 'The start signal: the clock starts and the run begins.',
+    /** Go while running needs a code that is not there (from 12 December 2026): a press opens the code field */
+    goNeedsCode: 'Go – needs your code',
+    /** Go while the code is being checked */
+    goChecking: 'Checking your code…',
     finished: 'Finished',
     finishedHint: 'Say "Finished": the run ends now and is scored as it is.',
     newRun: 'New run',

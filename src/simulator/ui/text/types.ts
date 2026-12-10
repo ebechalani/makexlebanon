@@ -27,7 +27,7 @@
 import type { ReactNode } from 'react';
 import type { cyberPiSummary, describeEvent, finishText, LogLevel, TimeText, bodyName } from '../format';
 import type { finishHeadline, finishSentence, restartButton, restartSummary } from '../match-words';
-import type { codeMessage, examplesIntro, EXAMPLES_WORDS } from '../examples-words';
+import type { codeMessage, examplesIntro, EXAMPLES_WORDS, noCodeLine } from '../examples-words';
 import type { endSentence, scoreTimeText } from '../batch-words';
 import type { otherGameNote, parseProgramFile, WithoutRetiredBlocks } from '../program-file';
 import type { colourRangeNote, colourRangeText, dcMotorUse, sensorSummary, sensorsViewHint } from '../robot-parts';
@@ -210,6 +210,8 @@ export interface ProgramText {
   /** ../examples-words.ts */
   examplesIntro: typeof examplesIntro;
   codeMessage: typeof codeMessage;
+  /** under the code panel while no code is in use: where a code comes from (with two links) */
+  noCodeLine: typeof noCodeLine;
   examplesWords: ExamplesWords;
 }
 

@@ -58,6 +58,15 @@ export interface UseDroneSimOptions {
   speed?: ClockSpeed;
   /** the blocks that run now, about 10 times a second while the run runs, and [] when it ends */
   onActiveBlocks?: (ids: string[]) => void;
+  /**
+   * May a run start now? Asked by go, at the moment it is called (left out: always). From
+   * 12 December 2026 running needs a code (see runGate in ../member-unlock.ts): on false no run
+   * starts and `onLocked` is called instead. The referee's Restart inside a run is part of that
+   * run, and is not asked.
+   */
+  mayStart?: () => boolean;
+  /** called instead of a go that `mayStart` refused */
+  onLocked?: () => void;
 }
 
 export interface DroneSimHandle {
@@ -94,8 +103,11 @@ export function useDroneSim(options: UseDroneSimOptions = {}): DroneSimHandle {
 
   const speedRef = useRef(speed);
   const onActiveRef = useRef(options.onActiveBlocks);
+  /** the gate on a run, read at the call (see UseDroneSimOptions.mayStart) */
+  const gateRef = useRef({ mayStart: options.mayStart, onLocked: options.onLocked });
   useEffect(() => {
     onActiveRef.current = options.onActiveBlocks;
+    gateRef.current = { mayStart: options.mayStart, onLocked: options.onLocked };
   });
   const listenersRef = useRef(new Set<() => void>());
   /** the console as the loop has it (React gets it with the next snapshot) */
@@ -231,6 +243,11 @@ export function useDroneSim(options: UseDroneSimOptions = {}): DroneSimHandle {
 
   const go = useCallback(
     (program: ProgramJson | null) => {
+      const { mayStart, onLocked } = gateRef.current;
+      if (mayStart && !mayStart()) {
+        onLocked?.();
+        return;
+      }
       stopLoop();
       const kind = simRef.current.kind;
       const sim = createDroneSim(program !== null ? { kind, program } : { kind });

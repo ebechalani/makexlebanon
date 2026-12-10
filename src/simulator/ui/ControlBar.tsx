@@ -8,9 +8,13 @@
  * What a restart costs, and how many a match allows, is the game's rule: the button shows it
  * ("-5" in Fire Rescue, "1 left" in Fire Chief) and is off once none is left - see
  * restartButton() in ./match-words.ts.
+ *
+ * From 12 December 2026 running needs a code (`runLocked`): Start and Restart then keep their
+ * colour and their word, show a small padlock and stay pressable - a press opens the code field
+ * (the screen does that, see ./SimulatorApp.tsx). The lock is never folded into `disabled`.
  */
 import type { RestartRules, ScoreReport } from '../core/types';
-import { FinishIcon, FlagIcon, PauseIcon, PlayIcon, ResetIcon, RestartIcon, StopIcon } from './icons';
+import { FinishIcon, FlagIcon, LockIcon, PauseIcon, PlayIcon, ResetIcon, RestartIcon, StopIcon } from './icons';
 import { DEFAULT_WORDS, type ScreenWords } from './screen-words';
 import { useScreenText } from './text/context';
 import { SPEEDS, type RunState, type Speed } from './useSimulation';
@@ -51,6 +55,12 @@ export interface ControlBarProps {
   onRestart: () => void;
   onFinished: () => void;
   onReset: () => void;
+  /**
+   * Running needs a code (see `run` in ./useMemberExamples.ts): 'no' - Start and Restart show a
+   * padlock and say so, and stay pressable; 'checking' - the code is being checked (no padlock);
+   * null or left out: nothing is locked.
+   */
+  runLocked?: 'no' | 'checking' | null;
 }
 
 /*
@@ -103,6 +113,10 @@ export function ControlBar(props: ControlBarProps) {
   // somebody who holds the Enter key a moment too long would end the attempt with it.)
   // A game without a limit never switches the button off during a match: nothing changes there.
   const usedUp = active && !restart.allowed;
+  // running needs a code: what the two buttons that start a run say about it
+  const locked = props.runLocked === 'no';
+  const lockWords = text.examplesWords;
+  const startTitle = locked ? lockWords.startNeedsCode : props.runLocked === 'checking' ? lockWords.checkingCode : text.startHint(over);
 
   const speedPicker = (
     <div className="flex items-center gap-2">
@@ -147,10 +161,13 @@ export function ControlBar(props: ControlBarProps) {
           onClick={props.onStart}
           disabled={active || !props.canStart}
           className={`${BIG} bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800`}
-          title={text.startHint(over)}
+          title={startTitle}
+          aria-label={locked ? lockWords.startNeedsCode : undefined}
+          data-run-locked={props.runLocked ?? undefined}
         >
           <FlagIcon className="h-6 w-6" />
           {text.start}
+          {locked && <LockIcon className="h-4 w-4" />}
         </button>
         <button
           type="button"
@@ -213,10 +230,13 @@ export function ControlBar(props: ControlBarProps) {
             disabled={!active}
             aria-disabled={usedUp ? true : undefined}
             className={usedUp ? SMALL_USED_UP : SMALL}
-            title={restart.hint}
+            title={locked ? lockWords.restartNeedsCode : restart.hint}
+            aria-label={locked ? lockWords.restartNeedsCode : undefined}
+            data-run-locked={props.runLocked ?? undefined}
           >
             <RestartIcon className={`${smallIcon} text-amber-600`} />
             {text.restartWord}
+            {locked && <LockIcon className="h-3.5 w-3.5 text-ink-500" />}
             {restart.badge !== '' && (
               <span
                 className={

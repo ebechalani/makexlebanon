@@ -13,7 +13,9 @@
  *                  Take off, Land and Stop (their hints for the program's run or the pilot's), Restart
  *                  (-5). The second half of a double click or tap is let go (pressTooSoon): on the
  *                  first button within PRESS_SETTLE_MS of its new face, on Restart within it of the
- *                  last press; a held Enter presses a run button once.
+ *                  last press; a held Enter presses a run button once. While running needs a code
+ *                  that is not there (`runLocked`), Go shows a padlock and stays pressable: a press
+ *                  opens the code field (the screen does that).
  *   RunClock       the run clock, red in the last CLOCK_RED_SECONDS
  *   RunPoints      a star, the points of the max, and the doubled badge of a coded run
  *
@@ -24,7 +26,7 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type Reac
 import { DRONE } from '../../drone/numbers';
 import type { RunKind } from '../../drone/sim';
 import { formatClock } from '../format';
-import { FinishIcon, FlagIcon, ResetIcon, RestartIcon, StopIcon } from '../icons';
+import { FinishIcon, FlagIcon, LockIcon, ResetIcon, RestartIcon, StopIcon } from '../icons';
 import { pressTooSoon, type ClockSpeed, type Controls } from './run-state';
 import { CAMERA_NAMES, type CameraName } from './view3d';
 import { DRONE_WORDS } from './words';
@@ -222,6 +224,8 @@ export interface RunButtonsProps {
   onLand: () => void;
   onStop: () => void;
   onRestart: () => void;
+  /** running needs a code (see `run` in ../useMemberExamples.ts): 'no' - Go shows a padlock and says so; 'checking' - the code is being checked; null or left out: nothing is locked */
+  runLocked?: 'no' | 'checking' | null;
 }
 
 /** The face of the first button: its picture, its word and its hint. */
@@ -237,9 +241,12 @@ const firstPressOnly = (event: KeyboardEvent<HTMLButtonElement>): void => {
   if (event.repeat) event.preventDefault();
 };
 
-export function RunButtons({ controls, programFlies, onPrimary, onTakeOff, onLand, onStop, onRestart }: RunButtonsProps) {
+export function RunButtons({ controls, programFlies, onPrimary, onTakeOff, onLand, onStop, onRestart, runLocked = null }: RunButtonsProps) {
   const b = DRONE_WORDS.buttons;
   const face = primaryFace(controls.primary);
+  // (only Go starts a run: Finished and New run are never locked)
+  const lock = controls.primary === 'go' ? runLocked : null;
+  const hint = lock === 'no' ? b.goNeedsCode : lock === 'checking' ? b.goChecking : face.hint;
   // when the first button took its present face, and when Restart was pressed last (ms of the page's clock; null: not since the screen came)
   const faceChanged = useRef<{ primary: Controls['primary']; at: number | null }>({ primary: controls.primary, at: null });
   const restartPressed = useRef<number | null>(null);
@@ -260,9 +267,19 @@ export function RunButtons({ controls, programFlies, onPrimary, onTakeOff, onLan
   return (
     <div className="drone-buttons">
       {/* (one button with three faces: Go, Finished, New run) */}
-      <button type="button" onClick={pressPrimary} onKeyDown={firstPressOnly} title={face.hint} data-primary={controls.primary} className={PRIMARY[controls.primary]}>
+      <button
+        type="button"
+        onClick={pressPrimary}
+        onKeyDown={firstPressOnly}
+        title={hint}
+        aria-label={lock === 'no' ? b.goNeedsCode : undefined}
+        data-primary={controls.primary}
+        data-run-locked={lock ?? undefined}
+        className={PRIMARY[controls.primary]}
+      >
         {face.icon}
         {face.word}
+        {lock === 'no' && <LockIcon className="drone-lock h-4 w-4 shrink-0" />}
       </button>
       {controls.takeOff.shown && (
         <button type="button" onClick={onTakeOff} disabled={!controls.takeOff.enabled} title={b.takeOffHint} data-action="take-off" className={PLAIN}>

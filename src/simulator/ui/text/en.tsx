@@ -11,7 +11,7 @@
 import type { ReactNode } from 'react';
 import { codeReaderOf } from '../scenario-code';
 import { endSentence, scoreTimeText } from '../batch-words';
-import { codeMessage, examplesIntro, EXAMPLES_WORDS } from '../examples-words';
+import { codeMessage, examplesIntro, EXAMPLES_WORDS, noCodeLine } from '../examples-words';
 import { bodyName, cyberPiSummary, describeEvent, finishText, formatClock, formatNumber, formatRefereeTime, formatStamp, timeTextOf } from '../format';
 import { finishHeadline, finishSentence, restartButton, restartSummary } from '../match-words';
 import { otherGameNote, parseProgramFile, retiredBlocksNote } from '../program-file';
@@ -158,10 +158,11 @@ export const EN_TEXT: ScreenText = {
   examplesTitle: 'Examples',
   examplesLevel: (title) => `${title} examples`,
   loadExampleLabel: (title) => `Load the example ${title}`,
-  memberCode: 'Member code',
+  memberCode: 'Your code',
   forgetGroup: 'Forget this code on this device?',
   examplesIntro,
   codeMessage,
+  noCodeLine,
   examplesWords: EXAMPLES_WORDS,
 
   // ---- the match controls (ControlBar.tsx)

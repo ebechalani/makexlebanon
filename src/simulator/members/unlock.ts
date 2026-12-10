@@ -7,7 +7,15 @@
  *   - no code: the cards of the examples a visitor may SEE, and - to open - the examples the
  *     owner has opened to everyone ("examplesOpenToEveryone" in content/simulator-codes.ts);
  *   - a member code that is on the list ("simulatorCodes"): the same cards, all of them open;
- *   - an advanced code that is on its list ("advancedSimulatorCodes"): every example.
+ *   - an advanced code that is on its list ("advancedSimulatorCodes"): every example;
+ *   - a student's code from the registration portal (asked through ./portal-check.ts): the
+ *     same as a member code - the answer is a member answer, field for field.
+ *
+ * From the day running needs a code (UnlockSetup.runLockFrom: 12 December 2026, 00:00 in
+ * Beirut), every "yes" says so ("lock": true) and the page then lets a run start only with an
+ * accepted code. From that day the member codes of the list no longer open anything: the
+ * students' codes of the portal take their place. Before that day every answer is what it
+ * always was, except that a student's code opens what a member code opens.
  *
  * An example the owner keeps for advanced codes only ("examplesForAdvancedCodesOnly") is left
  * out of the first two answers altogether: not its card, not its title, not the heading of its
@@ -41,6 +49,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import { FINGERPRINT_PATTERN, fingerprintOf } from './code-fingerprint.mjs';
 import { normalizeCode } from './code-format.mjs';
+
+/**
+ * What the registration portal said about a student's code (see askPortal in ./portal-check.ts,
+ * which this file does not import: the route hands it over in UnlockSetup.askPortal).
+ */
+export type PortalAnswer = 'ok' | 'unknown' | 'paused' | 'unreachable' | 'busy';
 
 // =============================================================================================
 // The list of codes
@@ -271,7 +285,9 @@ export interface UnlockedExample extends VisibleCard {
 /**
  * Why a request was refused. Deliberately few and vague:
  *
- *   invalid-code        the code is on neither list (never typed right, cancelled, or not a code at all)
+ *   invalid-code        the code is on neither list (never typed right, cancelled, or not a code at all), and
+ *                       the portal does not know it either - or it is a member code, from the day running needs a code
+ *   code-paused         the portal knows the code, but it is paused for now (its school or club is not approved, or suspended)
  *   bad-request         the request is not `{ "game": "...", "code": "..." }` (each of the two may be left out), or it does not say that it is JSON
  *   unknown-game        the request names a game, and it is not a game this server has examples for
  *   too-large           the request is larger than MAX_BODY_BYTES
@@ -280,7 +296,7 @@ export interface UnlockedExample extends VisibleCard {
  *
  * "unknown-game" says that much and no more: the answer does not list the games there are.
  */
-export type UnlockRefusal = 'invalid-code' | 'bad-request' | 'unknown-game' | 'too-large' | 'too-many-attempts' | 'method-not-allowed';
+export type UnlockRefusal = 'invalid-code' | 'code-paused' | 'bad-request' | 'unknown-game' | 'too-large' | 'too-many-attempts' | 'method-not-allowed';
 
 export type UnlockAnswer =
   | {
@@ -299,6 +315,11 @@ export type UnlockAnswer =
       cards: VisibleCard[];
       /** the examples this visitor may OPEN: with a code every card, without one those open to everyone (often none) */
       examples: UnlockedExample[];
+      /**
+       * true from the day running needs a code (and unless the organiser switched that off): the
+       * page lets a run start only with an accepted code. Not there before that day.
+       */
+      lock?: true;
     }
   | { ok: false; reason: UnlockRefusal };
 
@@ -362,6 +383,16 @@ export interface UnlockSetup {
   limiter?: AttemptLimiter;
   /** the clock, in milliseconds (the tests bring their own) */
   now?: () => number;
+  /**
+   * From this moment (ms) running a simulator needs a code (RUN_LOCK_FROM in ./run-lock-date.ts):
+   * the member codes of the list stop working, every "yes" carries "lock": true, and when the
+   * portal cannot answer a student's code is let in. Left out: never (the answers of before).
+   */
+  runLockFrom?: number;
+  /** true: the organiser switched the lock off (SIMULATOR_RUN_LOCK=off) - no "lock" in the answers; the member codes stay off */
+  runLockOff?: () => boolean;
+  /** asks the registration portal about a code that is on neither list: its 8 characters and the game. Left out: such a code is wrong */
+  askPortal?: (code: string, game: string) => Promise<PortalAnswer>;
 }
 
 /**
@@ -432,7 +463,7 @@ function refuse(status: number, reason: UnlockRefusal, headers: Record<string, s
  * @param open     the ones of them that can be opened (a part of `visible`)
  * @param named    the game as the request named it; undefined when the request named none
  */
-function hand(member: boolean, visible: readonly UnlockedExample[], open: readonly UnlockedExample[], levels: readonly LevelHeading[], named: string | undefined): UnlockResponse {
+function hand(member: boolean, visible: readonly UnlockedExample[], open: readonly UnlockedExample[], levels: readonly LevelHeading[], named: string | undefined, lock: boolean): UnlockResponse {
   return {
     status: 200,
     headers: { ...NO_STORE },
@@ -446,6 +477,8 @@ function hand(member: boolean, visible: readonly UnlockedExample[], open: readon
       levels: levels.filter((level) => visible.some((example) => example.level === level.id)).map(({ id, title, about }) => ({ id, title, about })),
       cards: visible.map(({ id, title, level }) => ({ id, title, level })),
       examples: open.map(({ id, title, level, description, program }) => ({ id, title, level, description, program })),
+      // (from the day running needs a code: see UnlockAnswer.lock)
+      ...(lock ? { lock: true as const } : {}),
     },
   };
 }
@@ -498,7 +531,10 @@ function sentRequest(body: string): Sent | 'bad' {
  *                                                               the same cards, and every one of them as an example
  *     an advanced code of its list                     ->  200  { ok: true, game: "fire-chief", member: true, levels, cards, examples }
  *                                                               every example of that game
- *     a code on neither list                           ->  403  { ok: false, reason: "invalid-code" }       never any example
+ *     a student's code the portal says "ok" to         ->  200  { ok: true, game: "fire-chief", member: true, levels, cards, examples }
+ *                                                               exactly what a member code gets
+ *     a code on neither list, unknown to the portal    ->  403  { ok: false, reason: "invalid-code" }       never any example
+ *     a code the portal says is paused                 ->  403  { ok: false, reason: "code-paused" }
  *     too many wrong codes just now                    ->  429  { ok: false, reason: "too-many-attempts" }  the code was not looked at
  *   a "game" that is not one of the setup's games      ->  400  { ok: false, reason: "unknown-game" }       the code was not looked at
  *   anything that is not such a request                ->  4xx  { ok: false, reason }                        never any example
@@ -517,6 +553,14 @@ function sentRequest(body: string): Sent | 'bad' {
  * two do not hold their cards, and do not say that there are any. The second and the third
  * answer have the same shape, so nothing in a member's answer gives away that another kind of
  * code exists.
+ *
+ * From setup.runLockFrom on (design 4.3):
+ *   - every "yes" carries "lock": true (not when setup.runLockOff() says the lock is switched off);
+ *   - a member code of the list is refused as a wrong code - without asking the portal, and without counting;
+ *   - when the portal cannot answer, a code of the right shape is let in with the members' examples:
+ *     a student is stopped only by a clear "no" (before that day such a code is refused);
+ *   - the portal's own limit ("busy") is a "wait a moment", never a "yes".
+ * An advanced code works on either side of the date, without the portal.
  */
 export async function handleUnlockRequest(request: UnlockRequest, setup: UnlockSetup): Promise<UnlockResponse> {
   if (request.method !== 'POST') return refuse(405, 'method-not-allowed', { Allow: 'POST' });
@@ -537,6 +581,10 @@ export async function handleUnlockRequest(request: UnlockRequest, setup: UnlockS
   const { code } = sent;
   /** the name to say back: the game's own, and only when the request gave one */
   const named = sent.game === undefined ? undefined : game.game;
+  // ---- the day running needs a code
+  const now = (setup.now ?? Date.now)();
+  const afterDate = setup.runLockFrom !== undefined && now >= setup.runLockFrom;
+  const lockOn = afterDate && !(setup.runLockOff?.() ?? false);
 
   // what everybody without an advanced code may see: every example of this game that is not kept for advanced codes
   const hidden = new Set(setup.advancedOnly);
@@ -551,23 +599,58 @@ export async function handleUnlockRequest(request: UnlockRequest, setup: UnlockS
       forMembers.filter((example) => open.has(example.id)),
       game.levels,
       named,
+      lockOn,
     );
   }
 
   // ---- a code: the examples of its kind, or nothing
   // (text that cannot be a code needs no working out: the answer is the same "no")
-  if (normalizeCode(code) === null) return refuse(403, 'invalid-code');
+  const characters = normalizeCode(code);
+  if (characters === null) return refuse(403, 'invalid-code');
 
   // the courtesy limit (an address that is not known is not limited: see AttemptLimiter).
   // The count belongs to the address, whatever game the request is about.
-  const turn = setup.limiter && request.client !== null ? setup.limiter.admit(request.client, (setup.now ?? Date.now)()) : FREE_TURN;
+  const turn = setup.limiter && request.client !== null ? setup.limiter.admit(request.client, now) : FREE_TURN;
   if (turn.wait > 0) return refuse(429, 'too-many-attempts', { 'Retry-After': String(turn.wait) });
 
   // (a code is looked up in the two lists alone: what it is does not depend on the game)
   const kind = await kindOfCode(code, setup.codes, setup.advancedCodes);
-  if (kind === null) return refuse(403, 'invalid-code');
-  // a right code never counts
-  turn.giveBack();
-  const theirs = kind === 'advanced' ? game.examples : forMembers;
-  return hand(true, theirs, theirs, game.levels, named);
+  if (kind === 'advanced') {
+    // a right code never counts
+    turn.giveBack();
+    // (the organiser can see how often one is used - never which one)
+    if (setup.runLockFrom !== undefined) console.info('[simulator] advanced code used');
+    return hand(true, game.examples, game.examples, game.levels, named, lockOn);
+  }
+  if (kind === 'member') {
+    turn.giveBack();
+    // from the day running needs a code the member codes no longer open anything: the students' codes of the portal take their place
+    if (afterDate) return refuse(403, 'invalid-code');
+    return hand(true, forMembers, forMembers, game.levels, named, lockOn);
+  }
+  // ---- on neither list: perhaps a student's code of the registration portal
+  if (!setup.askPortal) return refuse(403, 'invalid-code');
+  const verdict = await setup.askPortal(characters, game.game);
+  switch (verdict) {
+    case 'ok':
+      turn.giveBack();
+      return hand(true, forMembers, forMembers, game.levels, named, lockOn);
+    case 'paused':
+      turn.giveBack();
+      return refuse(403, 'code-paused');
+    case 'busy':
+      // (this copy of the server asks the portal too much just now: the code was not looked at)
+      turn.giveBack();
+      return refuse(429, 'too-many-attempts', { 'Retry-After': '2' });
+    case 'unreachable':
+      // a student is stopped only by a clear "no": from the day running needs a code, a code the portal could not be asked about is let in
+      if (afterDate) {
+        turn.giveBack();
+        return hand(true, forMembers, forMembers, game.levels, named, lockOn);
+      }
+      return refuse(403, 'invalid-code');
+    default:
+      // 'unknown' - and anything else: a wrong code, which counts
+      return refuse(403, 'invalid-code');
+  }
 }
