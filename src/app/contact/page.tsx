@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { reducedSeasons, shopSectionHref, shopText } from '@content/shop';
+import { olderSeasons, shopSectionHref, shopText } from '@content/shop';
 import { shopLink, site, type NavLink } from '@content/site';
 import { PageHero } from '@/components/PageHero';
 import { ArrowIcon, Button, ExternalIcon, Section, SectionHeading } from '@/components/ui';
@@ -20,10 +20,10 @@ export default function ContactPage() {
     {
       title: 'Order official field maps',
       body: shopText.contact,
-      // (the shop, then the part of each season sold at a reduced price: both never fetched ahead, as shopLink)
+      // (the shop, then the part of each older season on sale: both never fetched ahead, as shopLink)
       links: [
         { ...shopLink, label: shopText.teaser.button },
-        ...reducedSeasons.map((season) => ({ ...shopLink, href: shopSectionHref(season.year), label: shopText.sale.link(season.year) })),
+        ...olderSeasons.map((season) => ({ ...shopLink, href: shopSectionHref(season.year), label: shopText.older.link(season.year) })),
       ],
     },
     {

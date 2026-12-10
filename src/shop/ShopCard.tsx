@@ -15,8 +15,9 @@ const WATERMARK =
 /**
  * One map of the field map shop, drawn on the server: the picture with its watermark (only when the
  * map has a picture: a map without one has no picture block and no watermark), the title, the ages
- * and platform, what the map is for, what comes with it (cardLines) and the price of its season.
- * Only the two Add buttons and the line under them run in the browser.
+ * and platform, what the map is for, what comes with it (cardLines) and its price, or "Price from
+ * the organiser" and no amount at all for a map at the organiser's price. Only the two Add buttons
+ * and the line under them run in the browser.
  */
 export function ShopCard({ map }: { map: ShopMap }) {
   return (
@@ -59,7 +60,7 @@ export function ShopCard({ map }: { map: ShopMap }) {
           ))}
         </div>
         <div className="mt-3 space-y-2 text-sm leading-relaxed text-ink-600 text-pretty">
-          {cardLines(map).map((line) => (
+          {cardLines(map, site.name).map((line) => (
             <p key={line}>{line}</p>
           ))}
         </div>
@@ -68,10 +69,12 @@ export function ShopCard({ map }: { map: ShopMap }) {
           {/* (on a narrow card the line breaks after the dot, never inside "$75 with a frame") */}
           <p>
             <span className="text-lg font-semibold text-ink-900">{shopText.card.price(map.price)}</span>
-            <span className="text-base font-normal text-ink-600">
-              {' · '}
-              <span className="whitespace-nowrap">{shopText.card.priceWithFrame(map.price)}</span>
-            </span>
+            {map.price === null ? null : (
+              <span className="text-base font-normal text-ink-600">
+                {' · '}
+                <span className="whitespace-nowrap">{shopText.card.priceWithFrame(map.price)}</span>
+              </span>
+            )}
           </p>
           <AddButtons product={map.id} />
           <CardFeedback product={map.id} />

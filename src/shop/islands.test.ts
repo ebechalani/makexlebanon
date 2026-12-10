@@ -3,8 +3,9 @@
  * node tests of cart.ts and order-store.ts cannot see - the islands sharing one order, the order
  * kept in the tab, the jumps to a part of the page (focus and history entry), Send refused without
  * a name, the link with its long-message line and the after-send panel, Remove and "Start a new
- * order", an order of both seasons, and the focus on arrival at the part of the Season 2026 maps
- * from another page. Without jsdom (it comes with blockly, and nothing adds it to package.json) the
+ * order", an order of both seasons, an order with a map at the organiser's price (its line, the
+ * total, the sentence under it, the phone bar, the status region and the message), and the focus on
+ * arrival at the part of the Season 2026 maps from another page. Without jsdom (it comes with blockly, and nothing adds it to package.json) the
  * tests are skipped, on purpose: every rule they touch is also tested under node.
  *
  * Run with:  npm run test:shop
@@ -56,7 +57,7 @@ const describe = (element: Element): string => `${element.tagName.toLowerCase()}
 /** The status region says its text on the next frame. */
 const nextFrame = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
-test('islands in a document: add, keep, jump to a part, refuse a Send without a name, send, change, remove, start a new order, and order maps of both seasons', async (t) => {
+test('islands in a document: add, keep, jump to a part, refuse a Send without a name, send, change, remove, start a new order, order maps of both seasons, and order a map at the organiser\'s price', async (t) => {
   const removeDom = withDom();
   if (!removeDom) {
     t.skip('jsdom is not installed');
@@ -99,7 +100,7 @@ test('islands in a document: add, keep, jump to a part, refuse a Send without a 
     const { site } = await import('../../content/site');
     const { shop, shopText } = await import('../../content/shop');
 
-    const card = (product: 'fire-cadet' | 'fire-chief' | '2026-locker-room') =>
+    const card = (product: 'fire-cadet' | 'fire-chief' | '2026-locker-room' | '2026-football' | '2026-code-courier') =>
       createElement('div', { 'data-card': product }, createElement(AddButtons, { product }), createElement(CardFeedback, { product }));
     const Shop = () =>
       createElement(
@@ -113,10 +114,12 @@ test('islands in a document: add, keep, jump to a part, refuse a Send without a 
         createElement(
           'section',
           { id: 'season-2026' },
-          createElement('h2', { id: 'season-2026-heading', tabIndex: -1 }, 'Season 2026 maps at a reduced price'),
+          createElement('h2', { id: 'season-2026-heading', tabIndex: -1 }, 'Season 2026 maps'),
           card('2026-locker-room'),
+          card('2026-football'),
+          card('2026-code-courier'),
         ),
-        createElement('section', { id: 'order' }, createElement('h2', { id: 'order-heading', tabIndex: -1 }, 'Your order'), createElement(OrderLines)),
+        createElement('section', { id: 'order' }, createElement('h2', { id: 'order-heading', tabIndex: -1 }, 'Your order'), createElement(OrderLines, { owner: site.name })),
         createElement(OrderDetails),
         createElement(PhoneBar),
         createElement(LiveRegion),
@@ -362,6 +365,56 @@ test('islands in a document: add, keep, jump to a part, refuse a Send without a 
     await click(removeOf('Fire Cadet field map'));
     assert.equal(focused(), describe(removeOf('Locker Room field map')));
     assert.ok(sentText().startsWith('*Field map order (Season 2026)*'), sentText());
+
+    // 7. the prices of 2026-12-09. Football has its own price. Code Courier is at the organiser's price: its buttons
+    // name no amount, its line shows the organiser's words where an amount would stand and no frame price, the total
+    // counts the other lines on a row of its own, and a sentence under it names the map; the phone bar, the status
+    // region and the message follow
+    const lineTexts = (): Array<[string | null, string]> =>
+      [...document.querySelectorAll('[data-shop-line]')].map((line) => [line.getAttribute('data-shop-line'), textOf(line.querySelector('.tabular-nums'))]);
+    const sums = (): string[] => [...document.querySelectorAll('#order dd')].map((cell) => textOf(cell));
+    const totalCell = (): Element | null | undefined => [...document.querySelectorAll('#order dd')].at(-1)?.parentElement;
+    assert.deepEqual([...one('[data-card="2026-football"]').querySelectorAll('button')].map((button) => textOf(button)), ['Add map $50', 'Add map with frame $65']);
+    assert.deepEqual([...one('[data-card="2026-code-courier"]').querySelectorAll('button')].map((button) => textOf(button)), ['Add map', 'Add map with frame']);
+    await click(one('[aria-label="Add map with frame $65: Football field map"]'));
+    assert.equal(await status(), 'Added: 1 Football field map with a frame. Your order: 2 maps, 2 frames, $115.');
+    assert.deepEqual(sums(), ['2', '2', '$115']);
+    assert.equal(textOf(one('[data-shop-bar] p')), '2 maps, 2 frames · $115');
+    assert.equal(document.querySelector('[data-shop-organiser]'), null, 'only priced lines: no sentence under the total');
+    assert.ok(!totalCell()?.classList.contains('col-span-3'), 'the total beside the maps and the frames');
+    await click(one('[aria-label="Add map with frame: Code Courier field map, price from the organiser"]'));
+    assert.equal(await status(), 'Added: 1 Code Courier field map with a frame. Your order: 3 maps, 3 frames, $115 + price from the organiser.');
+    assert.deepEqual(lineTexts(), [
+      ['2026-locker-room', '$50'],
+      ['2026-football', '$65'],
+      ['2026-code-courier', 'Price from the organiser'],
+    ]);
+    // (the frame price beside the frame stepper of a priced line only: no amount at all on the line of Code Courier)
+    assert.ok(textOf(one('[data-shop-line="2026-football"]')).includes('(+$15 each)'));
+    assert.ok(!/[$]|each/.test(textOf(one('[data-shop-line="2026-code-courier"]'))), textOf(one('[data-shop-line="2026-code-courier"]')));
+    // the counts count every line; the total counts the priced lines
+    assert.deepEqual(sums(), ['3', '3', '$115 + price from the organiser']);
+    assert.ok(totalCell()?.classList.contains('col-span-3'), 'a total with words takes a row of its own');
+    assert.equal(textOf(one('[data-shop-organiser]')), 'On WhatsApp, MakeX Lebanon (the organiser) gives you the price of the Code Courier map, with or without a frame. This price is not in the total.');
+    assert.equal(textOf(one('[data-shop-bar] p')), '3 maps, 3 frames · $115 + price from the organiser');
+    assert.ok(textOf(one('[data-card="2026-code-courier"] [data-shop-feedback]')).startsWith('In your order: 1 map, 1 with a frame.'));
+    assert.ok(sentText().includes('\n3. Code Courier field map: 1 map, 1 with a frame (price from the organiser)\n\n*Total: $115 + price from the organiser for 1 map* (3 maps, 3 frames)\n'), sentText());
+    // its steppers work as on any line
+    await click(one('[aria-label="One map more: Code Courier field map"]'));
+    assert.equal(await status(), 'Code Courier field map: 2 maps, 1 with a frame. Your order: 4 maps, 3 frames, $115 + price from the organiser.');
+    assert.ok(sentText().includes('*Total: $115 + price from the organiser for 2 maps* (4 maps, 3 frames)'), sentText());
+    // only maps at the organiser's price: no amount anywhere in the order, on the bar, in the status region or in the message
+    await click(removeOf('Locker Room field map'));
+    await click(removeOf('Football field map'));
+    assert.equal(await status(), 'Removed: Football field map. Your order: 2 maps, 1 frame, price from the organiser.');
+    assert.deepEqual(lineTexts(), [['2026-code-courier', 'Price from the organiser']]);
+    assert.deepEqual(sums(), ['2', '1', 'Price from the organiser']);
+    assert.equal(textOf(one('[data-shop-bar] p')), '2 maps, 1 frame · price from the organiser');
+    assert.ok(!textOf(one('#order')).includes('$'), textOf(one('#order')));
+    assert.ok(sentText().includes('\n1. Code Courier field map: 2 maps, 1 with a frame (price from the organiser)\n\n*Total: price from the organiser* (2 maps, 1 frame)\n'), sentText());
+    assert.ok(!sentText().includes('$'), sentText());
+    // (the tab keeps the map and its numbers, never a price or the organiser's words)
+    assert.equal(window.sessionStorage.getItem(STORAGE_KEY), '{"season":2027,"lines":[{"product":"2026-code-courier","maps":2,"frames":1}]}');
     // the link beside the heading of the Season 2027 maps: a jump to the part of the Season 2026 maps, like the others
     await jump(linkNamed('See the Season 2026 maps'), 'season-2026');
 
@@ -413,7 +466,7 @@ test('the part of the Season 2026 maps, reached from another page: its heading t
           'section',
           { id: 'season-2026' },
           arrived ? createElement(FocusOnArrival, { to: 'season-2026' }) : null,
-          createElement('h2', { id: 'season-2026-heading', tabIndex: -1 }, 'Season 2026 maps at a reduced price'),
+          createElement('h2', { id: 'season-2026-heading', tabIndex: -1 }, 'Season 2026 maps'),
         ),
       );
     const arrive = async (hash: string, before?: () => void): Promise<string> => {
@@ -438,9 +491,9 @@ test('the part of the Season 2026 maps, reached from another page: its heading t
     routerJumped(true);
     assert.equal(
       await arrive('#season-2026', () => assert.equal(isTarget(), false, 'the part is not :target')),
-      'h2#season-2026-heading "Season 2026 maps at a reduced price"',
+      'h2#season-2026-heading "Season 2026 maps"',
     );
-    assert.deepEqual(focusCalls, [{ target: 'h2#season-2026-heading "Season 2026 maps at a reduced price"', options: { preventScroll: true } }]);
+    assert.deepEqual(focusCalls, [{ target: 'h2#season-2026-heading "Season 2026 maps"', options: { preventScroll: true } }]);
     // 3. the visitor has already moved the focus: it stays where it is
     assert.equal(await arrive('#season-2026', () => one('#field').focus()), 'input#field ""');
     assert.deepEqual(focusCalls, []);

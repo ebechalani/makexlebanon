@@ -11,9 +11,10 @@ const BUTTON =
 
 /**
  * The two buttons of a card: one click adds one map ("Add map $60" for a Season 2027 map) or one map
- * with a frame ("Add map with frame $75"), at once, at the price of the map's season. The focus stays
- * on the button, so it can be pressed again. At the limit both are aria-disabled (not disabled: they
- * keep their place in the tab order) and a click only says so.
+ * with a frame ("Add map with frame $75"), at once, at the price of the map. For a map at the
+ * organiser's price they name no amount ("Add map", "Add map with frame"). The focus stays on the
+ * button, so it can be pressed again. At the limit both are aria-disabled (not disabled: they keep
+ * their place in the tab order) and a click only says so.
  */
 export function AddButtons({ product }: { product: ShopProductId }) {
   const cart = useOrder();
