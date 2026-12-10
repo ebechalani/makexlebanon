@@ -35,8 +35,8 @@ export type Category = {
   summary: string;
   /**
    * True when an official printed field map exists for this category. The field map shop
-   * (`content/shop.ts`) sells the Season 2027 maps, which do not use this flag, and, at a reduced
-   * price, the Season 2026 maps, which are the categories with this flag: the shop's tests check
+   * (`content/shop.ts`) sells the Season 2027 maps, which do not use this flag, and the
+   * Season 2026 maps, which are the categories with this flag: the shop's tests check
    * that they match.
    */
   hasMap?: boolean;

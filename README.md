@@ -683,10 +683,10 @@ Other questions for the organiser (none of them keeps the shop closed):
   left to fill in"), and its card shows it.
 - **Q4. The two sentences that replaced "revealed soon".** The Season 2027 introduction and the
   home page said "missions, fields and rules will be revealed soon"; next to maps on sale, a
-  teacher would doubt that the maps are final. They now say "The categories are announced below.
-  Their field maps are in our field map shop; the rules will follow." (`content/seasons.ts`) and
-  "The field maps are on sale; the rules will follow." (`src/app/page.tsx`). Other words are a
-  change of text only.
+  teacher would doubt that the maps are final. Since the beta version of the rules is out
+  (9 December 2026), they say that the field maps are in the shop and that the beta version of the
+  rules is on each category page (`content/seasons.ts`, `src/app/page.tsx`; see "Rules, scoresheets
+  and other downloads"). Other words are a change of text only.
 - **Q5. Please try the link on real devices**, with a short order and a long one (10 lines, Arabic
   details, a full note): an iPhone and an Android phone, from the browser and from the WhatsApp,
   Instagram and Facebook in-app browsers; what the WhatsApp tab leaves behind when the buyer comes
