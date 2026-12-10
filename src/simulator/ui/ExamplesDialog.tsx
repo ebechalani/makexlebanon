@@ -7,19 +7,25 @@
  * answered (see ./useMemberExamples.ts): the cards this visitor may see, under the headings
  * the server sent with them. A card whose example the server handed out shows its description
  * and a button that loads the program into the workspace; a card without one shows a lock, the
- * title and "Members only". Until the server has answered there are no cards - and when it
+ * title and "Needs a code". Until the server has answered there are no cards - and when it
  * could not be reached, the window says so and offers "Try again". (The window is opened after
  * the server could not be reached: it is asked again right then, see ./EditorToolbar.tsx.)
  *
  * The one place to type a code is the panel at the top of the window. Somebody whose examples
  * are open can type a different code there ("Use a different code"); the examples stay as they
  * are until that code is accepted. What the window says about codes is written in
- * ./examples-words.ts.
+ * ./examples-words.ts. While no code is in use, a small line under the panel says where a code
+ * comes from (the school or club, the Team Portal, the organiser).
+ *
+ * From 12 December 2026 a run needs a code too. A press on a locked Start (GO, Go, Restart,
+ * "Test on many...") opens this window with `runNeeded`: the panel then says so in its first
+ * line, and the code field has the keyboard.
  *
  * The window stands at the top of the screen and not in the middle (align="top"): its height
  * changes while a code is checked and when the cards open, and it must not jump under the
  * student's finger when it does.
  */
+import { site } from '@content/site';
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { CodeMessage, ExamplesView } from './examples-words';
 import { LockIcon, UnlockIcon } from './icons';
@@ -37,9 +43,11 @@ export interface ExamplesDialogProps {
   onClose: () => void;
   /** the sentence that says what loading an example does (left out: it replaces the blocks) */
   howLoadingWorks?: string;
+  /** true: the window was opened by a press on a run button that needs a code (see `run` in ./useMemberExamples.ts) */
+  runNeeded?: boolean;
 }
 
-export function ExamplesDialog({ examples, onLoad, onClose, howLoadingWorks }: ExamplesDialogProps) {
+export function ExamplesDialog({ examples, onLoad, onClose, howLoadingWorks, runNeeded = false }: ExamplesDialogProps) {
   const { config, levels, cards, available, unlocked, status, openList, refreshOpenList } = examples;
   const text = useScreenText();
   const WORDS = text.examplesWords;
@@ -109,7 +117,9 @@ export function ExamplesDialog({ examples, onLoad, onClose, howLoadingWorks }: E
         {text.examplesIntro(view, config.organisation, howLoadingWorks)}
       </p>
 
-      <MemberCodePanel examples={examples} />
+      <MemberCodePanel examples={examples} runNeeded={runNeeded} />
+      {/* where a code comes from, for somebody who has none (not once a code is in use) */}
+      {!unlocked && <NoCodeLine organisation={config.organisation} />}
 
       <div ref={shelfRef} tabIndex={-1} className="outline-none" data-examples-shelf>
         {/* no cards yet: the website is being asked ... */}
@@ -155,7 +165,7 @@ export function ExamplesDialog({ examples, onLoad, onClose, howLoadingWorks }: E
               <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
                 {list.map((card) => {
                   const example = available[card.id];
-                  return example ? <OpenCard key={card.id} example={example} onLoad={load} /> : <LockedCard key={card.id} card={card} note={WORDS.membersOnly} />;
+                  return example ? <OpenCard key={card.id} example={example} onLoad={load} /> : <LockedCard key={card.id} card={card} note={WORDS.needsCode} />;
                 })}
               </ul>
             </section>
@@ -170,7 +180,7 @@ export function ExamplesDialog({ examples, onLoad, onClose, howLoadingWorks }: E
 // The cards
 // =============================================================================================
 
-/** An example this visitor may not have: a lock, its title and "Members only". Nothing to read, nothing to press. */
+/** An example this visitor may not have: a lock, its title and "Needs a code". Nothing to read, nothing to press. */
 function LockedCard({ card, note }: { card: ExampleCard; note: string }) {
   return (
     <li data-example={card.id} data-locked="true" className="flex items-center gap-2.5 self-start rounded-card border border-dashed border-slate-300 bg-white p-3">
@@ -227,7 +237,29 @@ function Spinner({ className }: { className: string }) {
   return <span className={`inline-block shrink-0 animate-spin rounded-full border-2 ${className}`} aria-hidden="true" />;
 }
 
-function MemberCodePanel({ examples }: { examples: MemberExamples }) {
+/** The organiser's WhatsApp chat: the click-to-chat link of the number (the site never uses the short wa.me/message link - see src/shop/cart.ts). */
+const ORGANISER_CHAT = `https://wa.me/${site.contact.phoneHref.replace(/\D/g, '')}`;
+
+/** The small line under the code panel: where a code comes from, with a link to the organiser's WhatsApp and one to the Team Portal. */
+function NoCodeLine({ organisation }: { organisation: string }) {
+  const text = useScreenText();
+  const href = { organiser: ORGANISER_CHAT, portal: site.portal.href };
+  return (
+    <p className="-mt-2 mb-4 text-xs leading-relaxed text-ink-600" data-no-code-line>
+      {text.noCodeLine(organisation, site.portal.label).map((piece, i) =>
+        piece.link ? (
+          <a key={i} href={href[piece.link]} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-800" data-no-code-link={piece.link}>
+            {piece.text}
+          </a>
+        ) : (
+          <Fragment key={i}>{piece.text}</Fragment>
+        ),
+      )}
+    </p>
+  );
+}
+
+function MemberCodePanel({ examples, runNeeded }: { examples: MemberExamples; runNeeded: boolean }) {
   const { status, savedCode, draft, setDraft, unlocked, changing } = examples;
   const text = useScreenText();
   const WORDS = text.examplesWords;
@@ -237,6 +269,14 @@ function MemberCodePanel({ examples }: { examples: MemberExamples }) {
   // (a member who comes back types nothing)
   const showForm = changing || (!unlocked && !(checking && status.about === 'saved'));
   const message = text.codeMessage(status, examples.config.organisation, unlocked);
+  // the first line after a press on a run button that needs a code: why nothing ran, and what still works.
+  // A code that could not be checked (and was never accepted on this device) reads "cannot be checked";
+  // its second sentence ("press Try again") only where "Try again" stands below it: the saved code.
+  // A paused code gets no such line: "This code is paused for now." below says it all.
+  const couldNotCheck = (status.phase === 'unreachable' || status.phase === 'busy') && !examples.acceptedHere;
+  const paused = status.phase === 'rejected' && status.paused === true;
+  const runLine = runNeeded && !unlocked && examples.run === 'no' && !paused ? (couldNotCheck ? 'cannot-check' : 'needs-code') : null;
+  const tryAgainBelow = savedCode !== null && status.about === 'saved';
 
   const [confirmingForget, setConfirmingForget] = useState(false);
   const inputId = useId();
@@ -265,6 +305,14 @@ function MemberCodePanel({ examples }: { examples: MemberExamples }) {
     if (active && active !== document.body) return;
     (inputRef.current ?? messageRef.current)?.focus();
   }, [status.phase, status.about]);
+
+  // Opened by a press on a locked run button: the keyboard goes into the code field. (After the
+  // window has put it on itself - see Modal - so that closing the window gives it back to the button.)
+  useEffect(() => {
+    if (!runNeeded) return;
+    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [runNeeded]);
 
   // The question "really forget?" starts on its harmless answer; after "Keep it" the keyboard
   // is back on the control that asked.
@@ -320,6 +368,21 @@ function MemberCodePanel({ examples }: { examples: MemberExamples }) {
       data-unlocked={unlocked ? 'true' : 'false'}
       className={`mb-4 rounded-card border p-3 ${unlocked ? 'border-emerald-200 bg-emerald-50' : 'border-brand-200 bg-brand-50'}`}
     >
+      {runLine && (
+        <p className="mb-2.5 text-sm leading-snug text-ink-800" data-run-needs-code={runLine}>
+          {runLine === 'needs-code' ? (
+            <>
+              <span className="font-bold text-ink-900">{WORDS.runNeedsCode}</span> {WORDS.runNeedsCodeRest}
+            </>
+          ) : tryAgainBelow ? (
+            <>
+              <span className="font-bold text-ink-900">{WORDS.runCannotCheck}</span> {WORDS.runCannotCheckRest}
+            </>
+          ) : (
+            <span className="font-bold text-ink-900">{WORDS.runCannotCheck}</span>
+          )}
+        </p>
+      )}
       {showForm && (
         <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-2" noValidate>
           <div className="min-w-[12rem] flex-1">

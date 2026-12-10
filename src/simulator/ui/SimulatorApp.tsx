@@ -42,7 +42,7 @@ import { ControlBar } from './ControlBar';
 import { CyberPiPanel, HoldButton } from './CyberPiPanel';
 import { EditorToolbar } from './EditorToolbar';
 import { GripperCodeDialog } from './GripperCodeDialog';
-import { CentreIcon, EnlargeIcon, RotateLeftIcon, RotateRightIcon, RulerIcon, RulesIcon, SensorsIcon, ShrinkIcon, TestIcon, TrailIcon, ZonesIcon } from './icons';
+import { CentreIcon, EnlargeIcon, LockIcon, RotateLeftIcon, RotateRightIcon, RulerIcon, RulesIcon, SensorsIcon, ShrinkIcon, TestIcon, TrailIcon, ZonesIcon } from './icons';
 import type { ExampleProgram } from './member-unlock';
 import { blankProgram, hasRunnableScript, programFileName, serializeProgramFile, withoutRetiredBlocks } from './program-file';
 import type { StageOptions } from './render';
@@ -397,6 +397,9 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
     scenarioWord: words.scenario,
     grabbedWord: words.grabbed,
     tableEdgeWord: words.tableEdge,
+    // from 12 December 2026 a run needs a code: Start and Restart ask first (see `run` in ./useMemberExamples.ts)
+    mayStart: () => examples.run === 'yes',
+    onLocked: examples.askToRun,
   });
   const { snapshot, setSpeed, setSoundOn, setStartPose } = sim;
   const runState = snapshot.runState;
@@ -621,6 +624,11 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
 
   // ------------------------------------------------------------------ match buttons
   const start = () => {
+    // running needs a code that is not there (yet): the Examples window opens at the code field
+    if (examples.run !== 'yes') {
+      examples.askToRun();
+      return;
+    }
     setGhost(null);
     if (!sim.start()) {
       say(text.editorStillLoading, 'error');
@@ -786,15 +794,20 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
             type="button"
             onClick={() => {
               hush();
-              setBatchOpen(true);
+              // running needs a code that is not there (yet): the Examples window opens at the code field
+              if (examples.run !== 'yes') examples.askToRun();
+              else setBatchOpen(true);
             }}
             disabled={!editorReady}
             className={titleBarButton}
-            title={words.batchHint}
+            title={examples.run === 'no' ? text.examplesWords.testNeedsCode : examples.run === 'checking' ? text.examplesWords.checkingCode : words.batchHint}
+            aria-label={examples.run === 'no' ? text.examplesWords.testNeedsCode : undefined}
+            data-run-locked={examples.run === 'yes' ? undefined : examples.run}
           >
             <TestIcon className="h-4 w-4" />
             <span className="hidden md:inline">{text.testOnMany(words.scenarios)}</span>
             <span className="md:hidden">{text.testShort}</span>
+            {examples.run === 'no' && <LockIcon className="h-3.5 w-3.5 text-ink-500" />}
           </button>
         )}
         <div className="relative" ref={rules.ref}>
@@ -921,6 +934,7 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
             onRestart={sim.restart}
             onFinished={sim.declareFinished}
             onReset={reset}
+            runLocked={examples.run === 'yes' ? null : examples.run}
           />
 
           <StatusLine
@@ -1170,6 +1184,11 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
             say(text.scenarioLoaded(words.scenario));
           }}
           onClose={() => setBatchOpen(false)}
+          mayRun={examples.run === 'yes'}
+          onLocked={() => {
+            setBatchOpen(false);
+            examples.askToRun();
+          }}
         />
       )}
 

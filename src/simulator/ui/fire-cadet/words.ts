@@ -150,6 +150,8 @@ export const CADET_WORDS = {
     word: 'GO',
     label: { cards: 'Go: the robot runs your row', panel: 'Go: the match starts' } as Readonly<Record<PlayMode, string>>,
   },
+  /** GO while running needs a code that is not there: the same round button with a padlock; a press opens the code field */
+  locked: { word: 'GO', label: 'GO – needs your code', checking: 'Checking your code…' },
   stop: { word: 'STOP', label: 'Stop: the match ends now and the points count' },
   again: { word: 'AGAIN', label: 'Again: put everything back to the start' },
 

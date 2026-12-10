@@ -913,7 +913,7 @@ pointer (how close a click must be to a point, what counts as a click) are in
 | The programs in the **Examples** window, and the texts that explain them | `src/simulator/fire-rescue/samples.ts` |
 | The title or the level of an example, and the headings "Starter", "Intermediate", "Advanced" | `src/simulator/fire-rescue/sample-catalog.ts` |
 | Who may see and open the examples: the member codes, the advanced codes, and which example belongs to which group | `content/simulator-codes.ts` — see the next section |
-| What the **Examples** window says about member codes (the hint under the field, "That code did not open the examples", …) | `src/simulator/ui/examples-words.ts` |
+| What the **Examples** window says about codes (the hint under the field, "That code does not work.", …) | `src/simulator/ui/examples-words.ts` |
 | The measurements of the mat (zones, lines, tower squares, sizes of the elements) | `src/simulator/fire-rescue/field.ts` |
 | The scoring (points, bonus, penalties, what counts as delivered) | `src/simulator/fire-rescue/game.ts` |
 | The short rules behind the **Rules** button | `src/simulator/ui/fire-rescue/rules.ts` (Senior, and every section after "The field" for both); `src/simulator/ui/fire-rescue-junior/rules.ts` (Junior's "The field") |
@@ -927,6 +927,14 @@ The scoring file and the short rules are two separate things: the first one deci
 the second is only the summary students read. Change both when a rule changes.
 
 ### Member codes for the simulator examples
+
+**From 12 December 2026 every student has a personal code from the Team Portal.** A school or
+club signs up on the portal; each student it adds gets a code there, and the club hands it out.
+From that day a simulator needs such a code to run (looking at the field, building a program and
+reading the rules stay open to everybody), and the code opens the examples for members as a
+member code does today. The member codes below stop working on that day. The site asks the
+portal about each code; both sites share one secret setting, `SIMULATOR_CHECK_SECRET`, whose
+value is typed in Vercel only.
 
 The simulators have nine games with examples: **Fire Rescue** (both pages, Fire Rescue Junior
 and Fire Rescue Senior, show the same examples: both ask for the game `'fire-rescue'`), **Fire

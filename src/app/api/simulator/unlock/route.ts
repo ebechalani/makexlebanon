@@ -11,7 +11,9 @@
  *   200        { "ok": true, "game": "fire-chief", "member": true, "levels": [ ... ], "cards": [ ... ], "examples": [ ... ] }
  *              a member code of the list: the same cards, every one of them as an example
  *              an advanced code of its list: every example of that game
- *   403        { "ok": false, "reason": "invalid-code" }              the code is on neither list
+ *              a student's code that the registration portal knows (see portal-check.ts): what a member code gets
+ *   403        { "ok": false, "reason": "invalid-code" }              the code is on neither list, and the portal does not know it
+ *   403        { "ok": false, "reason": "code-paused" }               the portal knows the code, and it is paused for now
  *
  *   400        { "ok": false, "reason": "unknown-game" }              "game" is not "fire-rescue", "fire-chief", "warehouse-sort", "locker-room", "fire-cadet", "fire-fighter", "robot-en-fete", "logistique-intelligente" or "drone", letter for letter
  *   400        { "ok": false, "reason": "bad-request" }               not such a request
@@ -40,6 +42,11 @@
  * only reads the request and sends the answer. No database, no cookies; every answer is marked
  * "Cache-Control: no-store".
  *
+ * From 12 December 2026, 00:00 in Beirut (src/simulator/members/run-lock-date.ts) every "yes"
+ * carries "lock": true - the page then runs a simulator only with an accepted code - and the
+ * member codes of the list are refused: the students' codes of the portal take their place.
+ * SIMULATOR_RUN_LOCK=off (an emergency, set in Vercel) takes "lock" out of the answers again.
+ *
  * The two lists of codes, the list of examples that are open to everyone and the list of
  * examples for advanced codes only are in content/simulator-codes.ts. All four are built into
  * the site when it is deployed: cancelling a code or moving an example means changing that file
@@ -47,12 +54,15 @@
  */
 import { advancedSimulatorCodes, examplesForAdvancedCodesOnly, examplesOpenToEveryone, simulatorCodes } from '@content/simulator-codes';
 import { ALL_GAMES } from '@/simulator/members/all-examples';
+import { askPortal, runLockFrom, runLockSwitchedOff } from '@/simulator/members/portal-check';
 import { AttemptLimiter, handleUnlockRequest, MAX_BODY_BYTES, mistakesInSetup, type UnlockResponse, type UnlockSetup } from '@/simulator/members/unlock';
 
 /** It hashes with "node:crypto", so it runs on the Node.js runtime ... */
 export const runtime = 'nodejs';
 /** ... and it is worked out anew for every request: never prepared ahead, never kept. */
 export const dynamic = 'force-dynamic';
+/** At most 15 seconds for one request: up to 5 for the portal (portal-check.ts), the rest for checking the code. */
+export const maxDuration = 15;
 
 /**
  * The courtesy limit on wrong codes (see AttemptLimiter). It lives in the memory of this copy
@@ -119,6 +129,9 @@ const SETUP: UnlockSetup = {
   openToEveryone: examplesOpenToEveryone,
   advancedOnly: examplesForAdvancedCodesOnly,
   limiter,
+  runLockFrom: runLockFrom(),
+  runLockOff: runLockSwitchedOff,
+  askPortal: (code, game) => askPortal(code, game),
 };
 
 /**

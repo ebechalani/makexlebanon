@@ -39,7 +39,7 @@ import { Banner } from './Banner';
 import { rowOf, type RowState } from './card-row';
 import { CardRow, type CardRowProps } from './CardRow';
 import { DirectionPanel } from './DirectionPanel';
-import { GoButton } from './GoButton';
+import { GoButton, goFace } from './GoButton';
 import { MapEditor } from './MapEditor';
 import { SOLVER_PAUSE_MS } from './map-editor';
 import { MapPicker } from './MapPicker';
@@ -793,8 +793,9 @@ test('the screen: its own parts, not the general block screen; the stage as desi
   // the Examples button (design 7.12): in the title row before Rules, locked during a match; the shared window with this
   // game's sentence, drawn next to the Rules window and not in the title row (./examples-window.test.ts taps it all)
   for (const own of ['../ExamplesDialog', '../useMemberExamples', '../examples-words']) assert.ok(imports.includes(own), own);
-  assert.match(screen, /<ExamplesButton examples=\{examples\} locked=\{during\} onOpen=\{\(\) => setExamplesOpen\(true\)\} className=\{TITLE_BUTTON\} \/>\s*<button type="button" onClick=\{\(\) => setRulesOpen\(true\)\}/);
-  assert.match(screen, /\{rulesOpen && <RulesWindow[^\n]*\n\s*\{examplesOpen && <ExamplesDialog examples=\{examples\} howLoadingWorks=\{CADET_WORDS\.howLoadingWorks\} onLoad=\{loadExample\}/);
+  // (a press on the button itself opens the window without the line about running: see runNeeded)
+  assert.match(screen, /<ExamplesButton\s+examples=\{examples\}\s+locked=\{during\}\s+onOpen=\{\(\) => \{\s*setRunNeeded\(false\);\s*setExamplesOpen\(true\);\s*\}\}\s+className=\{TITLE_BUTTON\}\s*\/>\s*<button type="button" onClick=\{\(\) => setRulesOpen\(true\)\}/);
+  assert.match(screen, /\{rulesOpen && <RulesWindow[^\n]*\n\s*\{examplesOpen && <ExamplesDialog examples=\{examples\} howLoadingWorks=\{CADET_WORDS\.howLoadingWorks\} runNeeded=\{runNeeded\} onLoad=\{loadExample\} onClose=\{closeExamples\} \/>\}/);
   // with the two buttons beside it, the title goes on over a second line on a 360 px phone instead of being cut off - while loading too, so the row keeps its look
   assert.match(screen, /<TitleBar title="Fire Cadet" robot="mTiny" wrapOnPhone>/);
   assert.match(read('FireCadetLoader.tsx'), /<TitleBar title="Fire Cadet" robot="mTiny" wrapOnPhone \/>/);
@@ -894,4 +895,37 @@ test('the Rules window in a document: its text takes the keyboard when it opens,
   const stops = [...$('[role="dialog"]').querySelectorAll(FOCUSABLE)].map((el) => el.getAttribute('aria-label'));
   assert.deepEqual(stops, ['Close', CADET_RULES_TEXT_LABEL]);
   await act(async () => root.unmount());
+});
+
+test('from 12 December 2026 GO needs a code: a fourth face, the same round green button with a padlock, never off; a match going on is never cut', () => {
+  // the faces: GO turns into its locked face only before a match; STOP and AGAIN stay what they are
+  assert.equal(goFace('ready'), 'go');
+  assert.equal(goFace('ready', false), 'go');
+  assert.equal(goFace('ready', true), 'locked');
+  for (const state of ['running', 'paused'] as const) assert.equal(goFace(state, true), 'stop', state);
+  for (const state of ['finished', 'stopped'] as const) assert.equal(goFace(state, true), 'again', state);
+  assert.deepEqual(CADET_WORDS.locked, { word: 'GO', label: 'GO – needs your code', checking: 'Checking your code…' });
+  const go = draw(createElement(GoButton, { face: 'go', mode: 'cards', onPress: nothing }));
+  const locked = draw(createElement(GoButton, { face: 'locked', mode: 'cards', onPress: nothing }));
+  assert.deepEqual(labels(locked), ['GO – needs your code']);
+  assert.match(locked, /title="GO – needs your code"/);
+  assert.equal(text(locked), 'GO', 'the same word');
+  assert.doesNotMatch(locked, /\sdisabled=""/, 'a press opens the code field');
+  assert.equal(locked.match(/class="([^"]*)"/)?.[1], go.match(/class="([^"]*)"/)?.[1], 'the same round green button');
+  assert.match(locked, /data-face="locked"/);
+  assert.match(locked, /<rect x="5" y="11"[^>]*><\/rect><path d="M8 11V8a4 4 0 0 1 8 0v3"/, 'a white padlock in the place of the arrow');
+  assert.doesNotMatch(locked, /M8 5\.2v13\.6/, 'no arrow');
+  // checking: GO stays GO, and says so to the pointer
+  const checking = draw(createElement(GoButton, { face: 'go', mode: 'cards', onPress: nothing, checking: true }));
+  assert.match(checking, /title="Checking your code…"/);
+  assert.match(checking, /data-face="go"/);
+  assert.doesNotMatch(go, /title=/, 'left out: as today');
+
+  // the screen: GO asks first, the run loop is handed the gate, the window opens at the code field
+  const screen = read('FireCadetSimulator.tsx');
+  assert.match(screen, /mayStart: \(\) => examples\.run === 'yes',\s*onLocked: examples\.askToRun,/);
+  assert.match(screen, /const onGo = \(\) => \{\s*if \(face === 'go'\) \{\s*\/\/[^\n]*\n\s*if \(examples\.run !== 'yes'\) \{\s*examples\.askToRun\(\);\s*return;\s*\}/);
+  assert.match(screen, /<GoButton face=\{goFace\(snapshot\.runState, examples\.run === 'no'\)\} mode=\{mode\} onPress=\{onGo\} checking=\{examples\.run === 'checking'\} \/>/);
+  assert.match(screen, /if \(examples\.runAsked === runAskedSeen\.current\) return;\s*runAskedSeen\.current = examples\.runAsked;\s*setRunNeeded\(true\);\s*setExamplesOpen\(true\);/);
+  assert.match(screen, /runNeeded=\{runNeeded\}/);
 });

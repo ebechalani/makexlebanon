@@ -7,7 +7,7 @@
 import { CODE_LOOKS_LIKE } from '../member-unlock';
 import { capital } from '../screen-words';
 import type { CodeStatus } from '../useMemberExamples';
-import type { CodeMessage, ExamplesView } from '../examples-words';
+import type { CodeMessage, ExamplesView, LinePiece } from '../examples-words';
 import { EN_TEXT } from './en';
 import { NB } from './fr-common';
 import { frPlural } from './plural';
@@ -111,9 +111,9 @@ export const FR_APP_TEXT: AppText = {
 
 /** EXAMPLES_WORDS (../examples-words.ts) in French. */
 const FR_EXAMPLES_WORDS: ExamplesWords = {
-  codeLabel: 'J’ai un code de membre',
+  codeLabel: 'J’ai un code',
   unlock: 'Débloquer',
-  membersOnly: 'Réservé aux membres',
+  needsCode: 'Il faut un code',
   loadExample: 'Charger cet exemple',
   tryAgain: 'Réessayer',
   loadingExamples: 'Chargement des exemples…',
@@ -132,7 +132,16 @@ const FR_EXAMPLES_WORDS: ExamplesWords = {
   forgetNo: 'Le garder',
   forgetYes: 'Oui, l’oublier',
   buttonHint: 'Programmes tout prêts',
-  buttonHintLocked: 'Programmes tout prêts pour les membres inscrits',
+  buttonHintLocked: 'Programmes tout prêts pour les élèves qui ont un code',
+  runNeedsCode: 'Il te faut un code pour lancer le simulateur.',
+  runNeedsCodeRest: 'Sans code, tu peux regarder le terrain, construire ton programme et lire les règles.',
+  runCannotCheck: 'Ton code ne peut pas être vérifié pour le moment, donc le simulateur ne peut pas encore se lancer.',
+  runCannotCheckRest: `Vérifie ta connexion à Internet, puis appuie sur «${NB}Réessayer${NB}».`,
+  // (the very word on the button, so that a screen reader names it as it reads: Démarrer, Relance)
+  startNeedsCode: 'Démarrer – il faut ton code',
+  restartNeedsCode: 'Relance – il faut ton code',
+  testNeedsCode: 'Tester sur plusieurs – il faut ton code',
+  checkingCode: 'Vérification de ton code…',
 };
 
 const WHAT_THEY_ARE = 'Des programmes tout prêts à exécuter, lire et modifier.';
@@ -140,18 +149,19 @@ const HOW_LOADING_WORKS = 'En charger un remplace les blocs de ton espace de tra
 
 /** examplesIntro (../examples-words.ts) in French: the same views, the same rules about what may be said. */
 function examplesIntro(view: ExamplesView, organisation: string, howLoadingWorks: string = HOW_LOADING_WORKS): string {
-  const members = `membres inscrits de ${organisation}`;
+  void organisation;
+  const students = 'élèves qui ont un code';
   switch (view) {
     case 'unlocked':
     case 'all-open':
     case 'checking-some-open':
       return `${WHAT_THEY_ARE} ${howLoadingWorks}`;
     case 'some-open':
-      return `${WHAT_THEY_ARE} ${howLoadingWorks} Ceux marqués «${NB}${FR_EXAMPLES_WORDS.membersOnly}${NB}» sont pour les ${members}.`;
+      return `${WHAT_THEY_ARE} ${howLoadingWorks} Ceux marqués «${NB}${FR_EXAMPLES_WORDS.needsCode}${NB}» sont pour les ${students}.`;
     case 'checking-saved':
-      return `Ces programmes tout prêts sont pour les ${members}.`;
+      return `Ces programmes tout prêts sont pour les ${students}.`;
     case 'locked':
-      return `Ces programmes tout prêts sont pour les ${members}${NB}: tape ton code de membre ci-dessous et ils s’ouvrent tout de suite. Tout le reste du simulateur marche sans code.`;
+      return `Ces programmes tout prêts sont pour les ${students}${NB}: tape ton code ci-dessous et ils s’ouvrent tout de suite. Sans code, tu peux regarder le terrain, construire un programme et lire les règles.`;
     case 'not-known':
       return WHAT_THEY_ARE;
   }
@@ -167,6 +177,7 @@ function waitInWords(seconds: number | undefined): string {
 
 /** codeMessage (../examples-words.ts) in French: the same cases, the same tones. */
 function codeMessage(status: CodeStatus, organisation: string, unlocked = false): CodeMessage {
+  void organisation;
   const saved = status.about === 'saved';
   const looksLike = `Un code ressemble à ${CODE_LOOKS_LIKE}.`;
   const checkTyping = `Vérifie s’il y a une faute de frappe\u00a0– un code ressemble à ${CODE_LOOKS_LIKE}.`;
@@ -174,9 +185,9 @@ function codeMessage(status: CodeStatus, organisation: string, unlocked = false)
     case 'none':
       return unlocked
         ? { tone: 'hint', rest: [looksLike, FR_EXAMPLES_WORDS.currentCodeStays] }
-        : { tone: 'hint', rest: [looksLike, `Les membres reçoivent le leur de ${organisation}.`] };
+        : { tone: 'hint', rest: ['Ton école ou ton club te donne ton code.', looksLike] };
     case 'checking':
-      return { tone: 'info', lead: saved ? 'Vérification du code de membre enregistré sur cet appareil…' : 'Vérification de ton code…', rest: [] };
+      return { tone: 'info', lead: saved ? 'Vérification du code enregistré sur cet appareil…' : FR_EXAMPLES_WORDS.checkingCode, rest: [] };
     case 'unlocked':
       return {
         tone: 'good',
@@ -187,13 +198,18 @@ function codeMessage(status: CodeStatus, organisation: string, unlocked = false)
       if (unlocked) {
         return { tone: 'bad', lead: 'Ce code n’a pas été accepté, donc rien n’a changé.', rest: [checkTyping, FR_EXAMPLES_WORDS.currentCodeStillInUse] };
       }
+      if (status.paused) return { tone: 'bad', lead: 'Ce code est en pause pour le moment.', rest: ['Ton professeur peut régler cela.', 'Ton travail est gardé.'] };
       return saved
         ? {
             tone: 'bad',
-            lead: 'Le code de membre enregistré sur cet appareil ne marche plus, donc les exemples qu’il ouvrait sont de nouveau verrouillés.',
-            rest: [`Demande un nouveau code à ${organisation}, puis tape-le ici.`],
+            lead: 'Le code enregistré sur cet appareil ne marche plus.',
+            rest: ['Chaque élève a son propre code, donné par son école ou son club.', 'Demande le tien à ton professeur, puis tape-le ici.'],
           }
-        : { tone: 'bad', lead: 'Ce code n’a pas ouvert les exemples.', rest: [checkTyping, `Si cela ne marche toujours pas, demande de l’aide à ${organisation}.`] };
+        : {
+            tone: 'bad',
+            lead: 'Ce code ne marche pas.',
+            rest: [`Vérifie qu’il n’y a pas de faute de frappe\u00a0– un code ressemble à ${CODE_LOOKS_LIKE}.`, 'S’il est juste, demande à ton professeur.'],
+          };
     case 'busy':
       return {
         tone: 'bad',
@@ -211,7 +227,7 @@ function codeMessage(status: CodeStatus, organisation: string, unlocked = false)
       return saved
         ? {
             tone: 'bad',
-            lead: 'Le site n’a pas pu être joint, donc le code de membre enregistré sur cet appareil n’a pas pu être vérifié.',
+            lead: 'Le site n’a pas pu être joint, donc le code enregistré sur cet appareil n’a pas pu être vérifié.',
             rest: [
               'Les exemples qu’il ouvre restent verrouillés jusqu’à ce qu’il soit vérifié.',
               `Vérifie ta connexion à Internet, puis appuie sur «${NB}${FR_EXAMPLES_WORDS.tryAgain}${NB}».`,
@@ -219,6 +235,17 @@ function codeMessage(status: CodeStatus, organisation: string, unlocked = false)
           }
         : { tone: 'bad', lead: 'Le site n’a pas pu être joint, donc ton code n’a pas pu être vérifié.', rest: ['Vérifie ta connexion à Internet et réessaie.'] };
   }
+}
+
+/** noCodeLine (../examples-words.ts) in French. */
+function noCodeLine(organisation: string, portal: string): LinePiece[] {
+  return [
+    { text: `Pas d’école ni de club${NB}? Écris à ` },
+    { text: organisation, link: 'organiser' },
+    { text: `. Professeur, école ou club${NB}? Inscris-toi sur le ` },
+    { text: portal, link: 'portal' },
+    { text: `${NB}: chaque élève ajouté reçoit un code.` },
+  ];
 }
 
 export const FR_PROGRAM_TEXT: ProgramText = {
@@ -241,10 +268,11 @@ export const FR_PROGRAM_TEXT: ProgramText = {
   examplesTitle: 'Exemples',
   examplesLevel: (title) => `Exemples${NB}: ${title}`,
   loadExampleLabel: (title) => `Charger l’exemple ${title}`,
-  memberCode: 'Code de membre',
+  memberCode: 'Ton code',
   forgetGroup: `Oublier ce code sur cet appareil${NB}?`,
   examplesIntro,
   codeMessage,
+  noCodeLine,
   examplesWords: FR_EXAMPLES_WORDS,
 };
 

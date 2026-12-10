@@ -135,6 +135,13 @@ export interface BatchDialogProps<S> {
   /** the student wants to watch this combination on the stage */
   onPick: (scenario: S) => void;
   onClose: () => void;
+  /**
+   * May the program run now? From 12 December 2026 running needs a code (see runGate in
+   * ./member-unlock.ts). false: "Run" starts nothing and calls `onLocked` instead. Left out: yes.
+   */
+  mayRun?: boolean;
+  /** called instead of a run that `mayRun` refused */
+  onLocked?: () => void;
 }
 
 interface Row<S> {
@@ -207,7 +214,12 @@ export function BatchDialog<S>(props: BatchDialogProps<S>) {
     [],
   );
 
+  const { mayRun = true, onLocked } = props;
   const run = useCallback(() => {
+    if (!mayRun) {
+      onLocked?.();
+      return;
+    }
     const program = getProgram();
     if (!program) {
       setProblem(text.editorStillLoading);
@@ -259,7 +271,7 @@ export function BatchDialog<S>(props: BatchDialogProps<S>) {
       else timerRef.current = setTimeout(slice, 0);
     };
     timerRef.current = setTimeout(slice, 0);
-  }, [choice, currentScenario, game, getProgram, getSampler, kind, kinds.length, presets, random, robotConfig, seed, startPose, words, text]);
+  }, [choice, currentScenario, game, getProgram, getSampler, kind, kinds.length, mayRun, onLocked, presets, random, robotConfig, seed, startPose, words, text]);
 
   const cancel = () => {
     cancelRef.current = true;

@@ -125,6 +125,9 @@ export default function DroneSimulator() {
     kind: saved.kind,
     speed: saved.speed,
     onActiveBlocks,
+    // from 12 December 2026 a run needs a code (by hand and with blocks alike): Go asks first (see `run` in ../useMemberExamples.ts)
+    mayStart: () => examples.run === 'yes',
+    onLocked: examples.askToRun,
   });
   const touch = useMediaQuery(COARSE_POINTER);
   const finePointer = useMediaQuery(FINE_POINTER);
@@ -236,6 +239,11 @@ export default function DroneSimulator() {
     if (controls.primary === 'new-run') {
       setNote(null);
       newRun(kind);
+      return;
+    }
+    // running needs a code that is not there (yet): the Examples window opens at the code field
+    if (examples.run !== 'yes') {
+      examples.askToRun();
       return;
     }
     let program: ProgramJson | null = null;
@@ -420,6 +428,7 @@ export default function DroneSimulator() {
               onLand={() => onFlightButton('land')}
               onStop={stop}
               onRestart={onRestart}
+              runLocked={examples.run === 'yes' ? null : examples.run}
             />
             <DroneStage simRef={simRef} subscribeFrame={subscribeFrame} snapshot={snapshot} camera={camera} onCamera={setCamera} fieldWordsId={fieldWordsId} />
             <p className="drone-banner" role="status" aria-live="polite" data-tone={tone}>

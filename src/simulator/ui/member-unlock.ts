@@ -11,6 +11,7 @@
  */
 import type { ProgramJson } from '../core/types';
 import { CODE_EXAMPLE, formatCode, maskCode, normalizeCode } from '../members/code-format.mjs';
+import { RUN_LOCK_FROM } from '../members/run-lock-date';
 import { isProgramJson } from './program-file';
 import { isRecord, storageKey } from './storage';
 
@@ -147,16 +148,18 @@ export const UNLOCK_TIMEOUT_MS = 15_000;
  *
  *   examples      the server answered: `member` says whether a code was accepted, `cards` and
  *                 `levels` hold what this visitor may see, and `examples` what they may open
- *                 (with an accepted code: every card)
- *   rejected      the server says no: the code is not (or no longer) accepted
+ *                 (with an accepted code: every card). `lock`: running a simulator needs an
+ *                 accepted code (from 12 December 2026; true only when the answer says exactly that)
+ *   rejected      the server says no: the code is not (or no longer) accepted. `paused`: the code
+ *                 is known, but paused for now (its school or club is not approved, or suspended)
  *   busy          too many wrong codes came from this network; the server asks to wait
  *                 (`waitSeconds`: for how long, when the server said so)
  *   unreachable   no answer, an answer that makes no sense, or an answer about another game
  *                 than the one that was asked for - nothing is known
  */
 export type UnlockOutcome =
-  | ({ kind: 'examples'; member: boolean } & ExampleShelf)
-  | { kind: 'rejected' }
+  | ({ kind: 'examples'; member: boolean; lock: boolean } & ExampleShelf)
+  | { kind: 'rejected'; paused?: true }
   | { kind: 'busy'; waitSeconds?: number }
   | { kind: 'unreachable' };
 
@@ -167,7 +170,7 @@ export type UnlockOutcome =
  * all, so nothing is known about it. It is read like every answer that makes no sense
  * ("unreachable"), and a code that may well be right is not called wrong.
  */
-const REFUSED_CODE = new Set(['invalid-code', 'bad-request', 'too-large']);
+const REFUSED_CODE = new Set(['invalid-code', 'code-paused', 'bad-request', 'too-large']);
 
 /** Read the server's answer. Anything that is not clearly "yes" or "no" counts as "unreachable". */
 export function readUnlockAnswer(status: number, answer: unknown): UnlockOutcome {
@@ -179,11 +182,11 @@ export function readUnlockAnswer(status: number, answer: unknown): UnlockOutcome
     const examples = readList(answer.examples, readExample, (example) => cards.some((card) => card.id === example.id));
     // an accepted code opens examples: an answer that names some, of which not one can be read, is a broken answer and not a "yes"
     if (answer.member && examples.length === 0 && (answer.examples.length > 0 || answer.cards.length > 0)) return { kind: 'unreachable' };
-    return { kind: 'examples', member: answer.member, levels: levels.filter((level) => cards.some((card) => card.level === level.id)), cards, examples };
+    return { kind: 'examples', member: answer.member, lock: answer.lock === true, levels: levels.filter((level) => cards.some((card) => card.level === level.id)), cards, examples };
   }
   if (answer.ok !== false) return { kind: 'unreachable' };
   if (status === 429 || answer.reason === 'too-many-attempts') return { kind: 'busy' };
-  if (status >= 400 && status < 500 && typeof answer.reason === 'string' && REFUSED_CODE.has(answer.reason)) return { kind: 'rejected' };
+  if (status >= 400 && status < 500 && typeof answer.reason === 'string' && REFUSED_CODE.has(answer.reason)) return answer.reason === 'code-paused' ? { kind: 'rejected', paused: true } : { kind: 'rejected' };
   return { kind: 'unreachable' };
 }
 
@@ -422,4 +425,131 @@ export function codeAnswerUse(about: CodeAsked, code: string, inMemory: string |
   if (about === 'typed') return { kind: 'take', save: true };
   const change = savedCodeNow(inMemory, code);
   return change.kind === 'none' ? { kind: 'take', save: false } : { kind: 'drop', change };
+}
+
+// =============================================================================================
+// Running needs a code (from 12 December 2026)
+// =============================================================================================
+
+/**
+ * Where the browser notes that the website accepted a code on this device, and on which day:
+ * `{ "code": "FIRE-7K2M-9QXD", "on": "2026-12-12" }` (the device's own date). Written at every
+ * accepted answer that carries the lock (see noteAfterYes); taken out when that code is refused,
+ * accepted without the lock, and by "Forget this code on this device".
+ * It lets a code that was accepted here in the last ACCEPTED_DAYS days run while the website
+ * cannot be reached - and nothing else: it opens no example. (SAVED_CODE_KEY is not touched.)
+ */
+export const ACCEPTED_KEY = storageKey('simulator', 'code-accepted');
+
+/** How many days a code accepted on this device still runs while the website cannot be reached. */
+export const ACCEPTED_DAYS = 14;
+
+/** What ACCEPTED_KEY holds. */
+export interface AcceptedNote {
+  code: string;
+  /** the device's date of the last "yes": YYYY-MM-DD */
+  on: string;
+}
+
+const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function isAcceptedNote(value: unknown): value is AcceptedNote {
+  return isRecord(value) && typeof value.code === 'string' && normalizeCode(value.code) !== null && typeof value.on === 'string' && DAY_TEXT.test(value.on);
+}
+
+/** The device's date of a moment, as ACCEPTED_KEY writes it: YYYY-MM-DD. */
+export function deviceDay(now: number): string {
+  const date = new Date(now);
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+/** The note to write when the website has accepted `code` at `now`. */
+export function acceptedNote(code: string, now: number): AcceptedNote {
+  return { code: tidyCode(code) ?? code, on: deviceDay(now) };
+}
+
+/**
+ * What to do with ACCEPTED_KEY after the website said "yes" to `code`. Only a "yes" that carries
+ * the lock is noted: a "yes" before the date (or with the switch off) proves nothing about the
+ * code from the date - an old member code is accepted then and refused from the date - so it
+ * writes nothing, and takes out a note of that very code. A note of another code is left alone.
+ */
+export function noteAfterYes(
+  lock: boolean,
+  code: string,
+  now: number,
+  note: AcceptedNote | null,
+): { kind: 'write'; note: AcceptedNote } | { kind: 'remove' } | { kind: 'keep' } {
+  if (lock) return { kind: 'write', note: acceptedNote(code, now) };
+  if (note !== null && tidyCode(note.code) === tidyCode(code)) return { kind: 'remove' };
+  return { kind: 'keep' };
+}
+
+/**
+ * True when the note says that this very code was accepted on this device at most ACCEPTED_DAYS
+ * days ago (by the device's dates), and not before the day of the lock (by the device's date of
+ * RUN_LOCK_FROM): a code accepted before the date may be one that is refused from the date. A
+ * note of another code, a note from the future and no note are all "no".
+ */
+export function acceptedRecently(note: unknown, code: string | null, now: number): boolean {
+  if (code === null || !isAcceptedNote(note) || tidyCode(note.code) !== tidyCode(code)) return false;
+  if (note.on < deviceDay(RUN_LOCK_FROM)) return false;
+  const [, y, m, d] = DAY_TEXT.exec(note.on) as RegExpExecArray;
+  const then = new Date(Number(y), Number(m) - 1, Number(d)).getTime();
+  const today = new Date(now);
+  const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - then) / 86_400_000);
+  return days >= 0 && days <= ACCEPTED_DAYS;
+}
+
+/** True when the address of the page asks to see the lock before its day: `?lock=preview`. It opens nothing. */
+export function lockPreview(search: string): boolean {
+  try {
+    return new URLSearchParams(search).get('lock') === 'preview';
+  } catch {
+    return false;
+  }
+}
+
+/** What a run of the simulator may do now: start ('yes'), not without a code ('no'), or wait for the code being checked ('checking'). */
+export type RunGate = 'yes' | 'no' | 'checking';
+
+/**
+ * May a run start? (design 4.5)
+ *
+ *   - `?lock=preview` shows the lock whatever the date;
+ *   - otherwise the latest "yes" of the website says whether running needs a code (`lock`);
+ *   - when the website has not answered yet, the device's clock decides: before the date a run
+ *     starts as it always did; from the date the screen waits for the answer ('checking');
+ *   - when the website never answered (it cannot be reached), the device's clock decides too.
+ * When running needs a code: an accepted code runs; a code being checked waits; a code that
+ * could not be checked runs only when this device saw it accepted in the last ACCEPTED_DAYS days;
+ * anything else does not run.
+ */
+export function runGate(i: {
+  /** `?lock=preview` in the address */
+  preview: boolean;
+  /** the `lock` of the latest "yes" of the website; null before any */
+  lock: boolean | null;
+  /** where things stand with the code (a code whose examples are open counts as 'unlocked') */
+  phase: 'none' | 'checking' | 'unlocked' | 'rejected' | 'busy' | 'unreachable';
+  /** where things stand with what a visitor without a code gets */
+  openList: 'loading' | 'ready' | 'unreachable';
+  /** ACCEPTED_KEY holds the code in question, from the last ACCEPTED_DAYS days */
+  acceptedRecently: boolean;
+  /** the device's clock (ms) */
+  deviceNow: number;
+}): RunGate {
+  let lockOn: boolean;
+  if (i.preview) lockOn = true;
+  else if (i.lock !== null) lockOn = i.lock;
+  else if (i.deviceNow < RUN_LOCK_FROM) return 'yes';
+  else if (i.phase === 'checking' || i.openList === 'loading') return 'checking';
+  // (the website never answered: the device's clock decides)
+  else lockOn = true;
+  if (!lockOn) return 'yes';
+  if (i.phase === 'unlocked') return 'yes';
+  if (i.phase === 'checking') return 'checking';
+  if ((i.phase === 'unreachable' || i.phase === 'busy') && i.acceptedRecently) return 'yes';
+  return 'no';
 }
