@@ -231,7 +231,7 @@ describe('the words of the Examples window', () => {
     assert.equal(EXAMPLES_WORDS.checkingCode, 'Checking your code…');
     // where a code comes from, for somebody with none: two links, the organiser and the portal
     const line = noCodeLine(ORG, 'Team Portal');
-    assert.equal(line.map((piece) => piece.text).join(''), 'No school or club? Write to MakeX Lebanon. Teacher, school or club? Sign up on the Team Portal: each student you add gets a code.');
+    assert.equal(line.map((piece) => piece.text).join(''), 'No school or club? Write to MakeX Lebanon. Teacher, school or club? Sign up on the Team Portal: each student you add gets a code, and your school or club gets a class code for its other students.');
     assert.deepEqual(line.filter((piece) => piece.link).map((piece) => [piece.text, piece.link]), [[ORG, 'organiser'], ['Team Portal', 'portal']]);
     // not a word of "member" anywhere the window can say (a code comes from the school or club now)
     for (const sentence of everySentence()) assert.doesNotMatch(sentence, /member/i, `"${sentence}"`);

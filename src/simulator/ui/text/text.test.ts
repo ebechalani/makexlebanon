@@ -894,7 +894,7 @@ test('French: the words of the code from 12 December 2026 (design 5.1), in the "
   assert.equal(FR_TEXT.examplesIntro('checking-saved', 'MakeX Lebanon'), 'Ces programmes tout prêts sont pour les élèves qui ont un code.');
   assert.match(FR_TEXT.examplesIntro('some-open', 'MakeX Lebanon'), new RegExp(`Ceux marqués «${NB}Il faut un code${NB}» sont pour les élèves qui ont un code\\.$`));
   const line = FR_TEXT.noCodeLine('MakeX Lebanon', 'Team Portal');
-  assert.equal(line.map((piece) => piece.text).join(''), `Pas d’école ni de club${NB}? Écris à MakeX Lebanon. Professeur, école ou club${NB}? Inscris-toi sur le Team Portal${NB}: chaque élève ajouté reçoit un code.`);
+  assert.equal(line.map((piece) => piece.text).join(''), `Pas d’école ni de club${NB}? Écris à MakeX Lebanon. Professeur, école ou club${NB}? Inscris-toi sur le Team Portal${NB}: chaque élève ajouté reçoit un code, et ton école ou club reçoit un code de classe pour ses autres élèves.`);
   assert.deepEqual(line.filter((piece) => piece.link).map((piece) => piece.link), ['organiser', 'portal']);
   // no word of "membre" is left in the French words of the code
   for (const value of Object.values(W)) assert.doesNotMatch(value, /membre/i, value);

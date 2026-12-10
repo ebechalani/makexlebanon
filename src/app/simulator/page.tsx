@@ -177,7 +177,8 @@ function CodeBox() {
           <a href={site.portal.href} target="_blank" rel="noopener noreferrer" className={link}>
             {site.portal.label}
           </a>{' '}
-          and add your students. Each student you add gets a code.
+          and add your students. Each student you add gets a code, and your school or club gets a class code
+          for its other students.
         </p>
         <p>
           <strong className="font-semibold text-ink-900">Students:</strong> ask your teacher for your code.

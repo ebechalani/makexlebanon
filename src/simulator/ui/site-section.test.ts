@@ -2269,7 +2269,7 @@ test('Simulator page (S2): a box above the list says that running needs a code f
   const text = box.replace(/<[^>]+>/g, '');
   for (const sentence of [
     'Each student gets a personal code from their school or club. Without a code you can still look at every simulator, build programs and read the rules.',
-    'Schools and clubs: create your account on the Team Portal and add your students. Each student you add gets a code.',
+    'Schools and clubs: create your account on the Team Portal and add your students. Each student you add gets a code, and your school or club gets a class code for its other students.',
     'Students: ask your teacher for your code.',
     'No school or club? Write to MakeX Lebanon on WhatsApp.',
   ]) {

@@ -244,7 +244,7 @@ function noCodeLine(organisation: string, portal: string): LinePiece[] {
     { text: organisation, link: 'organiser' },
     { text: `. Professeur, école ou club${NB}? Inscris-toi sur le ` },
     { text: portal, link: 'portal' },
-    { text: `${NB}: chaque élève ajouté reçoit un code.` },
+    { text: `${NB}: chaque élève ajouté reçoit un code, et ton école ou club reçoit un code de classe pour ses autres élèves.` },
   ];
 }
 
