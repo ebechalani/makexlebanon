@@ -211,8 +211,8 @@ navigation menu.
 ### `content/seasons.ts`
 
 Seasons, categories, age ranges, descriptions, which categories have an official printed map
-(`hasMap`: the six Season 2026 categories, whose maps the field map shop sells at a reduced
-price), downloadable rules, the international events list, and the training tracks.
+(`hasMap`: the six Season 2026 categories, whose maps the field map shop sells), downloadable
+rules, the international events list, and the training tracks.
 
 To add next year's season, copy the `2026` block, change the year, slug, title and categories,
 and move it to the top of the `seasons` array. Then create matching folders under
@@ -238,10 +238,11 @@ simulator (Robot en fête 2027)").
 
 ### `content/shop.ts`
 
-The field map shop: the seasons whose maps are on sale (Season 2027, and Season 2026 at a reduced
-price) with their map prices, the frame price, the maps (and, once the organiser confirms them,
-their sizes, game items and frames), and every word of the shop and of its WhatsApp message. See
-"The field map shop (/shop)".
+The field map shop: the seasons whose maps are on sale (Season 2027 and Season 2026) with their map
+prices, the frame price, the maps (with the price of a map that has one of its own, the mark of a
+map whose price the organiser gives, and, once the organiser confirms them, their sizes, game items
+and frames), and every word of the shop and of its WhatsApp message. See "The field map shop
+(/shop)".
 
 ---
 
@@ -303,10 +304,78 @@ On 2026-12-04 the organiser added: "les cartes 2026 existent pour un prix reduit
 maps exist at a reduced price of $35), and answered three questions: all six maps that `/kits`
 lists for Season 2026 are sold; the $35 includes the game items, as for the 2027 maps; and a frame
 is $15 more per map for them too. So `/shop` also sells the six Season 2026 maps — SportsWonderland,
-Smart Logistics, Locker Room, Football, Code Courier and Signal Rise — at **$35 per map with its
-game items, and $15 more per map with a frame** ($50 with a frame). They are in a second part of
-the page, "Season 2026 maps at a reduced price" (`#season-2026`), after the four 2027 maps and
-before the notice. One order, and one WhatsApp message, can hold maps of both seasons.
+Smart Logistics, Locker Room, Football, Code Courier and Signal Rise — each with its game items.
+They are in a second part of the page, "Season 2026 maps" (`#season-2026`), after the four 2027
+maps and before the notice. One order, and one WhatsApp message, can hold maps of both seasons.
+
+On 2026-12-09 the organiser asked: "adjust the price of soccer which is 50$ without the frame.
+price of code courrier and signal rise should not be mentionned put it as the organiser". So today
+SportsWonderland, Smart Logistics and Locker Room are **$35 per map** ($50 with a frame), Football
+(the organiser's "soccer") is **$50 per map** ($65 with a frame), and Code Courier and Signal Rise
+show **no price**: "Price from the organiser" stands where a price would, and the organiser gives
+the price of the map, and of its frame, on WhatsApp when confirming the order. Both maps can still
+be ordered, with or without a frame.
+
+**How the prices work.** Three things in `content/shop.ts` give a map its price:
+
+- **The price of its season:** `mapPrice` in `shop.seasons` ($60 for Season 2027, $35 for Season
+  2026). A map has it unless it says otherwise.
+- **A price of its own:** `price` on the map in `shopProducts`, in place of the price of its season.
+  Football has `price: 50`.
+- **The organiser's price:** `priceFromOrganiser: true` on the map (Code Courier, Signal Rise). The
+  map then has no price at all in the shop (`price` is `null` on the map the pages use, never 0).
+
+A frame is `shop.framePrice` ($15) more per map, for every map with a price. For a map at the
+organiser's price the shop gives no frame price either: the organiser gives it with the price of the
+map (Q10 below).
+
+No page, button, label, order line, total or message shows a dollar amount for a map at the
+organiser's price, or for a frame on it:
+
+- **Its card** shows "Price from the organiser" and no "with a frame" amount; its frame line is
+  "Frame (optional): MakeX Lebanon (the organiser) gives you the price of the map and of its
+  frame." (the site's name, handed in by the page); its buttons are
+  "Add map" and "Add map with frame", and their labels for screen readers end with "price from the
+  organiser".
+- **Its line in "Your order"** shows "Price from the organiser" where the amount would stand, and
+  no "(+$15 each)" beside its frames.
+- **The total counts the priced lines only**, their maps and their frames; the counts of maps and
+  frames count every line. So a total has three forms: "$195"; "$115 + price from the organiser";
+  "Price from the organiser". With a map at the organiser's price in the order, a sentence under the
+  total names it, and names the organiser once: "On WhatsApp, MakeX Lebanon (the organiser) gives
+  you the price of the Code Courier map, with or without a frame. This price is not in the total."
+  (with both maps: "… of the Code Courier and
+  Signal Rise maps, with or without a frame. These prices are not in the total.")
+- **The phone bar and the screen reader announcements** use the same three forms ("3 maps, 1 frame
+  · $115 + price from the organiser").
+- **The message** writes "(price from the organiser)" in place of the amount of such a line, and its
+  total is "*Total: $115 + price from the organiser for 2 maps*" (the number of maps at the
+  organiser's price) or "*Total: price from the organiser*".
+
+One function words every amount (`amountWords` in `content/shop.ts`, `shopText.amount`): the cards,
+the order, the phone bar, the announcements and the message all take their words from it.
+
+The sentences about a season's prices are built from its maps, so they follow the data:
+
+- While every map of a season has the price of its season, the sentences give that one price, as
+  for Season 2027: "$60 per map with the game items, $15 more per map with a frame". An older
+  season with one price is then "at a reduced price" in its heading and its sentences.
+- Else (Season 2026 today) no sentence gives one price for the season, and none says "reduced
+  price". The lead of its part of `/shop` names the maps by price, lowest first, then "For these
+  four maps, a frame is $15 more per map.", then the maps at the organiser's price. `/kits` and
+  `/season/2026` name the maps at the organiser's price first: "The organiser gives the price of
+  the Code Courier and Signal Rise maps, with or without a frame. The other four cost $35 or $50 per
+  map with the game items, and $15 more per map with a frame." `/contact` says the same in its own
+  words: "Our field map shop sells the Season 2027 field maps at $60 per map and the six Season 2026
+  field maps. Four of the Season 2026 maps cost $35 or $50 per map. For the Season 2027 maps and
+  these four Season 2026 maps, a frame is $15 more per map. The organiser gives the price of the
+  Code Courier and Signal Rise maps, with or without a frame. …". The
+  description of `/shop` for search engines names the season and its number of missions without a
+  price.
+- While the organiser gives the price of at least one map, no sentence about all the maps gives a
+  frame price: the first step of `/shop` and its description say "with or without a frame" where
+  they said "A frame is $15 more per map.", and a sentence that gives the frame price names the
+  maps it is for.
 
 **Where it is linked from:** the Training dropdown of the menu and the phone menu ("Field map
 shop", `shopLink` in `content/site.ts`); the footer, after Training; a "Season 2027 field maps"
@@ -318,7 +387,7 @@ maps" on `/season/2026`, and from the second link of the `/contact` card. On `/s
 link "See the Season 2026 maps", beside the "Season 2027 maps" heading, jumps there.
 
 **No link to /shop is fetched ahead.** Next.js fetches the page behind a link as soon as the link
-is in view (or under the pointer), and for `/shop` that also loads the shop's script, about 10 KB
+is in view (or under the pointer), and for `/shop` that also loads the shop's script, about 11 KB
 compressed, on the page that shows the link: through the menu, on every page. So every link to
 `/shop` or to `/shop#season-2026` has `prefetch={false}`: `shopLink.prefetch` in `content/site.ts`
 (the menu, the phone menu, the footer and both links of the field-map card of `/contact`), the
@@ -331,8 +400,8 @@ link (`#season-2026`), not a Next.js link, so it fetches nothing. A new link to 
 
 | File | What it holds |
 | --- | --- |
-| `content/shop.ts` | The seasons on sale with their map prices, the frame price, the limits, the maps (ids, seasons, categories, short names, pictures; sizes, game items and frames once confirmed), the checks of that data (`checkShopData()`), what a card says about its map (`cardLines()`), and every word of the shop and of its message (`shopText`) |
-| `src/shop/cart.ts` | The logic, with no React: the order's lines and totals, the saved order, cleaning and checking the buyer's details, the message and the WhatsApp link |
+| `content/shop.ts` | The seasons on sale with their map prices, the frame price, the limits, the maps (ids, seasons, categories, short names, pictures; a price of its own or the organiser's price; sizes, game items and frames once confirmed), the checks of that data (`checkShopData()`), what a card says about its map (`cardLines()`), and every word of the shop and of its message (`shopText`) |
+| `src/shop/cart.ts` | The logic, with no React: the order's lines and totals (a line at the organiser's price has no amount, and the total leaves it out), the saved order, cleaning and checking the buyer's details, the message and the WhatsApp link |
 | `src/shop/focus.ts` | Where the focus goes after "Continue: your details", "See your order" and "See the Season 2026 maps": to the heading of the part, once the browser has scrolled to it |
 | `src/shop/order-store.ts` | The order as one store that the page's parts in the browser share (`useOrder()`), kept in the tab's session storage |
 | `src/shop/*.tsx` | The parts of the page: `ShopCard` and `ShopMapsTeaser` are drawn on the server; `AddButtons`, `CardFeedback`, `OrderLines`, `OrderDetails`, `PhoneBar`, `LiveRegion`, `JumpLink` and `FocusOnArrival` run in the browser |
@@ -364,16 +433,28 @@ map has a short `name`, the end of its category's name ("Locker Room"; the build
 title is "Locker Room field map" on the card, in the order and in the message, and the card's line
 "For the Capelli Starter — Locker Room category." keeps the full name. The 2027 pictures are the
 simulators' mats (`picture: 'mat'`, `public/simulator/<map>/mat.webp`), shown resized. The 2026
-maps have no picture, so their cards have no picture block and no watermark: six cards alike, no
-hint that one map differs.
+maps have no picture, so their cards have no picture block and no watermark, all six alike in
+that.
 
 **What to change, and where:**
 
-- **A price:** a season's `mapPrice` in `shop.seasons`, or `framePrice` (`content/shop.ts`), in
-  whole US dollars. Every text, total and message follows, and an order already in a buyer's tab
-  shows the new price (an order keeps no prices). An older season must cost less than the newest
-  one: the build checks it. The shop's tests pin today's prices (`src/shop/*.test.ts`): change
-  them in the same commit.
+- **A price** (see "How the prices work" above; all in `content/shop.ts`, in whole US dollars):
+  - **Of a season, or of the frame:** the season's `mapPrice` in `shop.seasons`, or `framePrice`.
+    The map price of an older season must be below the newest season's: the build checks it.
+  - **Of Football:** its `price` on the line of `2026-football` in `shopProducts` (`price: 50`).
+    Without `price`, Football has the price of its season again.
+  - **To give Code Courier or Signal Rise a price:** on its line in `shopProducts`, write
+    `price: <dollars>` in place of `priceFromOrganiser: true` (or just delete `priceFromOrganiser:
+    true` for the price of its season, $35). That one line is the whole change: its card, its
+    buttons, its order line, the totals, the message and the sentences of `/shop`, `/kits`,
+    `/season/2026` and `/contact` then show its price, and a frame at $15 more.
+  - **To put another map at the organiser's price:** write `priceFromOrganiser: true` on its line,
+    and take its `price` away if it has one. A map cannot have both: the build refuses it, as it
+    refuses a price that is not a whole number of dollars above 0.
+
+  Every text, total and message follows, and an order already in a buyer's tab shows the new
+  prices (an order keeps no prices). The shop's tests pin today's prices and sentences
+  (`src/shop/*.test.ts`): change them in the same commit.
 - **A map's size, game items or frame:** only once the organiser has confirmed them; see "Details
   to add when the organiser confirms them" below.
 - **Any other word:** `shopText`, in the same file.
@@ -381,16 +462,16 @@ hint that one map differs.
   its maps first in `shopProducts`, each with a **new** id, its `season` and the slugs of the
   categories that play it (`picture: 'mat'` needs their `simulator.mat` in `content/seasons.ts`).
   Each season's maps stay together, the newest season first: the order panel and the message list
-  the maps in that order, and the build checks it. Every season after the first is sold at a
-  reduced price: it gets its own part of `/shop`, its own section on `/kits`, and the "Official
-  field maps" of `/season/<year>` leads to its part. The season that was first (2027) keeps its
+  the maps in that order, and the build checks it. Every season after the first is an older
+  season: it gets its own part of `/shop`, its own section on `/kits`, and the "Official field
+  maps" of `/season/<year>` leads to its part. The season that was first (2027) keeps its
   maps and their ids: never rename an id, because an order kept in a buyer's tab names its maps by
   it (and Fire Rescue stays one map for Fire Rescue Junior and Fire Rescue Senior). Set
   `hasMap: true` on its categories that have a map in the shop, so that `/kits` and
   `/season/<year>` list them, and in the same commit change the `hasMap` pins in
   `src/simulator/ui/site-section.test.ts` and the comment of `hasMap` in `content/seasons.ts`.
-  The shop's tests check that the maps of Season 2026, which came into the shop at a reduced
-  price, are exactly its `hasMap` categories, one map each, in their order, with the ids
+  The shop's tests check that the maps of Season 2026, which came into the shop as an older
+  season, are exactly its `hasMap` categories, one map each, in their order, with the ids
   `2026-<slug>` (`src/shop/cart.test.ts` runs that check for every season after the first): the
   2027 maps do not fit it, so limit it to Season 2026. An order saved before a new season was put
   first is dropped when the page reads it.
@@ -416,11 +497,12 @@ hint that one map differs.
 and frames), so it survives a reload, a visit to another page of the site and the trip to WhatsApp
 and back, and it is gone when the tab is closed. The saved season is the newest season on sale,
 whatever the seasons of the maps in the order (their ids tell them apart), so an order kept from
-before the 2026 maps loads unchanged. Prices and titles are not stored, and neither are the
-buyer's details: the name, school, city and note live only in the page, and "Start a new order"
-clears them. The buyer's details travel in the wa.me address: WhatsApp receives them when it opens
-in a browser, and the browser history keeps them. Start a new order does not clear the browser
-history; on a shared computer, use a private window.
+before the 2026 maps loads unchanged. Prices and titles are not stored (so an order kept from
+before the prices of 2026-12-09 loads with all its lines, and shows today's prices and "Price from
+the organiser"), and neither are the buyer's details: the name, school, city and note live only
+in the page, and "Start a new order" clears them. The buyer's details travel in the wa.me address:
+WhatsApp receives them when it opens in a browser, and the browser history keeps them. Start a new
+order does not clear the browser history; on a shared computer, use a private window.
 
 **Limits:** up to 99 of one map in an order (and as many frames); the name 60 characters (at least
 2), the school 80, the city 40, the note 160. When the link is longer than 1,900 characters
@@ -437,13 +519,18 @@ first line names the season of the order, or both seasons ("*Field map order (Se
 2026)*"). Then come a numbered line per map with its maps, frames and amount (in an order of both
 seasons, each season's lines come under "Season 2027:" or "Season 2026:"), the total, the buyer's
 details, the line "I accept that the maps must not be copied or printed (all rights reserved).",
-and a request to confirm the order and say how to pay and how to get the maps. The tests pin five
-examples word for word (the golden messages in `src/shop/cart.test.ts`: a 2027 order, a 2026
-order, an order of both seasons with a note of two lines, the smallest order, and one whose details
-are cleaned). "Show the WhatsApp message" shows it on the page exactly as the link carries it,
+and a request to confirm the order and say how to pay and how to get the maps. A line of a map at
+the organiser's price ends with "(price from the organiser)" in place of its amount, and the total
+then counts the other lines: "*Total: $115 + price from the organiser for 2 maps* (4 maps, 2
+frames)", or "*Total: price from the organiser* (2 maps, 1 frame)" when no line has an amount. The
+tests pin seven examples word for word (the golden messages in `src/shop/cart.test.ts`: a 2027
+order, a 2026 order, the smallest order, one whose details are cleaned, Football alone, an order of
+both seasons with Football, Code Courier and a note of two lines, and an order of Code Courier and
+Signal Rise only). "Show the WhatsApp message" shows it on the page exactly as the link carries it,
 under the line "In WhatsApp, the words between two * signs show in bold.". **The buyer can change
 the message in WhatsApp before pressing Send**, so check every order's lines and total against the
-prices before confirming it.
+prices before confirming it, and give the price of the maps at the organiser's price, and of their
+frames, in the reply.
 
 As the organiser asked ("Add all right reserved restriction of duplicating or printing the map"),
 and in the organiser's terms, copying and printing, the shop shows an "All rights reserved" notice
@@ -453,17 +540,16 @@ under the maps:
 > printing a map, in whole or in part, is not allowed without written permission from MakeX
 > Lebanon.
 
-MakeX Lebanon made every map sold in the shop, Code Courier and Signal Rise included, and owns their
-copyright. For Code Courier and Signal Rise, the organiser answered on 2026-12-04: "yes makex
-lebanon is the owner of these maps", and the organiser made them (Q6). So one notice covers them
-all: `rightsNotice` in `content/shop.ts` takes only the year (of the build) and the owner (the
-site's name), as the footer has them, and the shop's tests check that it names no other owner. The
-shop also shows a light "© MakeX Lebanon" watermark on each picture (white letters with a thin dark
-edge, so that it shows on white, on black lines and on colours; drawn in CSS: the image files are
-unchanged), the line "By sending your order, you accept that the maps must not be copied or
-printed." by the WhatsApp button, and the buyer's line in the message. The watermark is drawn over
-the pictures only: the full-size mats stay public, because the simulators load them. A card with no
-picture has no watermark.
+MakeX Lebanon owns every map sold in the shop, Code Courier and Signal Rise included. For Code
+Courier and Signal Rise, the organiser answered on 2026-12-04: "yes makex lebanon is the owner of
+these maps", and the organiser made them (Q6). So one notice covers them all: `rightsNotice` in
+`content/shop.ts` takes only the year (of the build) and the owner (the site's name), as the footer
+has them, and the shop's tests check that it names no other owner. The shop also shows a light "©
+MakeX Lebanon" watermark on each picture (white letters with a thin dark edge, so that it shows on
+white, on black lines and on colours; drawn in CSS: the image files are unchanged), the line "By
+sending your order, you accept that the maps must not be copied or printed." by the WhatsApp button,
+and the buyer's line in the message. The watermark is drawn over the pictures only: the full-size
+mats stay public, because the simulators load them. A card with no picture has no watermark.
 
 **Why there is no "Shop" item at the top of the menu.** The header must stay on one line (see "If
 you change the site header"). At 1024 px, where the desktop menu starts, today's eight items leave
@@ -472,18 +558,21 @@ So the shop is a line of the Training dropdown, next to "Competition kits".
 
 ### Details to add when the organiser confirms them
 
-The shop is open with what the organiser said: $60 per Season 2027 map and $35 per Season 2026
-map, each with its game items, and $15 more per map for a frame. A card says nothing more about
-its map until the organiser confirms it: for now each card says "The printed map with its game
-items." and "Frame (optional): $15 more per map.". Each detail below is a change of data in
-`content/shop.ts`, on the map's entry in `shopProducts`; the drafts of the 2027 maps, which are not
-confirmed, are in the comment above `shopProducts`. The same details are needed for the six Season
-2026 maps, and none of these details is confirmed yet. The same comment has drafts for two of the
-maps: Locker Room (its print file, 1235 × 1235 mm, and the items of the rules its simulator
+The shop is open with what the organiser said: $60 per Season 2027 map; $35 per Season 2026 map,
+but $50 for Football and the organiser's price for Code Courier and Signal Rise; each map with its
+game items, and $15 more per map for a frame (for Code Courier and Signal Rise the organiser gives
+the frame price too: Q10). A card says nothing more about its map until the
+organiser confirms it: for now each card says "The printed map with its game items." and "Frame
+(optional): $15 more per map." (for Code Courier and Signal Rise: "Frame (optional): MakeX Lebanon
+(the organiser) gives you the price of the map and of its frame."). Each detail below is a change of
+data in `content/shop.ts`, on the map's entry in `shopProducts`; the drafts of the 2027 maps, which
+are not confirmed, are in the comment above `shopProducts`. The same details are needed for the six
+Season 2026 maps, and none of these details is confirmed yet. The same comment has drafts for two of
+the maps: Locker Room (its print file, 1235 × 1235 mm, and the items of the rules its simulator
 follows) and Signal Rise (its rules guide makes the arena of a map and a frame, 2335 × 2335 mm
-inside the frame: ask whether the frame sold for $15 is that frame). When you add one, change the
-cards that the shop's tests pin (`src/shop/cart.test.ts`, `src/shop/shop-site.test.ts`) in the same
-commit.
+inside the frame: ask whether the frame sold with this map is that frame). When you add one, change
+the cards that the shop's tests pin (`src/shop/cart.test.ts`, `src/shop/shop-site.test.ts`) in the
+same commit.
 
 - **The size of each map:** set `size`, for example `size: '1.25 × 1.25 m'`. The card gains the
   line "Printed map, 1.25 × 1.25 m". The drafts are the sizes of the print files named in each
@@ -494,7 +583,8 @@ commit.
   towers and 4 buckets." The drafts are the items of the rules the simulators follow.
 - **What the frame is:** set `frameText` on each map, for example `frameText: 'the wooden border
   that goes around the map.'`. The line "Frame (optional): $15 more per map." becomes "Frame
-  (optional, $15 more per map): the wooden border that goes around the map." Ask at the same time
+  (optional, $15 more per map): the wooden border that goes around the map." (for a map at the
+  organiser's price: "Frame (optional, price from the organiser): …"). Ask at the same time
   whether Fire Chief's wooden walls are all part of its game items, or whether its outer wall is
   the frame.
 
@@ -504,8 +594,10 @@ Other questions for the organiser (none of them keeps the shop closed):
   organiser confirms the order, explains how to pay and agrees delivery or pick-up on WhatsApp,
   and the message asks "how I can get the maps". Is that right?
 - **Q2. The 2026 maps.** Answered on 2026-12-04: all six Season 2026 maps are sold at $35 with
-  their game items, and the frame is $15 more. They are in the shop's Season 2026 part; `/kits`,
-  `/season/2026` and `/contact` lead there. Older maps: email or call us.
+  their game items, and the frame is $15 more. Changed on 2026-12-09: Football is $50 without a
+  frame, and the price of Code Courier and Signal Rise is not shown: the organiser gives it. They
+  are in the shop's Season 2026 part; `/kits`, `/season/2026` and `/contact` lead there. Older
+  maps: email or call us.
 - **Q3. Fire Chief's platform.** "mBot2" is still to confirm in `content/seasons.ts` (see "Things
   left to fill in"), and its card shows it.
 - **Q4. The two sentences that replaced "revealed soon".** The Season 2027 introduction and the
@@ -530,6 +622,13 @@ Other questions for the organiser (none of them keeps the shop closed):
   show, given to both maps of a row at the same time (see "A picture for a Season 2026 map" above).
 - **Q9. Until when are the 2026 maps sold?** Taking them off is a change of data: see "Taking a
   season off" above.
+- **Q10. A frame on a Code Courier or Signal Rise map.** Is it also $15 more, and may the site say
+  so? Until the answer, the site shows no amount for it: the card, the order line and the message
+  say that the organiser gives the price of the map and of its frame, and the first step of `/shop`
+  and its description give no frame price. If the answer is yes, showing a frame price on a map
+  without a map price is a change of code, not of data: the frame line of the card
+  (`shopText.card`), the line and the total of the order (`lineTotal()` in `src/shop/cart.ts`) and
+  the sentences that now say "with or without a frame".
 
 ---
 
@@ -4599,7 +4698,7 @@ old page's headings, text, downloads, outbound links and embedded media.
 Dhabi" newsletter; the printable brochure; all seven videos (`/media`); the eleven workshops and
 launches (`/workshops`); the competition-kit descriptions (`/kits`); the field-map order list
 including mission type (the WhatsApp ordering link is replaced by the field map shop, which sells
-the Season 2027 maps and, at a reduced price, the Season 2026 maps); the referee/volunteer sign-up;
+the Season 2027 and Season 2026 maps); the referee/volunteer sign-up;
 and all four social accounts (Facebook, Instagram, YouTube, TikTok).
 
 **Deliberately dropped** — these were faults on the old site, not content:
@@ -4673,9 +4772,11 @@ These are marked with `TODO` or `NOTE` comments in `content/seasons.ts`:
   simulator does until it is answered: see "Questions for the organiser" in "The Drone simulator".
 - **The field map shop — details to add when the organiser confirms them.** The size and the game
   items of each map and what the frame is, for the 2027 and the 2026 maps (until then the cards say
-  only what the organiser said: the game items come with each map, and a frame is $15 more), five
-  questions (delivery, Fire Chief's platform, the two sentences that replaced "revealed soon",
-  pictures of the 2026 maps, and until when they are sold) and a try on real devices. None of them
+  only what the organiser said: the game items come with each map, and a frame is $15 more, but the
+  organiser gives the price of Code Courier and Signal Rise and of their frames), six questions
+  (delivery, Fire Chief's platform, the two sentences that replaced "revealed soon", pictures of the
+  2026 maps, until when they are sold, and whether a frame on Code Courier or Signal Rise is also
+  $15) and a try on real devices. None of them
   keeps the shop closed: see "Details to add when the organiser confirms them" in "The field map
   shop (/shop)".
 - **Training tracks** — four of the seven are marked `coming-soon`. Write the content, then
