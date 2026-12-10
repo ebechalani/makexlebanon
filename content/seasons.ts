@@ -97,8 +97,10 @@ export const seasons: Season[] = [
       // written. They describe one robot in a maze.
       'from a cadet’s very first mission plan to a robot that finds the fire on its own, in a maze that can change between rounds. ' +
       // (it said "...; missions, fields and rules will be revealed soon." until the field map shop
-      // opened: the maps are on sale, the rules are not out yet)
-      'The categories are announced below. Their field maps are in our field map shop; the rules will follow.',
+      // opened, and then "...; the rules will follow." until the beta version of the rules was
+      // published, on 9 December 2026: the `downloads` of the five categories below)
+      'The categories are announced below. Their field maps are in our field map shop. ' +
+      'The beta version of their rules is on each category page; the rules may still change.',
     categories: [
       {
         slug: 'fire-cadet',
@@ -107,9 +109,14 @@ export const seasons: Season[] = [
         platform: 'mTiny',
         summary:
           'The city’s first alarm rings for its youngest heroes. Every rescue starts with a plan.',
-        // (no `menuName`: "Fire Cadet" is short. No `downloads`: no rules file is published for this
-        // category yet - the simulator's Rules window tells the rules. See "The Fire Cadet simulator"
-        // in the README.)
+        // (the rules file is from the organiser's public folder of Season 2027: the beta version of
+        // 9 December 2026, with the beta mark on every page. It is a newer version than the one the
+        // simulator follows. See "Rules, scoresheets and other downloads" and "The Fire Cadet
+        // simulator" in the README.)
+        downloads: [
+          { label: 'Fire Cadet Rules (beta version)', href: '/downloads/2027-fire-cadet-rules.pdf', kind: 'rules' },
+        ],
+        // (no `menuName`: "Fire Cadet" is short)
         simulator: {
           href: '/simulator/fire-cadet',
           summary:
@@ -124,11 +131,27 @@ export const seasons: Season[] = [
         ageRange: '8–10 years',
         platform: 'mBot2',
         summary: 'The robot rolls out on its own. Same city — higher stakes.',
-        // (no `menuName`: "Fire Fighter" is short. No `downloads`: the rules file is not published
-        // here - its scoring is "Proposed scoring for organizer review", and the organiser has not
-        // said yet whether the website may publish it; the simulator's Rules window tells the rules.
-        // The ages stay 8–10, as the rules say and the organiser confirmed. "As the rules propose":
-        // the simulator plays that proposed scoring. See "The Fire Fighter simulator" in the README.)
+        // (the rules file is from the organiser's public folder of Season 2027: the beta version of
+        // 9 December 2026, with the beta mark on every page. It is the file the simulator follows.
+        // See "Rules, scoresheets and other downloads" and "The Fire Fighter simulator" in the README.)
+        downloads: [
+          {
+            label: 'Fire Fighter Rules (beta version)',
+            href: '/downloads/2027-fire-fighter-rules.pdf',
+            kind: 'rules',
+            // (the file is the organiser's own text and is not changed here. It gives no match time,
+            // and it puts M, A, K and E "at the four corner destinations, one per corner" without
+            // saying which letter stands where; the organiser's answers of 20 November 2026 say both,
+            // which is how the simulator plays. Take this note away when the file says it itself.)
+            note:
+              'After this file was written, the organiser decided that a match lasts 3 minutes, and that the ' +
+              'towers always stand in the same places: M at the school (bottom left), A at the hospital (bottom ' +
+              'right), K at the bakery (top right), E at the park (top left), and X at the hydrant in the middle.',
+          },
+        ],
+        // (no `menuName`: "Fire Fighter" is short. The ages stay 8–10, as the rules say and the
+        // organiser confirmed. "As the rules propose": the file calls its scoring "Proposed scoring for
+        // organizer review", and the simulator plays that proposed scoring.)
         simulator: {
           href: '/simulator/fire-fighter',
           summary:
@@ -144,11 +167,14 @@ export const seasons: Season[] = [
       // TO CONFIRM WITH THE ORGANISER - the two `summary` teasers are NOT the organiser's words:
       // they say what is drawn, and Senior keeps the old teaser of Fire Rescue after that ("Nothing
       // goes as planned ..."), which was written for a category in which everything was drawn.
-      // Two questions about them are open (README, "Things left to fill in"): Junior's teaser names
-      // "the rule book" while the season says its rules "will follow" - our assumption is
-      // that "everything else at its place" means where the Fire Rescue rules the simulator follows
-      // draw it (every person in square 1 of its building); and "drawn" means drawn by lot, which a
+      // Junior's teaser names "the rule book": that is the rules file of its `downloads`, which says
+      // where everything else stands ("always in the left white dashed square (A1, B1, C1 and D1)",
+      // each person in the colour of its building) - as the simulator plays it. One question about
+      // the teasers is open (README, "Things left to fill in"): "drawn" means drawn by lot, which a
       // student who reads English as a second language may take for "drawn with a pencil".
+      // The two rules files are from the organiser's public folder of Season 2027: the beta version
+      // of 9 December 2026, with the beta mark on every page (README, "Rules, scoresheets and other
+      // downloads").
       // Both play the Fire Rescue field. Both cards show its picture: the one the Fire Rescue game
       // itself shows, in public/simulator/fire-rescue/ (no copy of it per page).
       {
@@ -157,6 +183,9 @@ export const seasons: Season[] = [
         ageRange: '10–12 years',
         platform: 'mBot2',
         summary: 'Only the water buckets are drawn. Everything else stands where the rule book shows it.',
+        downloads: [
+          { label: 'Fire Rescue Junior Rules (beta version)', href: '/downloads/2027-fire-rescue-junior-rules.pdf', kind: 'rules' },
+        ],
         simulator: {
           href: '/simulator/fire-rescue-junior',
           summary:
@@ -173,6 +202,9 @@ export const seasons: Season[] = [
         ageRange: '13–15 years',
         platform: 'mBot2',
         summary: 'Everything is drawn: the buckets, the people and where they stand. Nothing goes as planned. Sense the situation, decide, adapt.',
+        downloads: [
+          { label: 'Fire Rescue Senior Rules (beta version)', href: '/downloads/2027-fire-rescue-senior-rules.pdf', kind: 'rules' },
+        ],
         simulator: {
           href: '/simulator/fire-rescue-senior',
           summary:
@@ -200,6 +232,24 @@ export const seasons: Season[] = [
         // the two old strings back here and the old half-sentence back into `intro` above.
         platform: 'mBot2',
         summary: 'One robot, on its own. A maze that can change between rounds. Find the fire.',
+        // (the rules file is the organiser's draft, from the organiser's public folder of Season
+        // 2027: the beta version of 9 December 2026, with the beta mark on every page. See "Rules,
+        // scoresheets and other downloads" and "The Fire Chief simulator" in the README.)
+        downloads: [
+          {
+            label: 'Fire Chief Rules (beta version)',
+            href: '/downloads/2027-fire-chief-rules.pdf',
+            kind: 'rules',
+            // (the file is the organiser's own text and is not changed here. It asks for a flame
+            // sensor that finds an infrared target, and gives no number of walls; the organiser
+            // decided the three things of the note after it, which is how the simulator plays. Take
+            // this note away when the file says it itself.)
+            note:
+              'Decided by the organiser since this draft: the robot finds the fire with a colour sensor that looks ' +
+              'forward, not the flame sensor the draft asks for; the fire target is red; and a competition maze has ' +
+              '13 or 16 inner walls.',
+          },
+        ],
         simulator: {
           href: '/simulator/fire-chief',
           summary:

@@ -753,9 +753,10 @@ test('site: the category of Season 2026 has its simulator - the Simulator page l
   );
   for (const color of ['red', 'green'] as const) assert.match(pickupZone(color).name, /^the (red|green) square in the maze$/, color);
   for (const color of TOKEN_COLORS) assert.match(targetOf(color).name, /rectangle at the top/, color);
-  // ... no other download of the website has a note, and the category page draws one only where there is one, tied to its link
+  // ... the only other downloads of the website with a note are two of the Season 2027 rules (beta version: the test
+  // "Season 2027 rules" in site-section.test.ts), and the category page draws one only where there is one, tied to its link
   const notes = seasons.flatMap((season) => season.categories.flatMap((c) => (c.downloads ?? []).filter((d) => d.note !== undefined).map((d) => d.href)));
-  assert.deepEqual(notes, ['/downloads/capelli-starter-locker-room-rules.pdf']);
+  assert.deepEqual(notes, ['/downloads/2027-fire-fighter-rules.pdf', '/downloads/2027-fire-chief-rules.pdf', '/downloads/capelli-starter-locker-room-rules.pdf']);
   const categoryPage = code(read('../../../app/season/[year]/[category]/page.tsx'));
   assert.match(categoryPage, /const noteId = item\.note \? `download-note-\$\{group\.kind\}-\$\{index\}` : undefined;/);
   assert.match(categoryPage, /aria-describedby=\{noteId\}/);

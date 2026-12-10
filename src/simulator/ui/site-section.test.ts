@@ -1019,7 +1019,7 @@ test('Simulator page: eight simulators - Season 2027 (Fire Cadet, Fire Fighter, 
   ]);
 });
 
-test('Fire Cadet: the first category of Season 2027 has a simulator (the mTiny), no shorter menu name, and no download', async () => {
+test('Fire Cadet: the first category of Season 2027 has a simulator (the mTiny), no shorter menu name, and one download - the beta version of its rules', async () => {
   const season2027 = seasons.find((season) => season.year === 2027);
   const cadet = season2027?.categories.find((category) => category.slug === 'fire-cadet');
   assert.ok(cadet);
@@ -1032,9 +1032,11 @@ test('Fire Cadet: the first category of Season 2027 has a simulator (the mTiny),
       'Fire City on the competition map. It runs in the browser: no robot and no installation needed.',
     mat: '/simulator/fire-cadet/mat.webp',
   });
-  // no rules file is published for this category yet (the Rules window of the simulator tells the rules),
-  // and the printed map is sold in the field map shop (content/shop.ts), not through `hasMap`
-  assert.equal(cadet.downloads, undefined);
+  // the beta version of the rules is its one download (all five: the test "Season 2027 rules" below), and the
+  // printed map is sold in the field map shop (content/shop.ts), not through `hasMap`
+  assert.deepEqual(cadet.downloads, [
+    { label: 'Fire Cadet Rules (beta version)', href: '/downloads/2027-fire-cadet-rules.pdf', kind: 'rules' },
+  ]);
   assert.equal(cadet.hasMap, undefined);
   // the mTiny has no line sensor: the mat has one picture only, the one that is shown
   assert.deepEqual(readdirSync(fromRoot('public/simulator/fire-cadet')), ['mat.webp']);
@@ -1043,7 +1045,7 @@ test('Fire Cadet: the first category of Season 2027 has a simulator (the mTiny),
   assert.equal(metadata.title, 'mTiny simulator — Fire Cadet');
 });
 
-test('Fire Fighter: the second category of Season 2027 has a simulator (the mBot2), no shorter menu name, and no download', async () => {
+test('Fire Fighter: the second category of Season 2027 has a simulator (the mBot2), no shorter menu name, and one download - the beta version of its rules, with a note', async () => {
   const season2027 = seasons.find((season) => season.year === 2027);
   const fighter = season2027?.categories.find((category) => category.slug === 'fire-fighter');
   assert.ok(fighter);
@@ -1060,15 +1062,28 @@ test('Fire Fighter: the second category of Season 2027 has a simulator (the mBot
       'propose. It runs in the browser: no robot and no installation needed.',
     mat: '/simulator/fire-fighter/mat.webp',
   });
-  // no rules file is published for this category: its scoring is a proposal the organiser has not confirmed, and
-  // whether the website may publish the file is still a question for the organiser (the simulator's Rules window
-  // tells the rules). The printed map is sold in the field map shop (content/shop.ts), not through `hasMap`. The
-  // source says why there is no file.
-  assert.equal(fighter.downloads, undefined);
+  // the beta version of the rules is its one download. The file is the organiser's and says neither how long a
+  // match lasts nor which letter stands where: the note under the link says what the organiser decided. The
+  // printed map is sold in the field map shop (content/shop.ts), not through `hasMap`. The source says where the
+  // file comes from, that its scoring is a proposal, and when the note can go.
+  assert.deepEqual(fighter.downloads, [
+    {
+      label: 'Fire Fighter Rules (beta version)',
+      href: '/downloads/2027-fire-fighter-rules.pdf',
+      kind: 'rules',
+      note:
+        'After this file was written, the organiser decided that a match lasts 3 minutes, and that the towers always ' +
+        'stand in the same places: M at the school (bottom left), A at the hospital (bottom right), K at the bakery ' +
+        '(top right), E at the park (top left), and X at the hydrant in the middle.',
+    },
+  ]);
   assert.equal(fighter.hasMap, undefined);
   const source = readFileSync(fromRoot('content/seasons.ts'), 'utf8');
-  const block = source.slice(source.indexOf("slug: 'fire-fighter'"), source.indexOf("slug: 'fire-rescue-junior'"));
-  assert.match(block.replace(/\s+\/\/\s*/g, ' '), /No `downloads`: the rules file is not published here/);
+  const block = source.slice(source.indexOf("slug: 'fire-fighter'"), source.indexOf("slug: 'fire-rescue-junior'")).replace(/\s+\/\/\s*/g, ' ');
+  assert.match(block, /from the organiser's public folder of Season 2027: the beta version of 9 December 2026, with the beta mark on every page\. It is the file the simulator follows\./);
+  assert.match(block, /the file calls its scoring "Proposed scoring for organizer review", and the simulator plays that proposed scoring/);
+  assert.match(block, /Take this note away when the file says it itself\./);
+  assert.ok(!/No `downloads`|not published/.test(block), 'no word of "not published" left');
   // the mBot2 has a line sensor: the mat has two pictures, the one that is shown and the one the sensor reads
   assert.deepEqual(readdirSync(fromRoot('public/simulator/fire-fighter')).sort(), ['mat-sensor.webp', 'mat.webp']);
   assert.deepEqual(
@@ -1084,7 +1099,7 @@ test('Fire Fighter: the second category of Season 2027 has a simulator (the mBot
       'MakeX Lebanon Season 2027 (ages 8–10): carry the four red cubes to the towers M, A, K and E and the ' +
       'yellow cube to X, and reveal the letters M A K E X — scored as the rules propose. Free, in the browser.',
   );
-  // its category page offers the simulator, and no "Rules and downloads"
+  // its category page offers the simulator and, under "Rules and downloads", the file with its note
   const { default: CategoryPage } = (await import('../../app/season/[year]/[category]/page')) as {
     default: (props: { params: Promise<{ year: string; category: string }> }) => Promise<Parameters<typeof renderToStaticMarkup>[0]>;
   };
@@ -1094,8 +1109,96 @@ test('Fire Fighter: the second category of Season 2027 has a simulator (the mBot
   assert.ok(html.includes('Try the Fire Fighter simulator'));
   assert.ok(html.includes(fighter.simulator?.summary ?? '?'), 'the sentences of its simulator');
   assert.match(html, /<a[^>]*href="\/simulator\/fire-fighter"[^>]*>Open the simulator<\/a>/);
-  assert.ok(!html.includes('Rules and downloads'), 'no downloads');
-  assert.ok(!html.includes('/downloads/'), 'no file');
+  assert.match(html, /<h2[^>]*>Rules and downloads<\/h2>/);
+  assert.deepEqual(
+    [...html.matchAll(/href="(\/downloads\/[^"]*)"/g)].map((match) => match[1]),
+    ['/downloads/2027-fire-fighter-rules.pdf'],
+    'one file',
+  );
+  assert.ok(html.includes('<span class="flex-1">Fire Fighter Rules (beta version)</span>'), 'the label');
+  assert.ok(html.includes(`>${fighter.downloads?.[0].note}</p>`), 'the note');
+});
+
+/** The beta version of the Season 2027 rules: for each category its one download, in the order of the season. (Lead decision D5.) */
+const RULES_2027: Array<{ slug: string; label: string; href: string; note?: string }> = [
+  { slug: 'fire-cadet', label: 'Fire Cadet Rules (beta version)', href: '/downloads/2027-fire-cadet-rules.pdf' },
+  {
+    slug: 'fire-fighter',
+    label: 'Fire Fighter Rules (beta version)',
+    href: '/downloads/2027-fire-fighter-rules.pdf',
+    note:
+      'After this file was written, the organiser decided that a match lasts 3 minutes, and that the towers always ' +
+      'stand in the same places: M at the school (bottom left), A at the hospital (bottom right), K at the bakery ' +
+      '(top right), E at the park (top left), and X at the hydrant in the middle.',
+  },
+  { slug: 'fire-rescue-junior', label: 'Fire Rescue Junior Rules (beta version)', href: '/downloads/2027-fire-rescue-junior-rules.pdf' },
+  { slug: 'fire-rescue-senior', label: 'Fire Rescue Senior Rules (beta version)', href: '/downloads/2027-fire-rescue-senior-rules.pdf' },
+  {
+    slug: 'fire-chief',
+    label: 'Fire Chief Rules (beta version)',
+    href: '/downloads/2027-fire-chief-rules.pdf',
+    note:
+      'Decided by the organiser since this draft: the robot finds the fire with a colour sensor that looks forward, ' +
+      'not the flame sensor the draft asks for; the fire target is red; and a competition maze has 13 or 16 inner walls.',
+  },
+];
+
+test('Season 2027 rules: each of the five categories has exactly one download - the beta version of its rules, a PDF in public/downloads/ with no embedded file, whose name has no "beta" and no version - and only Fire Fighter and Fire Chief have a note', () => {
+  const season2027 = getSeason('2027');
+  assert.ok(season2027);
+  assert.deepEqual(season2027.categories.map((category) => category.slug), RULES_2027.map((rules) => rules.slug));
+  for (const { slug, label, href, note } of RULES_2027) {
+    const downloads = getCategory('2027', slug)?.downloads;
+    // (exactly these fields, in this order: label, href, kind, then the note if there is one)
+    assert.deepEqual(downloads, [note === undefined ? { label, href, kind: 'rules' } : { label, href, kind: 'rules', note }], slug);
+    assert.deepEqual(Object.keys(downloads?.[0] ?? {}), note === undefined ? ['label', 'href', 'kind'] : ['label', 'href', 'kind', 'note'], slug);
+    // the file: /downloads/2027-<slug>-rules.pdf, so that the final version can take the same name
+    assert.equal(href, `/downloads/2027-${slug}-rules.pdf`);
+    const file = fromRoot(`public${href}`);
+    assert.ok(existsSync(file), `${href} is in public/downloads/`);
+    const bytes = readFileSync(file).toString('latin1');
+    assert.equal(bytes.slice(0, 5), '%PDF-', `${href} is a PDF`);
+    // no embedded file: the Fire Chief draft came with a "Content Credentials" (C2PA) record, which is taken away
+    for (const word of ['/EmbeddedFile', '/AF ', '/AF[', 'c2pa', 'C2PA', '/Author', '/Metadata']) {
+      assert.ok(!bytes.includes(word), `${href} holds no ${word}`);
+    }
+  }
+  // no other file of Season 2027 is in the folder (no Word file, and no Drone rules: the Drone has no category page)
+  assert.deepEqual(
+    readdirSync(fromRoot('public/downloads')).filter((name) => name.startsWith('2027')).sort(),
+    RULES_2027.map((rules) => rules.href.slice('/downloads/'.length)).sort(),
+  );
+  // the pages say that this is a beta version: the label of every file, and the season's introduction
+  for (const { label } of RULES_2027) assert.match(label, / Rules \(beta version\)$/);
+  assert.ok(season2027.intro.endsWith('The beta version of their rules is on each category page; the rules may still change.'), season2027.intro);
+});
+
+test('category page /season/2027/fire-chief: "Rules and downloads" with the beta version of the rules and, under the link, the note on what the organiser decided since the draft', async () => {
+  const { default: CategoryPage } = (await import('../../app/season/[year]/[category]/page')) as {
+    default: (props: { params: Promise<{ year: string; category: string }> }) => Promise<Parameters<typeof renderToStaticMarkup>[0]>;
+  };
+  const html = renderToStaticMarkup(await CategoryPage({ params: Promise.resolve({ year: '2027', category: 'fire-chief' }) }));
+  assert.match(html, /<h1[^>]*>Fire Chief<\/h1>/);
+  assert.match(html, /<h2[^>]*>Rules and downloads<\/h2>/);
+  // one group, "Rules", with one file
+  assert.deepEqual([...html.matchAll(/<h3 class="text-sm font-semibold uppercase tracking-wider text-ink-500">([^<]*)<\/h3>/g)].map((match) => match[1]), ['Rules']);
+  const links = [...html.matchAll(/<a href="(\/downloads\/[^"]*)"( aria-describedby="([^"]*)")?[^>]*>([^]*?)<\/a>/g)];
+  assert.deepEqual(links.map((link) => link[1]), ['/downloads/2027-fire-chief-rules.pdf']);
+  assert.equal(links[0][4].replace(/<svg[^]*?<\/svg>/g, '').replace(/<[^>]+>/g, ''), 'Fire Chief Rules (beta version)');
+  // the note stands right under the link, and is read out with it (aria-describedby)
+  const note = /<\/a><p id="([^"]*)"[^>]*>([^<]*)<\/p>/.exec(html);
+  assert.equal(
+    note?.[2],
+    'Decided by the organiser since this draft: the robot finds the fire with a colour sensor that looks forward, ' +
+      'not the flame sensor the draft asks for; the fire target is red; and a competition maze has 13 or 16 inner walls.',
+  );
+  assert.equal(links[0][3], note?.[1], 'the link names its note');
+  // the simulator is still offered, above the file
+  assert.ok(html.indexOf('Try the Fire Chief simulator') > 0 && html.indexOf('Try the Fire Chief simulator') < html.indexOf('Rules and downloads'));
+  // a category without a note has the link alone: Fire Rescue Junior
+  const junior = renderToStaticMarkup(await CategoryPage({ params: Promise.resolve({ year: '2027', category: 'fire-rescue-junior' }) }));
+  assert.match(junior, /<a href="\/downloads\/2027-fire-rescue-junior-rules\.pdf" class="[^"]*">/);
+  assert.ok(!junior.includes('aria-describedby') && !junior.includes('download-note-'), 'no note');
 });
 
 test('Drone: a simulator of Season 2027 that is not one of its categories (lead decision D6) - its entry after Warehouse Sort, the one card whose picture is a field, and its page', async () => {
@@ -1604,7 +1707,7 @@ test('README: the Fire Fighter section, after Fire Cadet\'s - the organiser\'s t
   assert.ok(!/voided|two runs/i.test(section));
 });
 
-test('README: the Drone section, after Fire Cadet\'s and before Fire Fighter\'s - its address, its ten sub-sections, the six examples as measured and the eight questions for the organiser', () => {
+test('README: the Drone section, after Fire Cadet\'s and before Fire Fighter\'s - its address, its ten sub-sections, the six examples as measured and the nine questions for the organiser (the ninth: should its rules be published)', () => {
   const readme = readFileSync(fromRoot('README.md'), 'utf8');
   const start = readme.indexOf('\n## The Drone simulator\n');
   const end = readme.indexOf('\n## ', start + 1);
@@ -1640,9 +1743,13 @@ test('README: the Drone section, after Fire Cadet\'s and before Fire Fighter\'s 
     rows.map((row) => row[4].trim()),
     ['20', '60', '80', '110', '120', '300'],
   );
-  // the eight questions of the design (its section 11), numbered
-  for (let q = 1; q <= 8; q++) assert.match(section, new RegExp(`^${q}\\. \\*\\*`, 'm'), `question ${q}`);
-  assert.ok(!/^9\. \*\*/m.test(section));
+  // the eight questions of the design (its section 11), numbered, and a ninth: the rules of the five fire categories
+  // were published as a beta version, the Drone's were not (they are not in the organiser's public folder, and the
+  // Drone has no category page)
+  for (let q = 1; q <= 9; q++) assert.match(section, new RegExp(`^${q}\\. \\*\\*`, 'm'), `question ${q}`);
+  assert.ok(!/^10\. \*\*/m.test(section));
+  assert.match(section, /^9\. \*\*Should the Drone rules be published too, and where\?\*\*/m);
+  assert.match(flat, /The rules file is still not published on the site/);
 });
 
 test('sitemap: both new simulator pages and both new category pages; neither old address', async () => {
