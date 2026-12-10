@@ -109,7 +109,7 @@ test('page: its address and its French title and description; the loader shows t
   const description = metadata.description ?? '';
   assert.match(description, /^Construis un programme avec des blocs comme dans mBlock et regarde un mBot2 de Makeblock ranger des cubes rouges et verts /);
   assert.ok(description.includes(' — avec toutes les dispositions des cubes, et le score que donnent les règles de la mission pour débutants « Warehouse Sort ». '), description);
-  assert.match(description, / Gratuit, dans le navigateur\. Tri d’entrepôt est la version française de Warehouse Sort\.$/);
+  assert.match(description, / Dans le navigateur\. Tri d’entrepôt est la version française de Warehouse Sort\.$/);
   assert.ok(!/ [:;!?»]|« /.test(description), 'a no-break space before : ; ! ? » and after «');
   assert.match(read('../../../app/simulator/tri-entrepot/page.tsx'), /return <RobotEnFeteLoader poweredBy=\{category\.poweredBy\} \/>;/);
   // the loader: the French words of the title row above the loading screen (not the whole table:

@@ -12,7 +12,7 @@ const DESCRIPTION =
   'Build a program with mBlock-style blocks and watch a Makeblock mBot2 run it on the MakeX Lebanon ' +
   '2027 Fire Rescue mat — with the four buckets on the water towers in any of the 24 ways the referee ' +
   'could draw them and everything else where the rule book shows it, scored by the category rules. ' +
-  'Free, in the browser, for Fire Rescue Junior, ages 10–12.';
+  'In the browser, for Fire Rescue Junior, ages 10–12.';
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`

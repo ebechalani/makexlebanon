@@ -766,7 +766,7 @@ test('the page: its address, title and description (design 10.5), and nothing bu
     joined,
     'Lay a row of mTiny coding cards, or drive with taps on the four arrow cards, and watch a Makeblock mTiny play the “Fire Cadet – Rescue City” ' +
       'mission of MakeX Lebanon Season 2027 (ages 4–7): push the Water to the Fire, the Cat to the Safe Zone, the Injured Person to the Hospital and ' +
-      'the Equipment back to the Fire Station, round the obstacles. Eight practice maps, or your own. Free, in the browser.',
+      'the Equipment back to the Fire Station, round the obstacles. Eight practice maps, or your own. In the browser.',
   );
   assert.match(page, /alternates: \{ canonical: PATH \}/);
   assert.match(page, /export default function FireCadetSimulatorPage\(\) \{\s*return <FireCadetLoader \/>;\s*\}/);

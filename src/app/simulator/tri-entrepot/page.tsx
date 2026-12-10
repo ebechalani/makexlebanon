@@ -20,7 +20,7 @@ const DESCRIPTION =
   'Construis un programme avec des blocs comme dans mBlock et regarde un mBot2 de Makeblock ranger des cubes ' +
   'rouges et verts sur le tapis Inspire de MakeX Lebanon : des entrepôts vers la baie de leur couleur, en ' +
   'laissant le cube bleu à sa place, puis se garer — avec toutes les dispositions des cubes, et le score que donnent ' +
-  'les règles de la mission pour débutants « Warehouse Sort ». Gratuit, dans le navigateur. Tri d’entrepôt est ' +
+  'les règles de la mission pour débutants « Warehouse Sort ». Dans le navigateur. Tri d’entrepôt est ' +
   'la version française de Warehouse Sort.';
 
 /**

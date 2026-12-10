@@ -205,8 +205,9 @@ The content lives in these files:
 
 ### `content/site.ts`
 
-Organisation name, description, email, phone, social links, the team-portal link, and the
-navigation menu.
+Organisation name, description, email, phone, social links, the team-portal link (the portal's
+registration page, `https://make-x2026.vercel.app/registration`, where a school or club creates its
+account and adds its students), and the navigation menu.
 
 ### `content/seasons.ts`
 
@@ -1458,6 +1459,14 @@ The pictures of the mats and the Blockly media stay where they were, in `public/
 and `public/blockly-media/`: a file there keeps its address next to the page of its game. The
 two Fire Rescue pages share the pictures of the Fire Rescue game, in `public/simulator/fire-rescue/`:
 there is no copy of them next to `/simulator/fire-rescue-junior` or `/simulator/fire-rescue-senior`.
+
+Above the list, a box (`CodeBox` in `src/app/simulator/page.tsx`) says that from 12 December 2026
+running a simulator needs a code, that each student gets one from their school or club (which signs
+up on the Team Portal, `site.portal`), and that a child with no school or club writes to the
+organiser on WhatsApp (a chat with the number `site.contact.phoneHref`, no text; not the short link
+`site.contact.whatsapp`, which no page uses). Its words are true before and after that day. The
+descriptions of the simulator pages say "In the browser." (French: "Dans le navigateur."), not
+"Free"; `src/simulator/ui/site-section.test.ts` pins both.
 
 ### How the game is put together
 

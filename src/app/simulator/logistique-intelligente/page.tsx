@@ -20,7 +20,7 @@ const DESCRIPTION =
   'Construis un programme avec des blocs comme dans mBlock et regarde un mBot2 de Makeblock ranger dix cubes ' +
   'jaunes dans les entrepôts du tapis MakeX Inspire « Smart Logistics » : deux cubes au plus par entrepôt, le ' +
   'deuxième posé sur le premier — avec le score de la mission normale des règles MakeX Inspire 2024 : 500 points ' +
-  'au plus. Gratuit, dans le navigateur.';
+  'au plus. Dans le navigateur.';
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`

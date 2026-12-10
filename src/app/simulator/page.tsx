@@ -21,7 +21,7 @@ const DESCRIPTION =
   'Fire Chief (ages 14–17), the 2027 Drone (all ages), and the Season 2026 category Locker Room (Capelli, ' +
   'ages 13–15) and Warehouse Sort, the beginner mission of the Inspire category (Season 2026). And Robot en ' +
   'fête 2027 (in French): Tri d’entrepôt, the French version of Warehouse Sort, and Logistique intelligente, ' +
-  'the regular mission of MakeX Inspire 2024. Free, nothing to install.';
+  'the regular mission of MakeX Inspire 2024. Nothing to install.';
 
 /**
  * The site's share card (src/app/opengraph-image.tsx). A page that sets its own `openGraph`
@@ -92,6 +92,8 @@ export default function SimulatorPage() {
       <div className="py-16 sm:py-24">
         <Container>
           <div className="space-y-16">
+            <CodeBox />
+
             {sections.map(({ year, simulators }) => (
               <section key={year} aria-labelledby={`season-${year}`}>
                 <h2 id={`season-${year}`} className="scroll-mt-24 border-b border-slate-200 pb-5 text-2xl text-ink-900 sm:text-3xl">
@@ -147,6 +149,48 @@ export default function SimulatorPage() {
         </Container>
       </div>
     </>
+  );
+}
+
+/**
+ * The box above the list (design 5.2 of the simulator sign-up): from 12 December 2026 running a simulator
+ * needs a code, and here is where each one gets it. It is static and true before and after that day, so it
+ * names no level, no other kind of code and no money. The two links open in a new tab: the Team Portal
+ * (site.portal) and a WhatsApp chat with the organiser's number (site.contact.phoneHref, digits only, no
+ * text; never the short link site.contact.whatsapp, which no page uses: src/shop/shop-site.test.ts).
+ */
+function CodeBox() {
+  const link = 'font-semibold text-brand-700 underline underline-offset-4 hover:no-underline';
+  const whatsapp = `https://wa.me/${site.contact.phoneHref.replace(/\D/g, '')}`;
+  return (
+    <section aria-labelledby="simulator-code-heading" className="rounded-card bg-brand-50 p-6 ring-1 ring-inset ring-brand-200 sm:p-8">
+      <h2 id="simulator-code-heading" className="text-xl text-ink-900 sm:text-2xl">
+        From 12 December 2026, you need a code to run the simulators
+      </h2>
+      <div className="mt-3 max-w-3xl space-y-3 text-base leading-relaxed text-ink-700 text-pretty">
+        <p>
+          Each student gets a personal code from their school or club. Without a code you can still look at every
+          simulator, build programs and read the rules.
+        </p>
+        <p>
+          <strong className="font-semibold text-ink-900">Schools and clubs:</strong> create your account on the{' '}
+          <a href={site.portal.href} target="_blank" rel="noopener noreferrer" className={link}>
+            {site.portal.label}
+          </a>{' '}
+          and add your students. Each student you add gets a code.
+        </p>
+        <p>
+          <strong className="font-semibold text-ink-900">Students:</strong> ask your teacher for your code.
+        </p>
+        <p>
+          No school or club?{' '}
+          <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={link}>
+            Write to {site.name} on WhatsApp
+          </a>
+          .
+        </p>
+      </div>
+    </section>
   );
 }
 

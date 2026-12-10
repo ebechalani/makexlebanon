@@ -38,10 +38,13 @@ export const site = {
     { label: 'TikTok', href: 'https://www.tiktok.com/@makexlebanon' },
   ],
 
-  /** External team / academy portal. */
+  /**
+   * External team portal: its registration page, where a school or club creates its account and adds
+   * its students (each student it adds gets a code for the simulators).
+   */
   portal: {
     label: 'Team Portal',
-    href: 'https://make-x2026.vercel.app/academy',
+    href: 'https://make-x2026.vercel.app/registration',
   },
 
   /** Referee and volunteer sign-up form. */
