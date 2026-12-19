@@ -19,6 +19,9 @@
  * device. But a remembered code opens nothing by itself: at the start of every visit it is
  * checked with the server again, and the examples stay locked until the server has said yes -
  * also when the server cannot be reached. That is how a code that was cancelled stops working.
+ * And when the server says that the remembered code is not accepted any more (not merely
+ * "paused"), the browser forgets it, so that it is not sent again at every visit (see
+ * dropsSavedCode in ./member-unlock.ts).
  *
  * The code is remembered in one place for all games of the simulator (SAVED_CODE_KEY in
  * ./member-unlock.ts): a code typed in one game is there on the next visit of any other, and
@@ -51,6 +54,7 @@ import {
   ACCEPTED_KEY,
   acceptedRecently,
   codeAnswerUse,
+  dropsSavedCode,
   followSavedCode,
   isAcceptedNote,
   isSavedCode,
@@ -91,7 +95,7 @@ export interface ExamplesConfig extends ExamplesSource {
  *   checking      the server is being asked
  *   unlocked      the server said yes: every card can be loaded
  *   rejected      the server said no
- *   busy          the server asks to wait (too many wrong codes from this network)
+ *   busy          the server asks to wait (too many wrong codes from this network, or too many codes to check just now)
  *   unreachable   the server could not be asked: nothing is known about the code
  */
 export type CodePhase = 'none' | 'checking' | 'unlocked' | 'rejected' | 'busy' | 'unreachable';
@@ -304,6 +308,13 @@ export function useMemberExamples(config: ExamplesConfig): MemberExamples {
           if (note && tidyCode(note.code) === code) {
             removeKey(ACCEPTED_KEY);
             setAccepted(null);
+          }
+          // The saved code is not accepted any more: it is taken out of the browser's memory (which
+          // tells the other tabs), so that no visit sends it again (see dropsSavedCode). The message
+          // about it stays on the screen; there is no "Saved on this device" below it any more.
+          if (dropsSavedCode(about, outcome)) {
+            removeKey(SAVED_CODE_KEY);
+            setSaved(null);
           }
           setStatus(outcome.paused ? { phase: 'rejected', about, paused: true } : { phase: 'rejected', about });
         } else {

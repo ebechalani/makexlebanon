@@ -41,12 +41,15 @@
  *  - a code that is on neither list gets "no" and nothing else - never an example, never a title;
  *  - that "no" is the same few words whatever was wrong with the code: nobody can learn from
  *    the answers whether a code was close, or which numbers exist;
- *  - the codes themselves are never kept, only their fingerprints (./code-fingerprint.mjs);
+ *  - the codes themselves are never kept, only their fingerprints (./code-fingerprint.mjs) - and,
+ *    for a few minutes, a keyed hash of a student's code the portal said "ok" to (see
+ *    UnlockSetup.recentOk), for a minute one of a code refused without counting (see
+ *    UnlockSetup.recentRefusals);
  *  - no database, no cookies, nothing is remembered about a visitor.
  *
  * Server only: it uses "node:crypto". Nothing of the simulator screen may import it.
  */
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { FINGERPRINT_PATTERN, fingerprintOf } from './code-fingerprint.mjs';
 import { normalizeCode } from './code-format.mjs';
 
@@ -55,6 +58,37 @@ import { normalizeCode } from './code-format.mjs';
  * which this file does not import: the route hands it over in UnlockSetup.askPortal).
  */
 export type PortalAnswer = 'ok' | 'unknown' | 'paused' | 'unreachable' | 'busy';
+
+/**
+ * The codes the portal said "ok" to a moment ago (RecentOk in ./portal-check.ts, which the route
+ * hands over in UnlockSetup.recentOk). `code` is a code or its 8 characters, `game` the name of a
+ * game, `now` a time in milliseconds.
+ */
+export interface RecentPortalOk {
+  /** true when the portal said "ok" to this code, for this game, a moment ago */
+  has(code: string, game: string, now: number): boolean;
+  /** the portal has just said "ok" */
+  add(code: string, game: string, now: number): void;
+  /** the portal has just said "unknown" or "paused": the code's "ok" stands no more, in any game */
+  forget(code: string): void;
+}
+
+/** A "no" that does not count, as RecentRefusals keeps it: a member code from the date, a paused code. */
+export type QuietRefusal = 'invalid-code' | 'code-paused';
+
+/**
+ * The codes refused a moment ago without counting (RecentRefusals below, which the route hands
+ * over in UnlockSetup.recentRefusals). `characters` are the 8 characters of a code (normalizeCode),
+ * `now` a time in milliseconds.
+ */
+export interface RecentQuietRefusals {
+  /** the "no" this code got a moment ago, or null */
+  get(characters: string, now: number): QuietRefusal | null;
+  /** this code has just been refused without counting; its request came at `now` */
+  add(characters: string, refusal: QuietRefusal, now: number): void;
+  /** the portal has just said "ok" or "unknown" about this code: its "no" stands no more */
+  forget(characters: string): void;
+}
 
 // =============================================================================================
 // The list of codes
@@ -171,11 +205,20 @@ const FREE_TURN: Turn = { wait: 0, giveBack: NOTHING_TO_GIVE_BACK };
  *    does it take most of the turns; a second after it stops, the member is in.)
  *  - the count of an address starts again after `windowMs`;
  *  - a request whose address is not known is not limited at all (see handleUnlockRequest),
- *    rather than letting all such visitors share one count.
+ *    rather than letting all such visitors share one count;
+ *  - an IPv6 address is counted by its network, its first 64 bits (see addressToCount): within
+ *    its /64 a machine can take a new address at will, and each would start a new count.
  *
  * The count belongs to an address and to nothing else. The simulator has several games behind
  * the one address of the server, and a wrong code is a wrong code in all of them: whichever
  * game a request is about, it draws on the same tries.
+ *
+ * It remembers `maxClients` addresses at most. When a new one comes and there is no room, the
+ * counts whose window is over are dropped; and when that is not enough, a tenth of the counts of
+ * addresses still under the limit, the oldest first. A count in the slow lane goes only when
+ * every count is in the slow lane, and then only the one oldest count, to make room for the new
+ * address: dropping such a count gives its address `limit` new tries at full speed - and whoever
+ * can send wrong codes from enough addresses would otherwise wipe every count, their own with it.
  */
 export class AttemptLimiter {
   private readonly clients = new Map<string, { tries: number; since: number; nextSlowTurn: number }>();
@@ -185,7 +228,7 @@ export class AttemptLimiter {
     readonly limit = 100,
     /** ... within this many milliseconds */
     readonly windowMs = 10 * 60 * 1000,
-    /** addresses remembered at most (when there are more, the oldest counts are dropped) */
+    /** addresses remembered at most (when there would be more, some counts are dropped: see above) */
     readonly maxClients = 5000,
     /** an address over its limit gets one code checked every so many milliseconds */
     readonly slowEveryMs = 1000,
@@ -240,12 +283,389 @@ export class AttemptLimiter {
     return { wait: Math.max(1, Math.ceil((count.nextSlowTurn - now) / 1000)), giveBack: NOTHING_TO_GIVE_BACK };
   }
 
+  /** Make room for a new address (see the end of the explanation above). */
   private forgetOld(now: number): void {
     for (const [client, entry] of this.clients) {
       if (now - entry.since >= this.windowMs) this.clients.delete(client);
     }
-    // still full of fresh counts: start again rather than grow without end
-    if (this.clients.size >= this.maxClients) this.clients.clear();
+    // that made room: nothing else goes
+    if (this.clients.size < this.maxClients) return;
+    // still full of fresh counts: a tenth of those of addresses still under the limit go, the oldest
+    // first, rather than growing without end - a tenth at once, so that a full memory is not looked
+    // through again for every new address. (The map is in the order in which the counts began: a
+    // count that begins again is written anew.)
+    let excess = this.clients.size - this.maxClients + Math.max(1, Math.floor(this.maxClients / 10));
+    for (const [client, entry] of this.clients) {
+      if (excess <= 0) break;
+      if (entry.tries < this.limit) {
+        this.clients.delete(client);
+        excess--;
+      }
+    }
+    // every count in the slow lane: the oldest goes - one, the room the new address needs
+    for (const client of this.clients.keys()) {
+      if (this.clients.size < this.maxClients) return;
+      this.clients.delete(client);
+    }
+  }
+}
+
+/** An IPv4 address, written as usual: four numbers from 0 to 255, a port after it left out ("203.0.113.7"); null when it is not one. */
+function ipv4Of(text: string): string | null {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::\d{1,5})?$/.exec(text);
+  if (!parts) return null;
+  const numbers = parts.slice(1).map(Number);
+  return numbers.every((n) => n <= 255) ? numbers.join('.') : null;
+}
+
+/** The eight 16-bit groups of an IPv6 address ("2001:db8::7", "[2001:db8::7]:443", "fe80::1%eth0", "::ffff:203.0.113.7"); null when it is not one. */
+function ipv6Groups(text: string): number[] | null {
+  let address = text;
+  // in brackets, perhaps with a port after them
+  const bracketed = /^\[([^\]]*)\](?::\d{1,5})?$/.exec(address);
+  if (bracketed) address = bracketed[1];
+  // the zone of a local address
+  const zone = address.indexOf('%');
+  if (zone >= 0) address = address.slice(0, zone);
+  if (!address.includes(':') || address.length > 45) return null;
+  // the last 32 bits may be written as an IPv4 address
+  let tail: number[] = [];
+  const v4 = /^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
+  if (v4) {
+    const dotted = ipv4Of(v4[2]);
+    if (dotted === null) return null;
+    const [a, b, c, d] = dotted.split('.').map(Number);
+    tail = [(a << 8) | b, (c << 8) | d];
+    address = v4[1].endsWith('::') ? v4[1] : v4[1].slice(0, -1);
+  }
+  const halves = address.split('::');
+  if (halves.length > 2) return null;
+  const groupsOf = (part: string): number[] | null => {
+    if (part === '') return [];
+    const groups: number[] = [];
+    for (const group of part.split(':')) {
+      if (!/^[0-9a-fA-F]{1,4}$/.test(group)) return null;
+      groups.push(parseInt(group, 16));
+    }
+    return groups;
+  };
+  const head = groupsOf(halves[0]);
+  const rest = halves.length === 2 ? groupsOf(halves[1]) : [];
+  if (head === null || rest === null) return null;
+  const written = head.length + rest.length + tail.length;
+  if (halves.length === 1) return written === 8 ? [...head, ...tail] : null;
+  // "::" stands for one group of zeros at least
+  if (written > 7) return null;
+  return [...head, ...new Array<number>(8 - written).fill(0), ...rest, ...tail];
+}
+
+/**
+ * The address a request came from, as the courtesy limit counts it (see AttemptLimiter):
+ *
+ *   203.0.113.7                    an IPv4 address, as it is (a port after it left out)
+ *   2001:db8:7:1::/64              an IPv6 address: its network, the first 64 bits
+ *   203.0.113.7                    ... except an IPv4 address written as IPv6 (::ffff:203.0.113.7)
+ *
+ * A home, a school, a phone or a rented server gets at least a whole /64 from its provider, and
+ * within it a machine can take a new address at will: counted address by address, each of them
+ * would start with `limit` new tries. An IPv4 address is counted alone: a whole school often
+ * shares one, and two schools must not share a count. Brackets, a port and a zone ("%eth0") are
+ * left out; small and capital letters are the same. A text that is no address is counted as it
+ * is, cut to 64 characters.
+ */
+export function addressToCount(address: string): string {
+  const text = address.trim();
+  const v4 = ipv4Of(text);
+  if (v4 !== null) return v4;
+  const groups = ipv6Groups(text);
+  if (groups === null) return text.slice(0, 64);
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    return [groups[6] >> 8, groups[6] & 255, groups[7] >> 8, groups[7] & 255].join('.');
+  }
+  return `${groups
+    .slice(0, 4)
+    .map((group) => group.toString(16))
+    .join(':')}::/64`;
+}
+
+/**
+ * How many fingerprints (./code-fingerprint.mjs) this copy of the server works out at once.
+ *
+ * A fingerprint takes time on purpose - a tenth to a fifth of a second of work, as the server goes -
+ * and it is worked out by the few threads that Node.js keeps for such work: the same threads that
+ * look up the address of the registration portal before a question is sent to it. The courtesy
+ * limit counts each network on its own, so codes sent from many networks at once could still
+ * queue up so much work that everything else waits behind it, the question to the portal too
+ * (and codes that never count - an old member code, a paused code - are not stopped by it at all).
+ *
+ * So at most `max` are worked out at once. A code over that waits for its place, in the order the
+ * codes came, behind at most `maxWaiting - 1` others: a whole class that opens the simulator in the
+ * same minute is only a little slower.
+ *
+ * The line is shared between networks (a network: the address the courtesy limit counts, see
+ * addressToCount). While nobody else needs it, one network may fill it alone - a class behind one
+ * school address. When it is full and a code of another network comes, the network with the most
+ * codes in the line gives up its newest one, as long as it has at least two more there than the
+ * network of the new code. So whoever keeps sending codes from one network - codes that never
+ * count, too - can slow the others down a little, never keep them out. The price: when codes of
+ * many networks want a place at the same moment, each network keeps only a code or two in the line,
+ * and the students of a class behind one address may be asked to wait a moment, some more than once.
+ *
+ * What the line cannot do: codes sent from many networks at once, each with only a code or two in
+ * the line, leave no network with codes to give up - such a flood still fills it, and the others are
+ * asked to wait, as everybody was before the line was shared. (It takes many addresses, with wrong
+ * codes or with many different codes that never count: a code refused a moment ago without counting
+ * - a paused code, an old member code - is answered before the line, but only after its first
+ * refusal, see RecentRefusals.)
+ *
+ * A code that finds no place in the line, or gives its place up, is not looked at: "wait a moment"
+ * (429, Retry-After 1), and its try is given back. (The page waits that moment out by itself: see
+ * requestUnlockPatiently in ../ui/member-unlock.ts.)
+ *
+ * The line holds no code: for each code that waits, a way to wake it and its network, nothing else,
+ * and only while it waits.
+ */
+export class FingerprintCap {
+  /** places in use: fingerprints being worked out */
+  private working = 0;
+  /** the codes that wait for a place, the first in the line first: the network of each, and a way to wake it (true: its place; false: it gave its place in the line up) */
+  private readonly line: Array<{ network: string; wake: (placed: boolean) => void }> = [];
+
+  constructor(
+    /** fingerprints worked out at once, at most */
+    readonly max = 8,
+    /** codes waiting for a place, at most */
+    readonly maxWaiting = 32,
+  ) {}
+
+  /**
+   * A place to work out one fingerprint, for a code from `network` (the address the courtesy limit
+   * counts; '' when it is not known): at once while one is free, otherwise once the codes ahead in
+   * the line are done. null: no place - do not work it out (the line is full, or this code gave its
+   * place in the line up to a code of another network). Otherwise call the result once the
+   * fingerprint is done (more calls change nothing): its place goes to the code that has waited
+   * longest, or becomes free.
+   */
+  async take(network = ''): Promise<(() => void) | null> {
+    if (this.working < this.max) {
+      this.working++;
+    } else {
+      if (this.line.length >= this.maxWaiting && !this.makeRoomFor(network)) return null;
+      // (the place is handed over as it is: `working` stays the same - see the end)
+      const placed = await new Promise<boolean>((wake) => this.line.push({ network, wake }));
+      if (!placed) return null;
+    }
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      const next = this.line.shift();
+      if (next) next.wake(true);
+      else this.working--;
+    };
+  }
+
+  /**
+   * The line is full and a code of `network` comes: the network with the most codes in the line
+   * (the one whose first code came first, when two have as many) gives up its newest code - when it
+   * has at least two more codes there than `network`. True when a place in the line was made.
+   */
+  private makeRoomFor(network: string): boolean {
+    const waiting = new Map<string, number>();
+    for (const code of this.line) waiting.set(code.network, (waiting.get(code.network) ?? 0) + 1);
+    const own = waiting.get(network) ?? 0;
+    let most = network;
+    let mostWaiting = own;
+    for (const [other, count] of waiting) {
+      if (count > mostWaiting) {
+        most = other;
+        mostWaiting = count;
+      }
+    }
+    if (mostWaiting < own + 2) return false;
+    const newest = this.line.findLastIndex((code) => code.network === most);
+    const [out] = this.line.splice(newest, 1);
+    out.wake(false);
+    return true;
+  }
+}
+
+// =============================================================================================
+// The codes refused a moment ago without counting
+// =============================================================================================
+
+/** How long a "no" that does not count stands for its code, in milliseconds (see RecentRefusals). */
+export const RECENT_REFUSAL_MS = 60 * 1000;
+
+/**
+ * The codes refused a moment ago without counting, on this copy of the server: a student's code the
+ * portal said "paused" to, and - from the day running needs a code - a member code of the list.
+ *
+ * Such a code gives its try back - it is no guess - so the courtesy limit never slows it down. Sent
+ * again and again (by a page that keeps it, or by a script), each one would have its fingerprint
+ * worked out anew, and each paused one a question sent to the portal: from enough networks, or with
+ * a portal that answers slowly, the others would be kept waiting. Asked about again less than
+ * `keepMs` after its "no", the code gets that "no" at once: handleUnlockRequest asks `get` after the
+ * courtesy limit (a "no" takes its turn like any code that is not let in) and before the line of
+ * fingerprints (FingerprintCap).
+ *
+ *  - The time runs from the request that got the "no" - not from the portal's answer, which may
+ *    come seconds later - and asking again does not make it longer. So when the school or club of a
+ *    paused code is approved again (its fee paid), the portal is asked about the code anew at most
+ *    `keepMs` later.
+ *  - The portal's "ok" or "unknown" about the code takes it out at once (`forget`): its "no" no
+ *    longer holds.
+ *  - The game does not count: the portal's "paused" is about the code, whatever the game, and a
+ *    member code is refused in every game.
+ *  - No code is kept in plain text: only a keyed hash, as in RecentOk (./portal-check.ts) -
+ *    HMAC-SHA-256 of its 8 characters, with a key that this object makes for itself and keeps
+ *    nowhere else.
+ *  - Best effort, like the courtesy limit: every copy of the server keeps its own, `maxCodes` codes
+ *    at most; when there would be more, those whose "no" no longer stands go first; only when that
+ *    makes no room, a tenth of them go, the oldest first.
+ *
+ * A code is remembered only once its first answer is in: copies of it sent before that are looked
+ * at like any code (and many different codes that never count, one after the other, are each looked
+ * at once). What keeps the codes of one network from holding all the questions to the portal is
+ * PortalShare.
+ */
+export class RecentRefusals implements RecentQuietRefusals {
+  /** the keyed hash of a code -> its "no", and when the request that got it came (ms); the codes in the order they were written */
+  private readonly codes = new Map<string, { refusal: QuietRefusal; at: number }>();
+  /** the key of the hash: made here, kept nowhere else, gone with this copy of the server */
+  private readonly key = randomBytes(32);
+
+  constructor(
+    /** how long a "no" stands, in milliseconds */
+    readonly keepMs = RECENT_REFUSAL_MS,
+    /** how many codes are kept at most */
+    readonly maxCodes = 5000,
+  ) {}
+
+  /** The hash a code is kept under (its 8 characters, as normalizeCode gives them). */
+  private keyOf(characters: string): string {
+    return createHmac('sha256', this.key).update(characters).digest('base64url');
+  }
+
+  /** The "no" this code got less than `keepMs` before `now`, or null (a clock that went back ends it too). */
+  get(characters: string, now: number): QuietRefusal | null {
+    const key = this.keyOf(characters);
+    const kept = this.codes.get(key);
+    if (kept === undefined) return null;
+    if (now >= kept.at && now - kept.at < this.keepMs) return kept.refusal;
+    this.codes.delete(key);
+    return null;
+  }
+
+  /** This code has just been refused without counting, in a request that came at `now`. */
+  add(characters: string, refusal: QuietRefusal, now: number): void {
+    const key = this.keyOf(characters);
+    // (written anew at the end, so that the oldest stand first)
+    this.codes.delete(key);
+    if (this.codes.size >= this.maxCodes) this.forgetOld(now);
+    this.codes.set(key, { refusal, at: now });
+  }
+
+  /** The portal has just said "ok" or "unknown" about this code: its "no" stands no more. */
+  forget(characters: string): void {
+    this.codes.delete(this.keyOf(characters));
+  }
+
+  /**
+   * Make room for one more code: those whose "no" can no longer stand go first (`keepMs` gone by; a
+   * "no" to a request that came after `now` is not old - `add` may come long after its request); only
+   * when that made no room, a tenth of the codes go, the oldest first (a tenth at once, so that a full
+   * memory is not looked through again for every new code).
+   */
+  private forgetOld(now: number): void {
+    for (const [key, kept] of this.codes) {
+      if (now - kept.at >= this.keepMs) this.codes.delete(key);
+    }
+    if (this.codes.size < this.maxCodes) return;
+    let excess = this.codes.size - this.maxCodes + Math.max(1, Math.floor(this.maxCodes / 10));
+    for (const key of this.codes.keys()) {
+      if (excess <= 0) return;
+      this.codes.delete(key);
+      excess--;
+    }
+  }
+}
+
+// =============================================================================================
+// Each network's share of the questions to the portal
+// =============================================================================================
+
+/**
+ * How many questions of one network may be on their way to the registration portal at once, on
+ * this copy of the server.
+ *
+ * This copy asks the portal at most `places` questions at once (20: PortalBudget in
+ * ./portal-check.ts, which this file does not import - the route gives the number); over that,
+ * "wait a moment". Codes that never count - paused codes, many of them, one after the other - are
+ * not slowed down by the courtesy limit, and each new one is a question: with a portal that answers
+ * slowly, one network could hold all the places and keep the students of every other network
+ * waiting. So:
+ *
+ *  - a network always has `ownPlaces` places (5) - the portal's budget may still say "wait";
+ *  - over them, it takes more only while `keepFree` places (5) stay free for the others: one
+ *    network holds 15 of the 20 at most, and it takes two networks to hold them all.
+ *
+ * The places kept free stay free even when nobody else asks: two or three networks with many
+ * questions at once usually hold 15 of the 20 between them. That is the price of a place, usually
+ * at once, for a network that comes.
+ *
+ * A code over that is not asked about: "wait a moment" (429, Retry-After 2) - as when the portal is
+ * asked too much - and its try is given back.
+ *
+ * A network is the address the courtesy limit counts (addressToCount): a class behind one school
+ * address is one network, and an address that is not known ('') one more. When the students of
+ * several classes behind one address each type their own code at the same moment and the portal
+ * answers slowly, some are asked to wait a moment: the page asks again by itself a few times
+ * (requestUnlockPatiently in ../ui/member-unlock.ts), and a student who is still asked to wait
+ * presses the button again a few seconds later. With 75 students within 3 s and a portal that takes
+ * 2.5 s, that is about 2 in 5 of them after the page's own tries - twice as many as with no share;
+ * with a portal that answers within a second, hardly any.
+ *
+ * A code the portal said "ok" to a moment ago asks nothing in that game (RecentOk): a class code is
+ * asked about at most once for each copy of it sent before its first "ok" is in - with a whole
+ * class at once and a slow portal, about as often as the network has places (15), more while copies
+ * wait for their fingerprint - and then not again in that game for a few minutes. While the portal
+ * does not answer, no "ok" is kept, and every copy asks.
+ *
+ * Nothing of a code is kept here: for each network with a question on its way, a number, and only
+ * while a question is on its way.
+ */
+export class PortalShare {
+  /** the network -> how many of its questions are on their way to the portal */
+  private readonly asking = new Map<string, number>();
+  /** how many questions of all networks are on their way to the portal */
+  private onTheWay = 0;
+
+  constructor(
+    /** how many questions this copy of the server may have on their way to the portal at once (the route gives PortalBudget's) */
+    readonly places: number,
+    /** the places a network always has */
+    readonly ownPlaces = 5,
+    /** the places a network over its own leaves free for the others */
+    readonly keepFree = 5,
+  ) {}
+
+  /** null: this network has all the places it may have, ask nothing. Otherwise the question may go; call the result once its answer is in. */
+  take(network: string): (() => void) | null {
+    const own = this.asking.get(network) ?? 0;
+    // (its own places, always; more only while `keepFree` places stay free for the others)
+    if (own >= this.ownPlaces && this.onTheWay >= this.places - this.keepFree) return null;
+    this.asking.set(network, own + 1);
+    this.onTheWay++;
+    let given = false;
+    return () => {
+      if (given) return;
+      given = true;
+      this.onTheWay--;
+      const left = (this.asking.get(network) ?? 1) - 1;
+      if (left > 0) this.asking.set(network, left);
+      else this.asking.delete(network);
+    };
   }
 }
 
@@ -286,12 +706,14 @@ export interface UnlockedExample extends VisibleCard {
  * Why a request was refused. Deliberately few and vague:
  *
  *   invalid-code        the code is on neither list (never typed right, cancelled, or not a code at all), and
- *                       the portal does not know it either - or it is a member code, from the day running needs a code
+ *                       the portal does not know it either - or it is a member code, from the day running needs a code.
+ *                       (Before that day, and on a server without a portal, also a code that could not be checked)
  *   code-paused         the portal knows the code, but it is paused for now (its school or club is not approved, or suspended)
  *   bad-request         the request is not `{ "game": "...", "code": "..." }` (each of the two may be left out), or it does not say that it is JSON
  *   unknown-game        the request names a game, and it is not a game this server has examples for
  *   too-large           the request is larger than MAX_BODY_BYTES
- *   too-many-attempts   too many wrong codes from this address: wait a moment (see Retry-After) and try again
+ *   too-many-attempts   too many wrong codes from this address - or too many codes at once on this copy of the
+ *                       server: wait a moment (see Retry-After) and try again
  *   method-not-allowed  anything but POST
  *
  * "unknown-game" says that much and no more: the answer does not list the games there are.
@@ -360,6 +782,13 @@ export interface GameExamples {
  */
 export const GAME_WHEN_NONE_IS_NAMED = 'fire-rescue';
 
+/**
+ * What a game may be called: what the registration portal accepts in a question about a code
+ * ("gamePattern" in ./simulator-check-contract.json). mistakesInSetup stops the build of a game
+ * with another name.
+ */
+export const GAME_NAME_PATTERN = /^[a-z0-9-]{2,40}$/;
+
 export interface UnlockSetup {
   /** the list of member codes ("simulatorCodes" in content/simulator-codes.ts): they work in every game */
   codes: readonly CodeEntry[];
@@ -393,6 +822,23 @@ export interface UnlockSetup {
   runLockOff?: () => boolean;
   /** asks the registration portal about a code that is on neither list: its 8 characters and the game. Left out: such a code is wrong */
   askPortal?: (code: string, game: string) => Promise<PortalAnswer>;
+  /**
+   * The codes the portal said "ok" to a moment ago (RecentPortalOk): such a code is let in again
+   * at once, before the courtesy limit, without a question to the portal. Left out: the portal is
+   * asked every time.
+   */
+  recentOk?: RecentPortalOk;
+  /**
+   * The codes refused a moment ago without counting - a paused code, a member code from the date
+   * (RecentRefusals): asked about again within a minute, such a code gets the same "no" at once -
+   * after the courtesy limit, but without a fingerprint to work out and without a question to the
+   * portal. Left out: such a code is looked at anew every time.
+   */
+  recentRefusals?: RecentQuietRefusals;
+  /** how many fingerprints this copy of the server works out at once, and how many codes wait for a place, in a line shared between networks (FingerprintCap). Left out: no cap */
+  fingerprints?: FingerprintCap;
+  /** how many questions of one network may be on their way to the portal at once: its own places, and more while some stay free for the others (PortalShare). Left out: no share */
+  portalShare?: PortalShare;
 }
 
 /**
@@ -413,6 +859,9 @@ export interface UnlockSetup {
  * an example by its id alone, so with one id in two games a single line would open - or hide -
  * an example in each of them, and the owner would have decided about one only.
  *
+ * The third kind: a game whose name the registration portal would not accept in a question
+ * (GAME_NAME_PATTERN). No student's code could be checked in that game.
+ *
  * (A misspelt id in "examplesOpenToEveryone" is harmless - the example stays locked - and an id
  * on both lists stays hidden; the tests point both out, the website is built all the same.)
  *
@@ -421,6 +870,14 @@ export interface UnlockSetup {
  */
 export function mistakesInSetup(setup: Pick<UnlockSetup, 'games' | 'advancedOnly'>): string[] {
   const mistakes: string[] = [];
+  for (const { game } of setup.games) {
+    if (typeof game !== 'string' || !GAME_NAME_PATTERN.test(game)) {
+      mistakes.push(
+        `The games: ${JSON.stringify(game)} is not a name the registration portal accepts: small letters from a to z, digits and "-", 2 to 40 of them. ` +
+          'Give the game another name in its game.ts: with this one, no student\'s code could be checked in it.',
+      );
+    }
+  }
   /** every id there is, with the game it was seen in first */
   const ids = new Map<string, string>();
   const sharedBy = new Set<string>();
@@ -536,6 +993,7 @@ function sentRequest(body: string): Sent | 'bad' {
  *     a code on neither list, unknown to the portal    ->  403  { ok: false, reason: "invalid-code" }       never any example
  *     a code the portal says is paused                 ->  403  { ok: false, reason: "code-paused" }
  *     too many wrong codes just now                    ->  429  { ok: false, reason: "too-many-attempts" }  the code was not looked at
+ *       (or too many codes at once on this copy of the server: see FingerprintCap)
  *   a "game" that is not one of the setup's games      ->  400  { ok: false, reason: "unknown-game" }       the code was not looked at
  *   anything that is not such a request                ->  4xx  { ok: false, reason }                        never any example
  *
@@ -561,6 +1019,13 @@ function sentRequest(body: string): Sent | 'bad' {
  *     a student is stopped only by a clear "no" (before that day such a code is refused);
  *   - the portal's own limit ("busy") is a "wait a moment", never a "yes".
  * An advanced code works on either side of the date, without the portal.
+ *
+ * A student's code the portal said "ok" to a moment ago (setup.recentOk) gets the same "yes"
+ * again at once: before the courtesy limit, without a question to the portal. A code refused a
+ * moment ago without counting - a paused code, a member code from the date (setup.recentRefusals) -
+ * gets the same "no" again at once: after the courtesy limit, without a fingerprint and without a
+ * question to the portal. A network with all the places it may have for questions on their way to
+ * the portal (setup.portalShare) is asked to wait a moment, its try given back.
  */
 export async function handleUnlockRequest(request: UnlockRequest, setup: UnlockSetup): Promise<UnlockResponse> {
   if (request.method !== 'POST') return refuse(405, 'method-not-allowed', { Allow: 'POST' });
@@ -608,13 +1073,41 @@ export async function handleUnlockRequest(request: UnlockRequest, setup: UnlockS
   const characters = normalizeCode(code);
   if (characters === null) return refuse(403, 'invalid-code');
 
+  // ---- a student's code the portal said "ok" to a moment ago (setup.recentOk): the answer to the
+  // portal's "ok", at once - before the courtesy limit (a right code never counts, so it does not
+  // wait behind the wrong codes of others on its network), with no fingerprint to work out and no
+  // question to the portal. Any other code goes on as before: a guess has to take its turn.
+  if (setup.recentOk?.has(characters, game.game, now)) return hand(true, forMembers, forMembers, game.levels, named, lockOn);
+
   // the courtesy limit (an address that is not known is not limited: see AttemptLimiter).
   // The count belongs to the address, whatever game the request is about.
   const turn = setup.limiter && request.client !== null ? setup.limiter.admit(request.client, now) : FREE_TURN;
   if (turn.wait > 0) return refuse(429, 'too-many-attempts', { 'Retry-After': String(turn.wait) });
 
+  // ---- a code refused a moment ago without counting - a paused code, a member code from the date
+  // (setup.recentRefusals): the same "no" at once, with no fingerprint to work out and no question to
+  // the portal. After the courtesy limit, not before it: only a "yes" goes ahead of the limit.
+  const refusedBefore = setup.recentRefusals?.get(characters, now) ?? null;
+  if (refusedBefore !== null) {
+    turn.giveBack();
+    return refuse(403, refusedBefore);
+  }
+
+  // a fingerprint takes time on purpose: this copy of the server works out a few at once, and lets a
+  // few more wait for their place, shared between networks (see FingerprintCap). Over that, the code
+  // is not looked at: "wait a moment", and the try is given back.
+  const fingerprinted = setup.fingerprints ? await setup.fingerprints.take(request.client ?? '') : NOTHING_TO_GIVE_BACK;
+  if (fingerprinted === null) {
+    turn.giveBack();
+    return refuse(429, 'too-many-attempts', { 'Retry-After': '1' });
+  }
   // (a code is looked up in the two lists alone: what it is does not depend on the game)
-  const kind = await kindOfCode(code, setup.codes, setup.advancedCodes);
+  let kind: CodeKind;
+  try {
+    kind = await kindOfCode(code, setup.codes, setup.advancedCodes);
+  } finally {
+    fingerprinted();
+  }
   if (kind === 'advanced') {
     // a right code never counts
     turn.giveBack();
@@ -625,18 +1118,37 @@ export async function handleUnlockRequest(request: UnlockRequest, setup: UnlockS
   if (kind === 'member') {
     turn.giveBack();
     // from the day running needs a code the member codes no longer open anything: the students' codes of the portal take their place
-    if (afterDate) return refuse(403, 'invalid-code');
+    if (afterDate) {
+      setup.recentRefusals?.add(characters, 'invalid-code', now);
+      return refuse(403, 'invalid-code');
+    }
     return hand(true, forMembers, forMembers, game.levels, named, lockOn);
   }
   // ---- on neither list: perhaps a student's code of the registration portal
   if (!setup.askPortal) return refuse(403, 'invalid-code');
-  const verdict = await setup.askPortal(characters, game.game);
+  // (a network has its own places for questions on their way, and more only while some stay free for the others: see PortalShare)
+  const shared = setup.portalShare ? setup.portalShare.take(request.client ?? '') : NOTHING_TO_GIVE_BACK;
+  if (shared === null) {
+    turn.giveBack();
+    return refuse(429, 'too-many-attempts', { 'Retry-After': '2' });
+  }
+  let verdict: PortalAnswer;
+  try {
+    verdict = await setup.askPortal(characters, game.game);
+  } finally {
+    shared();
+  }
   switch (verdict) {
     case 'ok':
       turn.giveBack();
+      // (only the portal's own "ok" is kept: see setup.recentOk)
+      setup.recentOk?.add(characters, game.game, now);
+      setup.recentRefusals?.forget(characters);
       return hand(true, forMembers, forMembers, game.levels, named, lockOn);
     case 'paused':
       turn.giveBack();
+      setup.recentOk?.forget(characters);
+      setup.recentRefusals?.add(characters, 'code-paused', now);
       return refuse(403, 'code-paused');
     case 'busy':
       // (this copy of the server asks the portal too much just now: the code was not looked at)
@@ -651,6 +1163,8 @@ export async function handleUnlockRequest(request: UnlockRequest, setup: UnlockS
       return refuse(403, 'invalid-code');
     default:
       // 'unknown' - and anything else: a wrong code, which counts
+      setup.recentOk?.forget(characters);
+      setup.recentRefusals?.forget(characters);
       return refuse(403, 'invalid-code');
   }
 }

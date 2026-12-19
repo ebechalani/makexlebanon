@@ -912,7 +912,7 @@ pointer (how close a click must be to a point, what counts as a click) are in
 | --- | --- |
 | The programs in the **Examples** window, and the texts that explain them | `src/simulator/fire-rescue/samples.ts` |
 | The title or the level of an example, and the headings "Starter", "Intermediate", "Advanced" | `src/simulator/fire-rescue/sample-catalog.ts` |
-| Who may see and open the examples: the member codes, the advanced codes, and which example belongs to which group | `content/simulator-codes.ts` — see the next section |
+| Who may see and open the examples: the advanced codes, and which example belongs to which group (students' codes come from the Team Portal) | `content/simulator-codes.ts` — see the next section |
 | What the **Examples** window says about codes (the hint under the field, "That code does not work.", …) | `src/simulator/ui/examples-words.ts` |
 | The measurements of the mat (zones, lines, tower squares, sizes of the elements) | `src/simulator/fire-rescue/field.ts` |
 | The scoring (points, bonus, penalties, what counts as delivered) | `src/simulator/fire-rescue/game.ts` |
@@ -928,13 +928,31 @@ the second is only the summary students read. Change both when a rule changes.
 
 ### Member codes for the simulator examples
 
-**From 12 December 2026 every student has a personal code from the Team Portal.** A school or
-club signs up on the portal; each student it adds gets a code there, and the club hands it out.
-From that day a simulator needs such a code to run (looking at the field, building a program and
-reading the rules stay open to everybody), and the code opens the examples for members as a
-member code does today. The member codes below stop working on that day. The site asks the
+**Since 12 December 2026 every student has a personal code from the Team Portal.** A school or
+club signs up on the portal; each student it adds gets a code there, and the club hands it out
+(the school or club also gets a class code for its other students). Since that day a simulator
+needs such a code to run (looking at the field, building a program and reading the rules stay
+open to everybody), and the code opens the examples for members, as a member code did before.
+The member codes stopped working on that day: they open nothing any more. The site asks the
 portal about each code; both sites share one secret setting, `SIMULATOR_CHECK_SECRET`, whose
-value is typed in Vercel only.
+value is typed in Vercel only — exactly the same in both projects, with nothing before or after
+it. This site takes spaces, tabs and line breaks off its two ends, and nothing else. What is
+left must have at least 32 characters, at least 12 of them different; it must be made only of
+the characters of an American (US) keyboard — plain letters, digits, signs and the ordinary
+space (no accented letter, no Arabic letter, no emoji, no £ or €, no other kind of space); and
+nowhere may it hold the letters "makex", in capitals or small letters (so no "MakeX" either). A
+value that breaks the rule counts as missing, and the site's log on Vercel says so:
+`SIMULATOR_CHECK_SECRET is missing or too weak` (once on each copy of the server, at the first
+student's code it checks). To change the value, type the new one in both projects
+(**Settings → Environment Variables**), then redeploy both: in Vercel, **Deployments**, the
+latest deployment marked **Production**, **Redeploy**. Then type a student's code in a simulator
+and look at the site's log: no line may say `portal check failed`. Such a line names what went
+wrong — `status 401`, for instance, when the two values are not the same.
+
+The question the site asks and each answer of the portal are written down in
+`src/simulator/members/simulator-check-contract.json`, and the site's tests pin its SHA-256. The
+portal is to hold the same file and pin the same SHA-256 in its own tests (still to come there):
+from then on, a change of that file is made in both copies, and both pins, together.
 
 The simulators have nine games with examples: **Fire Rescue** (both pages, Fire Rescue Junior
 and Fire Rescue Senior, show the same examples: both ask for the game `'fire-rescue'`), **Fire
@@ -953,13 +971,13 @@ groups, and there are two kinds of codes:
 | Group | Now in it, in Fire Rescue | Now in it, in Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt, Logistique intelligente and the Drone | Who sees the card | Who can open it |
 | --- | --- | --- | --- | --- |
 | **Open to everyone** | the three starter examples | the three starter examples | everybody | everybody, without a code |
-| **For members** | the two intermediate examples | the two intermediate examples | everybody — with a lock and "Members only" | a **member code** or an advanced code |
+| **For members** | the two intermediate examples | the two intermediate examples | everybody — with a lock and "Needs a code" | a **student's code** from the Team Portal (or a class code), or an advanced code |
 | **For advanced codes only** | the two advanced examples | the one advanced example | nobody else | an **advanced code** |
 
 So there are three kinds of visitor, and each sees the same in every game:
 
 - **No code.** Three open cards, two locked ones. Nothing else.
-- **A member code** (one of the 500 you already have). Five open cards. Nothing else.
+- **A student's code** from the Team Portal, or a class code. Five open cards. Nothing else.
 - **An advanced code.** All the cards of that game — seven in Fire Rescue, six in Fire Chief,
   Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt, Logistique intelligente
   and the Drone — under the headings Starter, Intermediate and Advanced (in the two games of Robot
@@ -967,26 +985,26 @@ So there are three kinds of visitor, and each sees the same in every game:
 
 **One set of codes for all nine games.** There is no code "for Fire Rescue", "for Fire Chief",
 "for Warehouse Sort", "for Locker Room", "for Fire Cadet", "for Fire Fighter", "for Tri
-d’entrepôt", "for Logistique intelligente" or "for the Drone". A member code opens the examples for
-members in every game, and an advanced code opens every example in every game. The codes you have
-already handed out work in Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri
-d’entrepôt, Logistique intelligente and the Drone as they are: there is nothing to make and nothing
-to hand out again. Cancelling a code cancels it in every game.
+d’entrepôt", "for Logistique intelligente" or "for the Drone". A student's code opens the examples
+for members in every game, and an advanced code opens every example in every game. The advanced
+codes you have already handed out work in every game as they are: there is nothing to make and
+nothing to hand out again. Cancelling a code cancels it in every game.
 
-An example of the third group is *hidden*, not locked. A visitor, and a member with an ordinary
-member code, do not see its card, its title, the "Advanced" heading or a count — nothing on
+An example of the third group is *hidden*, not locked. A visitor, and a student with an ordinary
+code, do not see its card, its title, the "Advanced" heading or a count — nothing on
 the screen, and nothing in what their browser downloads, tells them that there is more. Not
 one word about the examples is part of the pages themselves: the website's server sends each
 browser the cards it may show, and it sends an advanced example only after it has checked an
 advanced code.
 
 **The two kinds of code look the same.** Both look like `FIRE-7K2M-9QXD` and are typed into the
-same field. What makes a code a member code or an advanced code is the list it is on in
-`content/simulator-codes.ts`. To tell them apart in your own files, the script numbers member
-codes `1, 2, 3 …` and advanced codes `A1, A2, A3 …`.
+same field. A student's code (or a class code) comes from the Team Portal and is on no list here:
+the site asks the portal about it. An advanced code is one on the list `advancedSimulatorCodes`
+in `content/simulator-codes.ts`. The script numbers advanced codes `A1, A2, A3 …` (the member
+codes it made before 12 December 2026 are numbered `1, 2, 3 …`; they open nothing any more).
 
 **How somebody uses a code.** In the simulator: **Examples**, type the code under "I have a
-member code", **Unlock**. Capitals, dashes and spaces do not matter. The cards open at once,
+code", **Unlock**. Capitals, dashes and spaces do not matter. The cards open at once,
 with their descriptions and a "Load this example" button. The browser remembers the code, so
 it is typed once per device, and the simulator checks it with the server again on every visit.
 
@@ -1010,16 +1028,28 @@ and tabs never go on asking each other.
   browser — useful on a shared computer. It is then forgotten for every game, and every other
   tab of that browser that has a simulator open locks its examples in the same moment (also
   the advanced ones): nobody has to remember to close or reload the other tab.
+- **A saved code that no longer works is forgotten by itself.** When the website refuses the
+  code saved in a browser — a class code that was replaced by a new one, the code of a student
+  taken off the list, or a member code after 12 December 2026 — the browser forgets it, for
+  every game and in every tab, and the window asks for a code again. A code that is only paused
+  (the school or club is waiting for approval, or its codes are stopped) stays saved and works
+  again once the pause ends; so does a code that could not be checked.
 
 #### What you change, and where
 
-Everything you decide is in one file, **`content/simulator-codes.ts`**. It has four parts, in
-this order, each with its own explanation:
+Everything you decide about the examples and the advanced codes is in one file,
+**`content/simulator-codes.ts`** (students' codes are decided on the Team Portal). It has four
+parts, in this order, each with its own explanation:
 
 1. `examplesOpenToEveryone` — the examples that need no code
 2. `examplesForAdvancedCodesOnly` — the examples only an advanced code shows
-3. `simulatorCodes` — the member codes (a long list)
+3. `simulatorCodes` — the member codes (a long list; they open nothing since 12 December 2026)
 4. `advancedSimulatorCodes` — the advanced codes (at the very end of the file)
+
+The explanations inside the file were written while member codes still worked. Where they speak
+of member codes — what they open, making, cancelling or handing them out — follow this section
+instead: member codes open nothing since 12 December 2026, and only advanced codes are made there
+now.
 
 After any change: save, commit and push. The change is live once Vercel has redeployed.
 
@@ -1074,7 +1104,7 @@ and followed by a comma — `'one-bucket',`. To take it off, delete that line. T
 
 If an id ends up on both lists, the stricter rule wins — the example stays hidden — and the
 tests fail and name it (see "Run its tests after every change"). If list 2 is empty, nothing
-is hidden, and an advanced code opens exactly what a member code opens.
+is hidden, and an advanced code opens exactly what a student's code opens.
 
 Mind the spelling of an id. A misspelt id on list 1 opens nothing; the tests point it out. A
 misspelt id on **list 2** — one that is not the id of an example of either game — would hide
@@ -1082,22 +1112,22 @@ nothing: the example you meant to hide would be shown to everybody. So the websi
 be built with one: Vercel reports a **failed build**, its log names the line, and the website
 stays exactly as it was until you correct the line and push again.
 
-**Cancelling a code.** Look the code up in your CSV file and note its number.
-
-| The number in your CSV file | The line to cancel in `content/simulator-codes.ts` |
-| --- | --- |
-| a plain number — for example **37** (a member code) | in the list `simulatorCodes`: the line that starts with `{ no: 37,` |
-| a number with an A — for example **A7** (an advanced code) | in the list `advancedSimulatorCodes`, at the end of the file: the line that starts with `{ no: 7,` and ends with `// A7` |
-
+**Cancelling a code.** A student's code is taken back on the Team Portal, where the student is
+removed. An advanced code is cancelled here: look it up in your CSV file and note its number — a
+number with an A, for example **A7**. In the list `advancedSimulatorCodes`, at the end of
+`content/simulator-codes.ts`, find the line that starts with `{ no: 7,` and ends with `// A7`.
 Delete that line, or put `//` in front of it. That code then opens nothing, and a browser that
-had it saved locks the examples again on its next visit. The other codes are not affected.
+had it saved forgets it on its next visit. The other codes are not affected. (A plain number,
+such as **37**, is a member code: those open nothing since 12 December 2026, so there is nothing
+to cancel.)
 
 Mind the list. Both lists have a line `{ no: 7,` — one is member code 7, the other is advanced
 code A7, and they belong to two different people. The surest way to find an advanced code is
 to search the file for its number with the two slashes in front: `// A7`.
 
-A person whose advanced code you cancel has no code any more. If they should go on as an
-ordinary member, give them a member code.
+A person whose advanced code you cancel has no code any more. If they should go on with the
+examples for members, they need a student's code: their school or club adds them on the Team
+Portal.
 
 After pushing, check that Vercel reports the deployment as done. If it reports a failed build
 — a missing comma or quote in the file is enough — nothing has changed on the website yet: a
@@ -1106,17 +1136,14 @@ and pushed again.
 
 #### Making codes
 
-Do not write lines into the lists by hand: run the script. For **member codes**:
-
-```bash
-node scripts/generate-simulator-codes.mjs --count 50 --out ~/Documents/makex-member-codes-2.csv
-```
-
-For **advanced codes**, the same script with `--advanced`:
+Only **advanced codes** are made here now: students get their codes on the Team Portal. Do not
+write lines into the lists by hand: run the script with `--advanced`:
 
 ```bash
 node scripts/generate-simulator-codes.mjs --advanced --count 10 --out ~/Documents/makex-advanced-codes.csv
 ```
+
+(Without `--advanced` the script makes member codes, which open nothing since 12 December 2026.)
 
 Each run draws new codes and does two things. It writes the codes to the CSV file you named,
 with the columns `No`, `Code` and `Given to` — open it in Excel and note who got which code.
@@ -1185,19 +1212,42 @@ The honest limits:
 - **A member can notice the field.** The window offers "Use a different code" to everybody
   whose examples are open. That is all it says: it does not say what another code would open,
   or that there is another kind.
-- **The fingerprints are public too**, and a code is short. With 500 codes on the list, one
-  fast graphics card that tries codes against the fingerprints finds *a* working member code
-  in about half a day (it cannot aim at a particular person's code, and you cannot tell which
-  one it found). The advanced list is much shorter, so finding an advanced code that way
-  takes correspondingly longer — weeks rather than hours for a list of ten. All such a code
-  opens is the programs that are already in this public repository.
+- **The fingerprints are public too**, and a code is short. The member codes open nothing any
+  more, so only the advanced list matters: it is short, and one fast graphics card that tries
+  codes against its fingerprints would take weeks rather than hours to find *an* advanced code
+  on a list of ten (it cannot aim at a particular person's code, and you cannot tell which one
+  it found). All such a code opens is the programs that are already in this public repository.
 - **The limit on wrong codes is a courtesy**, not a wall. After a hundred wrong codes within
-  ten minutes from one network — a school, for instance — the server checks only one code per
-  second from that network, and answers "wait a moment" in between. Nobody is locked out
-  for a time: as soon as the wrong codes stop, a right code opens the examples again, a
-  second later at most. A few typing mistakes never get near the limit. The wrong codes of a
-  network are counted together for all games: trying codes in another game gives no new
-  tries.
+  ten minutes from one network — one IPv4 address, such as a school's, or one IPv6 /64 — the
+  server checks only one code per second from that network, and answers "wait a moment" in
+  between. Nobody is locked out for a time: as soon as the wrong codes stop, a right code opens
+  the examples again, a second later at most. A few typing mistakes never get near the limit.
+  The wrong codes of a network are counted together for all games: trying codes in another game
+  gives no new tries. A student's code that was accepted a few minutes before is usually
+  accepted again at once, without waiting behind the wrong codes of others.
+- **One network has a share of the questions to the portal.** Each copy of the server asks the
+  portal about at most 20 students' codes at once. One network may use up to 15 of those places:
+  over 5, it takes another only while 5 stay free for everybody else. The places kept free stay
+  free even when nobody else needs them, so two or three networks that are busy at the same moment
+  usually share 15 of the 20. A student who gets no place is asked to wait: the page tries again
+  by itself for a few seconds and, if there is still none, shows "Too many wrong codes were typed
+  on this network in a short time. Please wait a moment, then try again." (it says so even when
+  nobody typed a wrong code); the student then presses **Unlock** again a few seconds later. This
+  happens mostly when the portal answers slowly. With a portal that takes two and a half seconds
+  to answer, it happens to about 2 in 5 of the 75 students of three classes of one school who each
+  type their own code within a few seconds (more when the portal is slower still), and to about a
+  third of a class behind another address while one network keeps 15 questions on their way: one
+  network can make the others wait longer, but it cannot keep them out. With a portal that answers
+  within a second, it happens to hardly any. A class code is checked with the portal only until it
+  is accepted, then not again in that game for a few minutes, so a class that types one class code
+  seldom has to wait.
+- **A pause or a removal on the portal takes up to five minutes to arrive.** A student's code
+  that the portal accepted can still open the examples for up to five minutes after it was
+  paused or removed there, and a page that is already open keeps what it has until it is
+  loaded again.
+- **The end of a pause takes up to a minute to arrive.** For a minute after the portal called a
+  code paused, the site gives that code the same answer without asking again. So once its school
+  or club is approved again (its fee paid), the code works a minute later at the latest.
 
 ### Run its tests after every change
 
@@ -1888,7 +1938,7 @@ Described in full in "Member codes for the simulator examples" above. In short:
   Chief tab that is still open then shows no examples and says "the website could not be
   reached", although it was. Loading the page again cures it, and so does putting the newer
   server back.
-- **One set of codes.** A member code opens the member examples of every game, an advanced
+- **One set of codes.** A student's code opens the member examples of every game, an advanced
   code shows every example of every game. There is nothing to make or to hand out for Fire
   Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Tri d’entrepôt or Logistique
   intelligente.
@@ -2125,7 +2175,7 @@ They drive by distance: the simulated robot is perfect. With wheels that slip by
 11 %, the one-cube example its 30 in 99 %, 89 % and 50 %; the starters never lost a point. A
 robot that drifts can push the blue cube with its fingers: in 2, 8 and 13 of the 72 advanced
 matches, 1, 3 and 7 of the two-cube ones, 0, 0 and 4 of the one-cube ones. The three starters
-are open to everyone, the two intermediate ones need a member code, the advanced one is shown
+are open to everyone, the two intermediate ones need a code, the advanced one is shown
 to advanced codes only — the same rule as in the other games, in `content/simulator-codes.ts`.
 
 ### Questions for the organiser
@@ -2370,7 +2420,7 @@ texts are French. They score exactly what Warehouse Sort's do, on all 24 arrange
 | `fete-two-cubes` | intermediate | Deux cubes, puis se garer | 60 on all 24 | 32.43 – 37.95 s |
 | `fete-all-cubes` | advanced | Trier les cubes et se garer | 80 on all 24 | 53.51 – 60.84 s |
 
-The same member and advanced codes open them, by the same rule: three open to everyone, two for
+The same codes open them, by the same rule: three open to everyone, two for
 members, one for advanced codes only. But they are examples of their own, with ids that begin with
 `fete-`: in `content/simulator-codes.ts` a line about `'sort-one-cube'` decides nothing for
 `'fete-one-cube'`. To open or to hide an example on both pages, write both ids (see "Member codes
@@ -2689,7 +2739,7 @@ The line follower drives straight on when neither middle probe sees the line: wi
 that proved 500 possible in the design (60.65 s), written as blocks with two my-blocks « prendre la
 pile » and « poser la pile »: 56.64 s. On a real robot all of them will drift.
 
-The same member and advanced codes open them, by the same rule: three open to everyone, two for
+The same codes open them, by the same rule: three open to everyone, two for
 members, one for advanced codes only. Their ids begin with `logi-` (see "Member codes for the
 simulator examples" above).
 
@@ -3063,7 +3113,7 @@ a white line" says "This does not help if it started turned, or too far left or 
 `samples.test.ts` holds both the numbers (on both mats) and the wording. On a real robot all of
 them will drift.
 
-The three starters are open to everyone, the two intermediate ones need a member code, the
+The three starters are open to everyone, the two intermediate ones need a code, the
 advanced one is shown to advanced codes only (`content/simulator-codes.ts`).
 
 ### Questions for the organiser
@@ -3611,7 +3661,7 @@ The three starters teach one idea each (one card is one square; a number card an
 item turns with the robot), the two intermediate ones put two ideas together, the advanced one is
 the whole mission on the easiest map. They use maps 1, 3 and 5 only, so the other maps stay for the
 children's own rows. The three starters are open to everyone, the two intermediate ones need a
-member code, the advanced one is shown to advanced codes only (`content/simulator-codes.ts`).
+code, the advanced one is shown to advanced codes only (`content/simulator-codes.ts`).
 
 **A note on the solver.** The own-map editor runs the solver in the browser, and it can work out
 a 25-point row for any map — map 1 included, whose shortest row is the advanced example. The screen
@@ -3644,7 +3694,7 @@ the obstacles. The question to the organiser that would settle each is in bracke
 | A12 | The robot starts on the middle of D7, looking up the map; it may drive over every square (roads, grass and water are pictures). (Q12, Q19) |
 | A13 | The Water starts on any of A6, B6, A7, B7; the Fire is a flat sign that nothing bumps into. (Q9, Q13) |
 | A14 | Practice maps of this simulator and an own map; never called official. (Q8) |
-| A15 | A visitor opens the three starter examples, a member code five, an advanced code all six, as in the other simulators. (Q22) |
+| A15 | A visitor opens the three starter examples, a member code five, an advanced code all six, as in the other simulators. (Q22) Since 12 December 2026 a student's code from the Team Portal opens the five, and a member code opens nothing. |
 | A16 | The Rules window tells the rules of version 1 and links no file; the category page has the newer file of 20 November 2026 as a beta version. (Q20, Q25) |
 | A17 | Our own simple drawings, in the colours seen at the organiser's events. (Q23) |
 | A18 | For children and teachers, on phones, tablets and classroom screens: a screen of its own with big pictures, few words and 48 px or more for every touch. (Q24) |
@@ -3775,7 +3825,8 @@ Most important first. Each says what the simulator does now.
 21. **The name in the menu**: "Fire Cadet", or "Fire Cadet — Rescue City"? *Now: "Fire Cadet".*
 22. **The ready-made examples**: is it right that a visitor can open the three starter examples, a
     member code opens five and an advanced code all six, as in the other simulators? *Now: yes
-    (A15).*
+    (A15) — since 12 December 2026 with a student's code from the Team Portal in place of a member
+    code.*
 23. **Pictures**: may the simulator show the real coding cards, the real robot and the real items
     as pictures, or should it keep its own simple drawings? *Now: our own drawings, in the colours
     seen at your events (A17).*
@@ -4643,7 +4694,7 @@ the cube again, and the tower moved only when the back-off was shortened and the
 
 Every block is one of the Fire Fighter palette; all six load in the block editor, and a saved
 workspace plays the same result. The three starters are open to everyone, the two intermediate ones
-need a member code, the advanced one is shown to advanced codes only (`content/simulator-codes.ts`).
+need a code, the advanced one is shown to advanced codes only (`content/simulator-codes.ts`).
 On a real robot all of them will drift: a real robot has to find the black lines again on its way
 (following the lines on the long legs would make them robust; not done).
 
@@ -4793,8 +4844,12 @@ The site is designed for Vercel, the same platform already hosting the 2026 team
 
 1. Push this repository to GitHub.
 2. In Vercel, **Add New → Project**, and import `ebechalani/makexlebanon`.
-3. Accept the defaults — Vercel detects Next.js automatically. No environment variables needed.
-4. Deploy, and check the preview URL.
+3. Accept the defaults — Vercel detects Next.js automatically. On the same page, under
+   **Environment Variables**, add one: `SIMULATOR_CHECK_SECRET`, with the same value as in the
+   team portal's project (see "Member codes for the simulator examples"; to change it later:
+   **Settings → Environment Variables**, then redeploy).
+4. Deploy, and check the preview URL: type a student's code in a simulator, then look at the
+   site's log — no line may say `portal check failed`.
 5. Only once the preview looks right: in **Settings → Domains**, add `makexlebanon.com` and
    `www.makexlebanon.com`, and follow Vercel's DNS instructions in your GoDaddy DNS panel.
 
@@ -4951,14 +5006,14 @@ content/            All editable text and data
   seasons.ts        Seasons, categories, downloads, events, training
   standalone.ts     Categories of their own, outside the seasons (Robot en fête 2027, in French: Tri d’entrepôt, Logistique intelligente)
   shop.ts           The field map shop: maps, prices, words
-  simulator-codes.ts  Member codes for the simulator examples (fingerprints only)
+  simulator-codes.ts  Advanced codes and the example lists of the simulators (fingerprints only; its member codes open nothing since 12 December 2026)
 public/
   gallery/          Competition photos, by year and category
   downloads/        Rules, scoresheets, STL archives
   simulator/        Pictures of the seven mats and of the Drone field, for the simulators (Fire Rescue Junior and Senior share one; Tri d’entrepôt shows Warehouse Sort's)
 scripts/
   fetch-legacy-assets.mjs
-  generate-simulator-codes.mjs   Makes new member codes for the simulator
+  generate-simulator-codes.mjs   Makes new advanced codes for the simulator (with --advanced)
 src/
   app/              Pages and routing
   components/       Header, Footer, Gallery, shared UI

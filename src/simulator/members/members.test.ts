@@ -10,9 +10,12 @@
  *   - nine games behind one address: each game's examples for each kind of visitor, nothing of
  *     another game in an answer, a request that names no game, one that names an unknown
  *     one, and the count of wrong codes across the games
- *   - the courtesy limit on wrong codes
+ *   - the courtesy limit on wrong codes, what it keeps when its memory is full, and the address
+ *     it counts (an IPv6 address by its network, its /64)
  *   - the owner's file (content/simulator-codes.ts) and the list of examples
  *   - the address of the website itself (src/app/api/simulator/unlock/route.ts), with the owner's lists
+ *   - from 12 December 2026: the students' codes of the registration portal - and the ones it
+ *     said "ok" to a moment ago, let in again for five minutes without asking it
  *   - the script that makes new codes (scripts/generate-simulator-codes.mjs): its fingerprints
  *     are the server's, it never writes a code into the repository, it changes one list of
  *     codes at a time and leaves everything else in the file alone
@@ -21,7 +24,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { after, before, describe, mock, test } from 'node:test';
+import { after, before, describe, mock, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -67,18 +70,26 @@ import { SAMPLE_PROGRAMS as SORT_PROGRAMS } from '../warehouse-sort/samples';
 import { ALL_GAMES, DRONE, FIRE_CADET, FIRE_CHIEF, FIRE_FIGHTER, FIRE_RESCUE, LOCKER_ROOM, LOGISTIQUE_INTELLIGENTE, ROBOT_EN_FETE, WAREHOUSE_SORT } from './all-examples';
 import { FINGERPRINT_BYTES, FINGERPRINT_PATTERN, FINGERPRINT_ROUNDS, FINGERPRINT_SALT, fingerprintOf } from './code-fingerprint.mjs';
 import { CODE_ALPHABET, CODE_EXAMPLE, CODE_LENGTH, CODE_PREFIX, formatCode, maskCode, normalizeCode } from './code-format.mjs';
+import { PORTAL_PLACES, RECENT_OK_MS, RecentOk } from './portal-check';
 import { RUN_LOCK_FROM } from './run-lock-date';
 import {
+  addressToCount,
   AttemptLimiter,
+  FingerprintCap,
   GAME_WHEN_NONE_IS_NAMED,
   handleUnlockRequest,
   isMemberCode,
   kindOfCode,
   MAX_BODY_BYTES,
   mistakesInSetup,
+  PortalShare,
+  RECENT_REFUSAL_MS,
+  RecentRefusals,
   type CodeEntry,
   type GameExamples,
   type PortalAnswer,
+  type RecentPortalOk,
+  type RecentQuietRefusals,
   type UnlockedExample,
   type UnlockRequest,
   type UnlockResponse,
@@ -2339,6 +2350,11 @@ describe('the courtesy limit on wrong codes', () => {
 
   /** What the limiter remembers (looked at from outside, for the tests only). */
   const remembered = (limiter: AttemptLimiter): Map<string, unknown> => (limiter as unknown as { clients: Map<string, unknown> }).clients;
+  /** what a FingerprintCap holds: the places at work, and the codes waiting for one */
+  const capState = (cap: FingerprintCap): { working: number; waiting: number } => {
+    const inside = cap as unknown as { working: number; line: unknown[] };
+    return { working: inside.working, waiting: inside.line.length };
+  };
 
   test('a right code typed after a few typing mistakes is accepted', async () => {
     const limiter = new AttemptLimiter();
@@ -2468,6 +2484,344 @@ describe('the courtesy limit on wrong codes', () => {
     assert.equal(limiter.admit('somebody else', 3_000).wait, 0);
   });
 
+  test('a flood of new addresses does not wipe the count of an address in the slow lane: it stays slowed down', () => {
+    const limiter = new AttemptLimiter(3, 60_000, 10, 1_000);
+    // an address over its limit ...
+    for (let i = 0; i < 4; i++) assert.equal(limiter.admit('guesser', 1_000).wait, 0);
+    assert.equal(limiter.admit('guesser', 1_000).wait, 1);
+    // ... then five hundred new addresses, a wrong code each: the memory is full again and again
+    for (let i = 0; i < 500; i++) {
+      limiter.admit(`address-${i}`, 1_000 + i);
+      assert.ok(remembered(limiter).size <= 10, `${remembered(limiter).size} addresses remembered`);
+    }
+    assert.ok(remembered(limiter).has('guesser'), 'its count is kept');
+    assert.equal(limiter.admit('guesser', 1_500).wait, 1, 'no new tries at full speed');
+    assert.equal(limiter.admit('guesser', 2_000).wait, 0, 'its next turn in the slow lane');
+    assert.equal(limiter.admit('guesser', 2_000).wait, 1);
+    // the newest of the flood are still counted, the oldest went first
+    assert.ok(remembered(limiter).has('address-499'));
+    assert.ok(!remembered(limiter).has('address-0'));
+  });
+
+  test('when the memory is full, the counts whose time is over go first; then those under the limit, the oldest first; and only when every count is in the slow lane, the oldest of those', () => {
+    const limiter = new AttemptLimiter(3, 60_000, 4, 1_000);
+    for (let i = 0; i < 3; i++) limiter.admit('slow', 1_000);
+    limiter.admit('one', 1_001);
+    limiter.admit('two', 1_002);
+    limiter.admit('two', 1_002);
+    limiter.admit('three', 1_003);
+    // full: the oldest count under the limit goes ("slow" is older, and stays)
+    limiter.admit('four', 1_004);
+    assert.deepEqual([...remembered(limiter).keys()], ['slow', 'two', 'three', 'four']);
+    // the time of "slow", "two" and "three" is over: they go, and nothing else does
+    limiter.admit('five', 61_003);
+    assert.deepEqual([...remembered(limiter).keys()], ['four', 'five']);
+
+    // every count in the slow lane: the oldest goes
+    const full = new AttemptLimiter(1, 60_000, 4, 1_000);
+    for (const [i, client] of ['a', 'b', 'c', 'd'].entries()) full.admit(client, 1_000 + i);
+    full.admit('e', 1_010);
+    assert.deepEqual([...remembered(full).keys()], ['b', 'c', 'd', 'e']);
+
+    // a large memory makes room for a tenth at once, not for one address at a time
+    const large = new AttemptLimiter(3, 60_000, 100, 1_000);
+    for (let i = 0; i < 101; i++) large.admit(`address-${i}`, 1_000);
+    assert.equal(remembered(large).size, 91);
+    assert.ok(!remembered(large).has('address-9') && remembered(large).has('address-10'));
+  });
+
+  test('when the counts whose time is over make room, nothing else goes: a fresh count is never dropped while an old one could go instead', () => {
+    // a large memory: one count whose time will be over, 99 fresh ones (each with a wrong code or two)
+    const limiter = new AttemptLimiter(3, 60_000, 100, 1_000);
+    limiter.admit('old', 1_000);
+    for (let i = 0; i < 99; i++) {
+      limiter.admit(`fresh-${i}`, 30_000);
+      limiter.admit(`fresh-${i}`, 30_000);
+    }
+    // a new address once the time of "old" is over: "old" goes, and that is room enough
+    limiter.admit('new', 61_000);
+    assert.equal(remembered(limiter).size, 100);
+    assert.ok(!remembered(limiter).has('old'));
+    for (let i = 0; i < 99; i++) assert.ok(remembered(limiter).has(`fresh-${i}`), `fresh-${i} keeps its count`);
+    // so each fresh address still has one try at full speed left, not three
+    assert.equal(limiter.admit('fresh-0', 61_001).wait, 0);
+    assert.equal(limiter.admit('fresh-0', 61_001).wait, 0, 'its one turn in the slow lane');
+    assert.equal(limiter.admit('fresh-0', 61_001).wait, 1);
+  });
+
+  test('a new address never costs more than one count in the slow lane - and none while a count under the limit can go', () => {
+    const limiter = new AttemptLimiter(2, 60_000, 100, 1_000);
+    // 99 addresses in the slow lane, one under the limit
+    for (let i = 0; i < 99; i++) {
+      limiter.admit(`slow-${i}`, 1_000);
+      limiter.admit(`slow-${i}`, 1_000);
+    }
+    limiter.admit('under', 1_000);
+    const slowLeft = () => [...remembered(limiter).keys()].filter((client) => client.startsWith('slow-')).length;
+    // a new address: the count under the limit goes, not one of the slow lane
+    limiter.admit('new-1', 1_001);
+    assert.equal(slowLeft(), 99);
+    assert.ok(!remembered(limiter).has('under'));
+    // the next one: "new-1" is under the limit, it goes
+    limiter.admit('new-2', 1_002);
+    assert.equal(slowLeft(), 99);
+    // all in the slow lane: one goes for each new address, the oldest
+    limiter.admit('new-2', 1_002);
+    limiter.admit('new-3', 1_003);
+    assert.equal(slowLeft(), 98);
+    assert.ok(!remembered(limiter).has('slow-0') && remembered(limiter).has('slow-1'));
+    assert.equal(limiter.admit('slow-1', 1_004).wait, 0, 'its turn of the slow lane');
+    assert.equal(limiter.admit('slow-1', 1_004).wait, 1, 'still in the slow lane');
+    assert.equal(remembered(limiter).size, 100);
+  });
+
+  test('a turn given back after its count was dropped (the memory was full) does not touch the new count of that address', () => {
+    const limiter = new AttemptLimiter(2, 60_000, 2, 1_000);
+    const old = limiter.admit('a', 1_000);
+    // two other addresses: "a" (under the limit, the oldest) is dropped
+    limiter.admit('b', 1_001);
+    limiter.admit('c', 1_002);
+    assert.ok(!remembered(limiter).has('a'));
+    // "a" comes back with a wrong code: a new count, one try used
+    limiter.admit('a', 1_003);
+    old.giveBack();
+    assert.ok(remembered(limiter).has('a'), 'the new count stays');
+    assert.equal(limiter.admit('a', 1_003).wait, 0, 'its second try at full speed');
+    assert.equal(limiter.admit('a', 1_003).wait, 0, 'the slow lane: the old turn gave nothing back to it');
+    assert.equal(limiter.admit('a', 1_003).wait, 1);
+  });
+
+  test('at most so many fingerprints at once on this copy of the server (FingerprintCap), and a short line of codes waiting for a place: one more is "wait a moment" (429, Retry-After 1), the code not looked at, the try given back', async () => {
+    assert.equal(new FingerprintCap().max, 8);
+    assert.equal(new FingerprintCap().maxWaiting, 32);
+    const cap = new FingerprintCap(2, 1);
+    const limiter = new AttemptLimiter(100, 60_000, 5000, 1_000);
+    clock = 50_000;
+    const withCap = { ...setup, limiter, fingerprints: cap };
+    // five codes at the same moment, each from an address of its own: two are looked at, one waits for a place and is
+    // looked at next, the last two are one too many
+    const all = await Promise.all([0, 1, 2, 3, 4].map((i) => handleUnlockRequest(post({ code: i === 0 ? CODE_A : wrongCode(i) }, `cap-${i}`), withCap)));
+    assert.deepEqual(
+      all.map((response) => response.status),
+      [200, 403, 403, 429, 429],
+    );
+    for (const response of all.slice(3)) {
+      assert.deepEqual(response.body, { ok: false, reason: 'too-many-attempts' });
+      assert.equal(response.headers['Retry-After'], '1');
+    }
+    // the two told to wait used up no try (nothing is remembered about their addresses); the wrong codes that were looked at count
+    assert.equal(remembered(limiter).get('cap-3'), undefined);
+    assert.equal(remembered(limiter).get('cap-4'), undefined);
+    assert.equal((remembered(limiter).get('cap-1') as { tries: number }).tries, 1);
+    assert.equal((remembered(limiter).get('cap-2') as { tries: number }).tries, 1);
+    assert.deepEqual(capState(cap), { working: 0, waiting: 0 });
+    // once they are done, the places are free again: nothing stays taken, whatever the answer was
+    const again = await Promise.all([handleUnlockRequest(post({ code: CODE_A }, 'cap-5'), withCap), handleUnlockRequest(post({ code: wrongCode(9) }, 'cap-6'), withCap)]);
+    assert.deepEqual(
+      again.map((response) => response.status),
+      [200, 403],
+    );
+    // no code, and text that is no code, need no fingerprint: never "wait"
+    const third = await Promise.all([0, 1, 2, 3, 4].map((i) => handleUnlockRequest(post(i % 2 === 0 ? {} : { code: 'hello' }, `cap-x${i}`), withCap)));
+    assert.deepEqual(
+      third.map((response) => response.status),
+      [200, 403, 200, 403, 200],
+    );
+    assert.deepEqual(capState(cap), { working: 0, waiting: 0 });
+  });
+
+  test('the line of FingerprintCap: a place goes to the code that has waited longest, never more than "max" are at work, and a place given back twice is given back once', async () => {
+    const cap = new FingerprintCap(2, 3);
+    let atWork = 0;
+    let most = 0;
+    const started: string[] = [];
+    const gates = new Map<string, () => void>();
+    /** one code: takes a place (or not), and is done when the test opens its gate */
+    const work = async (name: string): Promise<string> => {
+      const gate = new Promise<void>((open) => gates.set(name, open));
+      const done = await cap.take();
+      if (done === null) return `${name}: wait a moment`;
+      atWork++;
+      most = Math.max(most, atWork);
+      started.push(name);
+      await gate;
+      atWork--;
+      done();
+      // (a second call changes nothing: it hands no second place to the line)
+      done();
+      return `${name}: done`;
+    };
+    const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+    // six codes at once: a and b at work, c, d and e in the line, f one too many
+    const runs = ['a', 'b', 'c', 'd', 'e', 'f'].map(work);
+    assert.equal(await runs[5], 'f: wait a moment');
+    await settle();
+    assert.deepEqual(started, ['a', 'b']);
+    assert.deepEqual(capState(cap), { working: 2, waiting: 3 });
+    // b is done first: its place goes to c, the first in the line - and to nobody else
+    gates.get('b')!();
+    assert.equal(await runs[1], 'b: done');
+    await settle();
+    assert.deepEqual(started, ['a', 'b', 'c']);
+    assert.deepEqual(capState(cap), { working: 2, waiting: 2 });
+    // a code that comes now joins the end of the line, behind d and e
+    const late = work('g');
+    await settle();
+    assert.deepEqual(capState(cap), { working: 2, waiting: 3 });
+    // and the line is full again: one more is told to wait a moment at once
+    assert.equal(await work('h'), 'h: wait a moment');
+    for (const [name, next] of [['a', 'd'], ['c', 'e'], ['d', 'g']] as const) {
+      gates.get(name)!();
+      await settle();
+      assert.equal(started.at(-1), next);
+    }
+    gates.get('e')!();
+    gates.get('g')!();
+    assert.deepEqual(await Promise.all([...runs.slice(0, 5), late]), ['a: done', 'b: done', 'c: done', 'd: done', 'e: done', 'g: done']);
+    assert.deepEqual(started, ['a', 'b', 'c', 'd', 'e', 'g']);
+    assert.equal(most, 2);
+    // all done: every place is free, nobody waits
+    assert.deepEqual(capState(cap), { working: 0, waiting: 0 });
+    const first = await cap.take();
+    const second = await cap.take();
+    assert.ok(first && second, 'two places at once, as at the start');
+    first();
+    second();
+    assert.deepEqual(capState(cap), { working: 0, waiting: 0 });
+  });
+
+  test('the line of FingerprintCap is shared between networks: alone, a network may fill it; when another network comes, the network with the most codes waiting gives up its newest one - never so far that it ends with fewer than the other', async () => {
+    const cap = new FingerprintCap(2, 4);
+    const started: string[] = [];
+    const gates = new Map<string, () => void>();
+    /** one code of `network`: takes a place (or not), and is done when the test opens its gate */
+    const work = async (name: string, network: string): Promise<string> => {
+      const gate = new Promise<void>((open) => gates.set(name, open));
+      const done = await cap.take(network);
+      if (done === null) return `${name}: wait a moment`;
+      started.push(name);
+      await gate;
+      done();
+      return `${name}: done`;
+    };
+    const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    /** what `run` has come to once nothing else is left to do now - or "still waiting" (so that a test of a broken line fails, rather than waits for ever) */
+    const soon = (run: Promise<string>): Promise<string> => Promise.race([run, settle().then(() => 'still waiting')]);
+    /** the network of each code in the line, the first first */
+    const line = (): string[] => (cap as unknown as { line: Array<{ network: string }> }).line.map((code) => code.network);
+
+    // one network alone: two at work, four in the line - the whole line - and the seventh is one too many
+    const a = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'].map((name) => work(name, 'school-a'));
+    assert.equal(await soon(a[6]), 'a7: wait a moment');
+    assert.deepEqual(line(), ['school-a', 'school-a', 'school-a', 'school-a']);
+    // a code of another network: the newest code of school-a gives its place in the line up
+    const b1 = work('b1', 'school-b');
+    assert.equal(await soon(a[5]), 'a6: wait a moment');
+    assert.deepEqual(line(), ['school-a', 'school-a', 'school-a', 'school-b']);
+    // once more: school-a had three waiting, school-b one
+    const b2 = work('b2', 'school-b');
+    assert.equal(await soon(a[4]), 'a5: wait a moment');
+    assert.deepEqual(line(), ['school-a', 'school-a', 'school-b', 'school-b']);
+    // two each: neither gives up a place for the other - a new code of either is told to wait
+    assert.equal(await soon(work('b3', 'school-b')), 'b3: wait a moment');
+    assert.equal(await soon(work('a8', 'school-a')), 'a8: wait a moment');
+    // a third network, with none waiting: of the two with the most, the one whose code came first gives one up
+    const c1 = work('c1', 'school-c');
+    assert.equal(await soon(a[3]), 'a4: wait a moment');
+    assert.deepEqual(line(), ['school-a', 'school-b', 'school-b', 'school-c']);
+    // the places still go in the order the codes came, whatever their network
+    for (const [name, next] of [['a1', 'a3'], ['a2', 'b1'], ['a3', 'b2'], ['b1', 'c1']] as const) {
+      gates.get(name)!();
+      await settle();
+      assert.equal(started.at(-1), next);
+    }
+    gates.get('b2')!();
+    gates.get('c1')!();
+    assert.deepEqual(await Promise.all([a[0], a[1], a[2], b1, b2, c1]), ['a1: done', 'a2: done', 'a3: done', 'b1: done', 'b2: done', 'c1: done']);
+    assert.deepEqual(started, ['a1', 'a2', 'a3', 'b1', 'b2', 'c1']);
+    assert.deepEqual(capState(cap), { working: 0, waiting: 0 });
+    // and a request whose address is not known counts as one network of its own
+    const unknown = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'].map((name) => work(name, ''));
+    const d1 = work('d1', 'school-d');
+    assert.equal(await soon(unknown[5]), 'u6: wait a moment');
+    assert.deepEqual(line(), ['', '', '', 'school-d']);
+    for (const name of ['u1', 'u2', 'u3', 'u4', 'u5', 'd1']) gates.get(name)!();
+    assert.deepEqual(await Promise.all([...unknown.slice(0, 5), d1]), ['u1: done', 'u2: done', 'u3: done', 'u4: done', 'u5: done', 'd1: done']);
+    assert.deepEqual(capState(cap), { working: 0, waiting: 0 });
+    // one more code waiting than the newcomer's network is not enough: giving it up would only turn the two round
+    const small = new FingerprintCap(1, 3);
+    const x = Array.from({ length: 3 }, () => small.take('school-x'));
+    const y1 = small.take('school-y');
+    const y2 = await Promise.race([small.take('school-y'), new Promise<string>((resolve) => setImmediate(() => resolve('in the line')))]);
+    assert.equal(y2, null, 'school-x has two waiting, school-y one: the newcomer waits a moment');
+    assert.deepEqual(
+      (small as unknown as { line: Array<{ network: string }> }).line.map((code) => code.network),
+      ['school-x', 'school-x', 'school-y'],
+    );
+    // (everybody done, in the order of the line)
+    for (const next of [x[0], x[1], x[2], y1]) {
+      const done = await next;
+      assert.ok(done);
+      done();
+    }
+    assert.deepEqual(capState(small), { working: 0, waiting: 0 });
+  });
+
+  test('the address that is counted: an IPv6 address by its network (its first 64 bits), an IPv4 address alone - however it is written', () => {
+    const cases: Array<[string, string]> = [
+      ['203.0.113.7', '203.0.113.7'],
+      [' 203.0.113.7 ', '203.0.113.7'],
+      ['203.0.113.7:51234', '203.0.113.7'],
+      ['203.000.113.007', '203.0.113.7'],
+      ['0.0.0.0', '0.0.0.0'],
+      ['255.255.255.255', '255.255.255.255'],
+      ['2001:db8:7:1:a:b:c:d', '2001:db8:7:1::/64'],
+      ['2001:db8:7:1:ffff:ffff:ffff:ffff', '2001:db8:7:1::/64'],
+      ['2001:0DB8:0007:0001:000A:000B:000C:000D', '2001:db8:7:1::/64'],
+      ['2001:db8:7:1::d', '2001:db8:7:1::/64'],
+      ['2001:db8:7:1::', '2001:db8:7:1::/64'],
+      ['2001:db8::7:1', '2001:db8:0:0::/64'],
+      ['2001:db8:7::', '2001:db8:7:0::/64'],
+      ['::2:3:4:5:6:7:8', '0:2:3:4::/64'],
+      ['1:2:3:4:5:6:7::', '1:2:3:4::/64'],
+      ['::1', '0:0:0:0::/64'],
+      ['::', '0:0:0:0::/64'],
+      ['[2001:db8:7:1::d]', '2001:db8:7:1::/64'],
+      ['[2001:db8:7:1::d]:443', '2001:db8:7:1::/64'],
+      ['fe80::1%eth0', 'fe80:0:0:0::/64'],
+      ['[fe80::1%25eth0]:443', 'fe80:0:0:0::/64'],
+      ['2001:db8:7:1::203.0.113.7', '2001:db8:7:1::/64'],
+      ['2001:db8:7:1:0:0:203.0.113.7', '2001:db8:7:1::/64'],
+      // an IPv4 address written as IPv6 is the IPv4 address
+      ['::ffff:203.0.113.7', '203.0.113.7'],
+      ['::FFFF:203.0.113.7', '203.0.113.7'],
+      ['::ffff:cb00:7107', '203.0.113.7'],
+      ['0:0:0:0:0:ffff:203.0.113.7', '203.0.113.7'],
+      ['[::ffff:203.0.113.7]:443', '203.0.113.7'],
+      // what is no address is counted as it is, at most 64 characters
+      ['256.0.113.7', '256.0.113.7'],
+      ['203.0.113', '203.0.113'],
+      ['unknown', 'unknown'],
+      ['1:2:3:4:5:6:7:8:9', '1:2:3:4:5:6:7:8:9'],
+      ['1:2:3:4:5:6:7', '1:2:3:4:5:6:7'],
+      ['1:2:3:4:5:6:7::8', '1:2:3:4:5:6:7::8'],
+      ['2001:db8::7::1', '2001:db8::7::1'],
+      ['12345::1', '12345::1'],
+      ['2001:db8:7:1::g', '2001:db8:7:1::g'],
+      [':1:2:3:4:5:6:7', ':1:2:3:4:5:6:7'],
+      [':::', ':::'],
+      ['::ffff:256.0.113.7', '::ffff:256.0.113.7'],
+      ['x'.repeat(100), 'x'.repeat(64)],
+      [`2001:db8:7:1::${'0'.repeat(60)}`, `2001:db8:7:1::${'0'.repeat(60)}`.slice(0, 64)],
+    ];
+    for (const [address, counted] of cases) assert.equal(addressToCount(address), counted, address);
+    // two machines of one network share a count; two networks do not, nor two IPv4 addresses side by side
+    assert.equal(addressToCount('2001:db8:7:1::a'), addressToCount('2001:db8:7:1:ffff::b'));
+    assert.notEqual(addressToCount('2001:db8:7:1::a'), addressToCount('2001:db8:7:2::a'));
+    assert.notEqual(addressToCount('203.0.113.7'), addressToCount('203.0.113.8'));
+  });
+
   test('giving a turn back twice, or after the count started again, changes nothing', () => {
     const limiter = new AttemptLimiter(2, 60_000, 5000, 1_000);
     const first = limiter.admit('a', 1_000);
@@ -2484,6 +2838,198 @@ describe('the courtesy limit on wrong codes', () => {
     limiter.admit('b', 70_000);
     assert.equal(limiter.admit('b', 70_000).wait, 0, 'the slow lane: both places of the new count are still taken');
     assert.equal(limiter.admit('b', 70_000).wait, 1);
+  });
+});
+
+// =============================================================================================
+// The codes refused a moment ago without counting
+// =============================================================================================
+
+describe('the codes refused a moment ago without counting (RecentRefusals)', () => {
+  /** What a RecentRefusals holds (for the tests only): the keyed hash of a code -> its "no", and when. */
+  const held = (memory: RecentRefusals): Map<string, { refusal: string; at: number }> => (memory as unknown as { codes: Map<string, { refusal: string; at: number }> }).codes;
+  /** Made-up 8 characters of a code, one for each number: 0 -> "22222222", 1 -> "22222223" ... */
+  const charactersOf = (i: number): string => [...String(i).padStart(CODE_LENGTH, '0')].map((digit) => CODE_ALPHABET[Number(digit)]).join('');
+  const T = 1_000_000;
+
+  test('it is what handleUnlockRequest expects (RecentQuietRefusals), and a "no" stands for a minute, in a memory of 5000 codes at most', () => {
+    const memory: RecentQuietRefusals = new RecentRefusals();
+    assert.equal(RECENT_REFUSAL_MS, 60 * 1000);
+    assert.equal(new RecentRefusals().keepMs, RECENT_REFUSAL_MS);
+    assert.equal(new RecentRefusals().maxCodes, 5000);
+    assert.equal(memory.get('7K2M9QXE', T), null, 'nothing before a "no"');
+  });
+
+  test('a "no" stands for its code, with its kind, from its request until keepMs later; a clock that went back ends it', () => {
+    const memory = new RecentRefusals(60_000);
+    memory.add('7K2M9QXE', 'code-paused', T);
+    memory.add('AAAA2222', 'invalid-code', T);
+    assert.equal(memory.get('7K2M9QXE', T), 'code-paused');
+    assert.equal(memory.get('AAAA2222', T + 59_999), 'invalid-code');
+    assert.equal(memory.get('7K2M9QXE', T + 59_999), 'code-paused');
+    assert.equal(memory.get('7K2M9QXF', T), null, 'another code');
+    assert.equal(memory.get('7K2M9QXE', T + 60_000), null, 'a minute later');
+    assert.equal(held(memory).size, 1, 'and it is gone');
+    // a clock that went back
+    memory.add('7K2M9QXE', 'code-paused', T);
+    assert.equal(memory.get('7K2M9QXE', T - 1), null);
+    assert.equal(memory.get('7K2M9QXE', T), null, 'gone for good');
+  });
+
+  test('asking again does not make it longer; a new "no" starts it again, of its own kind; "forget" ends it at once', () => {
+    const memory = new RecentRefusals(60_000);
+    memory.add('7K2M9QXE', 'code-paused', T);
+    for (let at = T; at < T + 60_000; at += 10_000) assert.equal(memory.get('7K2M9QXE', at), 'code-paused', String(at - T));
+    assert.equal(memory.get('7K2M9QXE', T + 60_000), null);
+    memory.add('7K2M9QXE', 'code-paused', T + 60_000);
+    assert.equal(memory.get('7K2M9QXE', T + 119_999), 'code-paused');
+    memory.add('7K2M9QXE', 'invalid-code', T + 100_000);
+    assert.equal(memory.get('7K2M9QXE', T + 159_999), 'invalid-code');
+    memory.forget('7K2M9QXE');
+    assert.equal(memory.get('7K2M9QXE', T + 100_000), null);
+    // nothing to forget: nothing happens
+    memory.forget('7K2M9QXE');
+    assert.equal(held(memory).size, 0);
+  });
+
+  test('no code is kept in plain text: only a keyed hash of its 8 characters, with a key of its own in every RecentRefusals', () => {
+    const one = new RecentRefusals();
+    const two = new RecentRefusals();
+    one.add('7K2M9QXE', 'code-paused', T);
+    two.add('7K2M9QXE', 'code-paused', T);
+    const [keyOne] = held(one).keys();
+    const [keyTwo] = held(two).keys();
+    assert.match(keyOne, /^[A-Za-z0-9_-]{43}$/);
+    assert.notEqual(keyOne, keyTwo);
+    assert.ok(!JSON.stringify([...held(one)]).includes('7K2M9QXE'));
+  });
+
+  test('at most maxCodes codes: those whose "no" is over go first - and when that is room enough, nothing else goes; otherwise a tenth at once, the oldest first', () => {
+    // all of them standing: a tenth goes at once (10 of 100), the oldest
+    const large = new RecentRefusals(60_000, 100);
+    for (let i = 0; i < 101; i++) large.add(charactersOf(i), 'code-paused', T + i);
+    assert.equal(held(large).size, 91);
+    for (let i = 0; i < 10; i++) assert.equal(large.get(charactersOf(i), T + 200), null, `${i}: one of the oldest tenth`);
+    for (let i = 10; i < 101; i++) assert.equal(large.get(charactersOf(i), T + 200), 'code-paused', String(i));
+    // one "no" is over: it goes, and that is room enough - no "no" that still stands goes with it
+    const mixed = new RecentRefusals(60_000, 100);
+    mixed.add(charactersOf(0), 'code-paused', T);
+    for (let i = 1; i < 100; i++) mixed.add(charactersOf(i), 'invalid-code', T + 30_000);
+    mixed.add(charactersOf(100), 'code-paused', T + 60_000);
+    assert.equal(held(mixed).size, 100);
+    assert.equal(mixed.get(charactersOf(0), T + 60_001), null, 'over: gone');
+    for (let i = 1; i < 100; i++) assert.equal(mixed.get(charactersOf(i), T + 60_001), 'invalid-code', String(i));
+    assert.equal(mixed.get(charactersOf(100), T + 60_001), 'code-paused');
+  });
+
+  test('a code written again into a full memory makes its own room: nothing else goes, and it is the newest from then on', () => {
+    const full = new RecentRefusals(60_000, 10);
+    for (let i = 0; i < 10; i++) full.add(charactersOf(i), 'code-paused', T + i);
+    full.add(charactersOf(5), 'invalid-code', T + 20);
+    assert.equal(held(full).size, 10);
+    for (let i = 0; i < 10; i++) assert.notEqual(full.get(charactersOf(i), T + 21), null, String(i));
+    // nine new codes: the nine others go, the oldest first - the code written again last of all
+    for (let i = 10; i < 19; i++) full.add(charactersOf(i), 'code-paused', T + 30 + i);
+    assert.equal(full.get(charactersOf(5), T + 60), 'invalid-code', 'written again: the last to go');
+    for (const i of [0, 1, 2, 3, 4, 6, 7, 8, 9]) assert.equal(full.get(charactersOf(i), T + 60), null, String(i));
+    full.add(charactersOf(19), 'code-paused', T + 61);
+    assert.equal(full.get(charactersOf(5), T + 62), null, 'and now it goes');
+  });
+
+  test('a "no" to a request that came a while ago is written down at the moment of its request - without pushing out the "no"s given since', () => {
+    const memory = new RecentRefusals(60_000, 10);
+    for (let i = 0; i < 10; i++) memory.add(charactersOf(i), 'code-paused', T + 1_000 * i);
+    // a request that came at T + 500, refused only now (after its fingerprint, or the portal's answer): the memory is full, and only the oldest goes
+    memory.add(charactersOf(10), 'code-paused', T + 500);
+    assert.equal(held(memory).size, 10);
+    assert.equal(memory.get(charactersOf(0), T + 10_000), null, 'the oldest went');
+    for (let i = 1; i <= 10; i++) assert.equal(memory.get(charactersOf(i), T + 10_000), 'code-paused', String(i));
+    // and its "no" stands a minute from its request
+    assert.equal(memory.get(charactersOf(10), T + 60_499), 'code-paused');
+    assert.equal(memory.get(charactersOf(10), T + 60_500), null);
+  });
+});
+
+describe('each network\'s share of the questions to the portal (PortalShare)', () => {
+  /** What a PortalShare holds (for the tests only): the network -> its questions on their way ... */
+  const asking = (share: PortalShare): Map<string, number> => (share as unknown as { asking: Map<string, number> }).asking;
+  /** ... and how many questions of all networks are on their way. */
+  const onTheWay = (share: PortalShare): number => (share as unknown as { onTheWay: number }).onTheWay;
+  /** `count` questions of one network at once: what the share answers to each. */
+  const takeMany = (share: PortalShare, network: string, count: number) => Array.from({ length: count }, () => share.take(network));
+
+  test('as the route has it: a network alone has up to 15 of the 20 places, so 5 stay free; another network has its own 5, all of them', () => {
+    const share = new PortalShare(PORTAL_PLACES);
+    assert.deepEqual([share.places, share.ownPlaces, share.keepFree], [20, 5, 5]);
+    const flood = takeMany(share, '198.51.100.7', 15);
+    assert.ok(flood.every((release) => release !== null), '15 at once: yes');
+    assert.equal(share.take('198.51.100.7'), null, 'a 16th: no - 5 places stay free for the others');
+    const other = takeMany(share, '2001:db8:1:2::/64', 5);
+    assert.ok(other.every((release) => release !== null), 'another network: its own 5');
+    assert.equal(share.take('2001:db8:1:2::/64'), null, 'and no more: 15 or more are on their way');
+    // (the share gives a network its own places whatever the others hold: the portal's budget may still say "wait")
+    assert.notEqual(share.take('203.0.113.9'), null, 'a third network: its own places too');
+    const unknown = takeMany(share, '', 5);
+    assert.ok(unknown.every((release) => release !== null), 'an address that is not known is a network too ...');
+    assert.equal(share.take(''), null, '... with its own 5 places, like any other');
+    assert.equal(onTheWay(share), 26);
+    flood[0]?.();
+    assert.equal(share.take('198.51.100.7'), null, 'one answer in, with 25 still on their way: no more for the first network');
+  });
+
+  test('a network over its own 5 places takes more only while 5 of the 20 stay free - the places the other networks hold count too', () => {
+    const share = new PortalShare(20);
+    const others = [...takeMany(share, '10.0.0.1', 4), ...takeMany(share, '10.0.0.2', 4)];
+    assert.ok(others.every((release) => release !== null));
+    const mine = takeMany(share, '10.0.0.3', 7);
+    assert.ok(mine.every((release) => release !== null), '5 of its own and 2 more: 15 on their way');
+    assert.equal(onTheWay(share), 15);
+    assert.equal(share.take('10.0.0.3'), null, 'over its own 5, with 15 on their way: no');
+    assert.notEqual(share.take('10.0.0.1'), null, 'a fifth of its own: yes, though 15 are on their way');
+    assert.equal(share.take('10.0.0.1'), null, 'a sixth: no');
+    others[0]?.();
+    assert.equal(onTheWay(share), 15);
+    assert.equal(share.take('10.0.0.3'), null, 'one answer in, 15 still on their way: no');
+    others[1]?.();
+    assert.equal(onTheWay(share), 14);
+    assert.notEqual(share.take('10.0.0.3'), null, '14 on their way: one more');
+    assert.equal(share.take('10.0.0.3'), null, 'and then no more');
+  });
+
+  test('an answer gives its place back once, however often it says so - and a network with no question on its way is not kept', () => {
+    const share = new PortalShare(20);
+    const given = takeMany(share, '203.0.113.9', 15);
+    const [first] = given;
+    assert.ok(first && given.every((release) => release !== null));
+    first();
+    first();
+    first();
+    assert.equal(asking(share).get('203.0.113.9'), 14, 'one place given back, not three');
+    assert.equal(onTheWay(share), 14);
+    const last = share.take('203.0.113.9');
+    assert.ok(last, 'one more');
+    assert.equal(share.take('203.0.113.9'), null, '15 on their way again: no');
+    for (const release of [...given, last]) {
+      release?.();
+      release?.();
+    }
+    assert.equal(asking(share).size, 0, 'nothing on its way: nothing kept');
+    assert.equal(onTheWay(share), 0);
+    assert.ok(takeMany(share, '203.0.113.9', 15).every((release) => release !== null), 'all its places again');
+    assert.equal(share.take('203.0.113.9'), null);
+  });
+
+  test('a thousand networks each have their own 5 places, whatever the others hold - and nothing of them stays once their answers are in', () => {
+    const share = new PortalShare(20);
+    const networks = Array.from({ length: 1000 }, (_, i) => `10.1.${i >> 8}.${i & 255}`);
+    const releases = networks.flatMap((network) => takeMany(share, network, 5));
+    assert.ok(releases.every((release) => release !== null));
+    assert.ok(networks.every((network) => share.take(network) === null), 'a sixth each: no');
+    assert.equal(asking(share).size, 1000);
+    assert.equal(onTheWay(share), 5000);
+    for (const release of releases) release?.();
+    assert.equal(asking(share).size, 0);
+    assert.equal(onTheWay(share), 0);
   });
 });
 
@@ -2902,18 +3448,58 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
     }
   });
 
+  /**
+   * `count` requests: the first hundred in groups that this copy of the server takes all at once (as many as it works out
+   * and lets wait for a place: see FingerprintCap), the rest in the same instant. The answers in the order of `send`.
+   */
+  async function inGroups(count: number, send: (i: number) => Promise<Response>): Promise<Response[]> {
+    const atOnce = new FingerprintCap().max + new FingerprintCap().maxWaiting;
+    const answers: Response[] = [];
+    const group = async (start: number, end: number): Promise<void> => {
+      answers.push(...(await Promise.all(Array.from({ length: end - start }, (_, k) => send(start + k)))));
+    };
+    for (let start = 0; start < Math.min(count, 100); start += atOnce) await group(start, Math.min(start + atOnce, count, 100));
+    if (count > 100) await group(100, count);
+    return answers;
+  }
+
+  test('more codes in the same instant than this copy of the server works out and lets wait (FingerprintCap): the others are told to wait a moment, and use up no try', async () => {
+    const from = (sent: object, address: string): Promise<Response> =>
+      routePost(new Request('http://localhost/api/simulator/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': address }, body: JSON.stringify(sent) }));
+    const wrongCode = (i: number): string => formatCode(`TTTT${[...String(i).padStart(4, '2')].map((d) => CODE_ALPHABET[Number(d)]).join('')}`);
+    const atOnce = new FingerprintCap().max + new FingerprintCap().maxWaiting;
+    // (each from an address of its own, from a range kept for examples, so that no other test of this file shares a count)
+    const all = await Promise.all(Array.from({ length: atOnce + 5 }, (_, i) => from({ game: 'fire-chief', code: wrongCode(i) }, `198.51.100.${i + 1}`)));
+    assert.deepEqual(
+      all.map((response) => response.status),
+      [...Array(atOnce).fill(403), ...Array(5).fill(429)],
+    );
+    for (const response of all.slice(atOnce)) {
+      assert.equal(response.headers.get('Retry-After'), '1');
+      assert.deepEqual(await response.json(), { ok: false, reason: 'too-many-attempts' });
+    }
+    // a moment later the places are free again: the same five are looked at
+    const again = await Promise.all(Array.from({ length: 5 }, (_, k) => from({ game: 'fire-chief', code: wrongCode(atOnce + k) }, `198.51.100.${atOnce + k + 1}`)));
+    assert.deepEqual(
+      again.map((response) => response.status),
+      [403, 403, 403, 403, 403],
+    );
+  });
+
   test('the wrong codes of one address are counted across all games: a hundred at full speed, then one a second - whichever game they name', async () => {
     // (an address of its own, from the range kept for examples, so that no other test of this file shares its count)
     const from = (sent: object, address = '203.0.113.77'): Promise<Response> =>
       routePost(new Request('http://localhost/api/simulator/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': address }, body: JSON.stringify(sent) }));
     const wrongCode = (i: number): string => formatCode(`UUUU${[...String(i).padStart(4, '2')].map((d) => CODE_ALPHABET[Number(d)]).join('')}`);
     const GAMES = [{ game: 'fire-rescue' }, { game: 'fire-chief' }, { game: 'warehouse-sort' }, { game: 'locker-room' }, { game: 'fire-cadet' }, { game: 'fire-fighter' }, { game: 'robot-en-fete' }, { game: 'logistique-intelligente' }, { game: 'drone' }, {}];
-    // 104 wrong codes in the same instant, in turn about Fire Rescue, Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Robot en fête 2027, Logistique intelligente, the Drone and without a game. They are counted
-    // before they are checked, so however the checks overlap: 100 at full speed, 1 in the slow lane, 3 turned away
-    const all = await Promise.all(Array.from({ length: 104 }, (_, i) => from({ ...GAMES[i % GAMES.length], code: wrongCode(i) })));
+    // 104 wrong codes, in turn about Fire Rescue, Fire Chief, Warehouse Sort, Locker Room, Fire Cadet, Fire Fighter, Robot en fête 2027, Logistique intelligente, the Drone and without a game:
+    // a hundred as fast as this copy of the server takes them (as many at once as it works out and lets wait: see FingerprintCap), then the last four in the same instant.
+    // They are counted before they are checked, so however the checks overlap: 100 at full speed, 1 in the slow lane, 3 turned away
+    const all = await inGroups(104, (i) => from({ ...GAMES[i % GAMES.length], code: wrongCode(i) }));
     const statuses = all.map((response) => response.status);
     assert.equal(statuses.filter((status) => status === 403).length, 101, 'checked: a hundred, and the one turn of the slow lane');
     assert.equal(statuses.filter((status) => status === 429).length, 3, 'three were turned away without being looked at');
+    assert.deepEqual(statuses.slice(100), [403, 429, 429, 429]);
     const waiting = all.find((response) => response.status === 429);
     assert.ok(waiting);
     assert.equal(waiting.headers.get('Retry-After'), '1');
@@ -2931,6 +3517,23 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
     assert.equal((await from({ game: 'logistique-intelligente' })).status, 200);
     assert.equal((await from({ game: 'drone' })).status, 200);
     assert.equal((await from({ game: 'fire-chief', code: wrongCode(500) }, '203.0.113.78')).status, 403);
+  });
+
+  test('the machines of one IPv6 network (its /64) share one count of wrong codes, whatever address each takes - another network, and an IPv4 address, have tries of their own', async () => {
+    // (a network of its own, from the range kept for examples, so that no other test of this file shares its count)
+    const from = (sent: object, address: string): Promise<Response> =>
+      routePost(new Request('http://localhost/api/simulator/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': address }, body: JSON.stringify(sent) }));
+    const wrongCode = (i: number): string => formatCode(`VVVV${[...String(i).padStart(4, '2')].map((d) => CODE_ALPHABET[Number(d)]).join('')}`);
+    // 104 wrong codes, each from an address of its own - all of them in 2001:db8:5:5::/64 (sent as in the test before)
+    const all = await inGroups(104, (i) => from({ code: wrongCode(i) }, `2001:db8:5:5:${(i + 1).toString(16)}::${(7 * i + 3).toString(16)}`));
+    const statuses = all.map((response) => response.status);
+    assert.equal(statuses.filter((status) => status === 403).length, 101, 'a hundred, and the one turn of the slow lane');
+    assert.equal(statuses.filter((status) => status === 429).length, 3, 'one count for the whole network');
+    // one more machine of that network, its address written another way: it waits too
+    assert.equal((await from({ code: wrongCode(200) }, '2001:DB8:5:5:0:0:0:ABCD')).status, 429);
+    // the next network, and an IPv4 address: tries of their own
+    assert.equal((await from({ code: wrongCode(201) }, '2001:db8:5:6::1')).status, 403);
+    assert.equal((await from({ code: wrongCode(202) }, '203.0.113.79')).status, 403);
   });
 
   test('the website is not built while "examplesForAdvancedCodesOnly" names something that is an example of neither game', () => {
@@ -2967,6 +3570,35 @@ describe('src/app/api/simulator/unlock/route.ts, with the owner\'s lists', () =>
       assert.equal(source.split(`\n  ${line}\n`).length, 2, `route.ts says "${line}" once`);
     }
     assert.ok(source.includes('\nexport const maxDuration = 15;\n'));
+  });
+
+  test('the codes the portal said "ok" to a moment ago, and those refused without counting, are kept in one place each for the whole address, made once and handed over - and the address counted is the one of addressToCount', () => {
+    const source = readFileSync(path.join(REPO_ROOT, 'src/app/api/simulator/unlock/route.ts'), 'utf8');
+    assert.equal(source.split('\n  recentOk,\n').length, 2, 'route.ts says "recentOk," once');
+    // one for the whole address, made once: not one per game, and not one per request
+    assert.equal(source.split('new RecentOk(').length, 2);
+    assert.ok(source.includes('\nconst recentOk = new RecentOk();\n'));
+    assert.equal(source.split('\n  recentRefusals,\n').length, 2, 'route.ts says "recentRefusals," once');
+    assert.equal(source.split('new RecentRefusals(').length, 2);
+    assert.ok(source.includes('\nconst recentRefusals = new RecentRefusals();\n'));
+    assert.ok(source.includes("\n  return address === '' ? null : addressToCount(address);\n"));
+    // and one cap on fingerprints at once, with its default
+    assert.equal(source.split('\n  fingerprints,\n').length, 2, 'route.ts says "fingerprints," once');
+    assert.equal(source.split('new FingerprintCap(').length, 2);
+    assert.ok(source.includes('\nconst fingerprints = new FingerprintCap();\n'));
+    // and one share of the questions to the portal for each network, of the places askPortal has
+    assert.equal(source.split('\n  portalShare,\n').length, 2, 'route.ts says "portalShare," once');
+    assert.equal(source.split('new PortalShare(').length, 2);
+    assert.ok(source.includes('\nconst portalShare = new PortalShare(PORTAL_PLACES);\n'), 'with the places askPortal has');
+    // ... the number of portal-check.ts, and askPortal with its own budget: the route makes no share or budget of its own
+    // (this reads the text: it pins the plain ways of writing it, not every way)
+    assert.ok(source.includes("\nimport { askPortal, PORTAL_PLACES, RecentOk, runLockFrom, runLockSwitchedOff } from '@/simulator/members/portal-check';\n"), 'askPortal and PORTAL_PLACES come from portal-check.ts, under their own names');
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    assert.equal(code.split('PORTAL_PLACES').length, 3, 'named only where it is imported and where PortalShare gets it');
+    assert.equal(code.split('askPortal(').length, 2, 'askPortal is asked in one place: the line of SETUP');
+    assert.equal(code.split('portalShare').length, 3, 'portalShare: made once, handed over once');
+    assert.equal(code.split('PortalShare').length, 3, 'PortalShare: imported, and made once');
+    assert.ok(!code.includes('PortalBudget'), 'no budget of the route\'s own: askPortal asks with its own');
   });
 
   test('from the date: "lock": true in the answer to a visitor - and, while the portal cannot be asked (here: no secret), a code of the right shape is let in', async () => {
@@ -3116,6 +3748,34 @@ describe('from 12 December 2026: the students\' codes of the portal, the member 
     assert.equal(triesUsed(setup), 0, 'they never count');
   });
 
+  test('from the date: a network that keeps sending a code that never counts - an old member code, a paused code - cannot keep a student of another network out of the line of fingerprints', async () => {
+    /** a made-up student's code whose school is paused */
+    const PAUSED = 'FIRE-7K2M-9QXE';
+    for (const flood of [CODE_A, PAUSED]) {
+      const { askPortal, asked } = portal((code) => (code === '7K2M9QXD' ? 'ok' : 'paused'));
+      const limiter = new AttemptLimiter(100, 60_000);
+      const setup = setupAt(ON_THE_DAY, askPortal, { limiter, fingerprints: new FingerprintCap(2, 4) });
+      // seven of the flood in the same instant from one network: two are worked out, four wait - the whole line - and one is
+      // told to wait; then a student of another network, in the same instant
+      const flooding = Array.from({ length: 7 }, () => handleUnlockRequest(post({ game: 'fire-rescue', code: flood }, '198.51.100.7'), setup));
+      const student = handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }, '203.0.113.9'), setup);
+      // the newest of the flood gave its place in the line up to the student
+      assert.deepEqual(
+        (await Promise.all(flooding)).map((response) => response.status),
+        [403, 403, 403, 403, 403, 429, 429],
+        flood,
+      );
+      const answer = await student;
+      assert.equal(answer.status, 200, flood);
+      assert.equal(body(answer).lock, true);
+      assert.deepEqual(ids(body(answer).examples), FOR_MEMBERS);
+      // the portal heard the student's code (and each paused code that was looked at); nothing of the flood counts
+      assert.equal(asked.filter(([code]) => code === '7K2M9QXD').length, 1);
+      assert.equal(asked.length, flood === PAUSED ? 6 : 1);
+      assert.equal((limiter as unknown as { clients: Map<string, unknown> }).clients.size, 0, 'no try used up, by either network');
+    }
+  });
+
   test('from the date: an advanced code opens every example, without the portal - also when the portal is down - and the log line holds no code', async () => {
     for (const verdict of ['ok', 'unreachable', 'busy'] as const) {
       const { askPortal, asked } = portal(verdict);
@@ -3218,6 +3878,607 @@ describe('from 12 December 2026: the students\' codes of the portal, the member 
     // not a code at all: nobody is asked
     await handleUnlockRequest(post({ code: 'hello' }), setupAt(ON_THE_DAY, askPortal));
     assert.equal(asked.length, 2);
+  });
+
+  // ---- the students' codes the portal said "ok" to a moment ago (UnlockSetup.recentOk)
+
+  /** A setup with a clock that can be moved on and a RecentOk of its own (as the route has one). */
+  function withRecentOk(start: number, ask: UnlockSetup['askPortal'], more: Partial<UnlockSetup> = {}): { clock: { at: number }; setup: UnlockSetup } {
+    const clock = { at: start };
+    return { clock, setup: { ...setupAt(start, ask, { recentOk: new RecentOk(), ...more }), now: () => clock.at } };
+  }
+
+  /** The same setup, with a count of the times the list of member codes was read: once per code looked up (a fingerprint worked out). */
+  function countingLookUps(setup: UnlockSetup): { setup: UnlockSetup; lookUps: () => number } {
+    let read = 0;
+    const counted = { ...setup };
+    Object.defineProperty(counted, 'codes', {
+      enumerable: true,
+      get: () => {
+        read++;
+        return setup.codes;
+      },
+    });
+    return { setup: counted, lookUps: () => read };
+  }
+
+  /** A RecentPortalOk that keeps nothing and writes down what it was asked. */
+  function recording(): { calls: string[]; recentOk: RecentPortalOk } {
+    const calls: string[] = [];
+    return {
+      calls,
+      recentOk: {
+        has: (code, game, now) => (calls.push(`has ${code} ${game} ${now}`), false),
+        add: (code, game, now) => void calls.push(`add ${code} ${game} ${now}`),
+        forget: (code) => void calls.push(`forget ${code}`),
+      },
+    };
+  }
+
+  test('a student\'s code the portal said "ok" to is let in again for five minutes - however it is typed - without asking the portal and without looking it up; then the portal is asked again', async () => {
+    const { askPortal, asked } = portal('ok');
+    const made = withRecentOk(ON_THE_DAY, askPortal);
+    const { setup, lookUps } = countingLookUps(made.setup);
+    const first = await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.equal(first.status, 200);
+    assert.equal(asked.length, 1);
+    assert.equal(lookUps(), 1);
+    for (const typed of [STUDENT, ' fire 7k2m-9qxd ', '7K2M9QXD', 'fire-7K2M 9qxd']) {
+      assert.deepEqual(await handleUnlockRequest(post({ game: 'fire-rescue', code: typed }), setup), first, typed);
+    }
+    made.clock.at = ON_THE_DAY + RECENT_OK_MS - 1;
+    assert.deepEqual(await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup), first);
+    assert.equal(asked.length, 1, 'five minutes less a millisecond: the portal was asked once');
+    assert.equal(lookUps(), 1, 'and the code was looked up once');
+    made.clock.at = ON_THE_DAY + RECENT_OK_MS;
+    assert.deepEqual(await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup), first);
+    assert.equal(asked.length, 2, 'after five minutes the portal is asked again');
+    assert.equal(lookUps(), 2);
+    // its new "ok" stands five minutes from then - asking in between did not make the first one last longer
+    made.clock.at = ON_THE_DAY + 2 * RECENT_OK_MS - 1;
+    await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.equal(asked.length, 2);
+    // another code is asked about as always
+    await handleUnlockRequest(post({ game: 'fire-rescue', code: 'FIRE-7K2M-9QXE' }), setup);
+    assert.deepEqual(asked.at(-1), ['7K2M9QXE', 'fire-rescue']);
+  });
+
+  test('the "yes" given from those five minutes is the portal\'s "yes", field for field: with and without "game", before the date and from it, and switched off', async () => {
+    for (const at of [BEFORE, ON_THE_DAY, LATER]) {
+      for (const more of [{}, { runLockOff: () => true }]) {
+        for (const request of [{ code: STUDENT }, { game: 'fire-rescue', code: STUDENT }]) {
+          const what = JSON.stringify({ at, off: 'runLockOff' in more, request });
+          const { askPortal, asked } = portal('ok');
+          const { setup } = withRecentOk(at, askPortal, more);
+          const fromPortal = await handleUnlockRequest(post(request), setup);
+          const fromMemory = await handleUnlockRequest(post(request), setup);
+          assert.equal(asked.length, 1, what);
+          assert.equal(fromMemory.status, 200, what);
+          assert.deepEqual(fromMemory, fromPortal, what);
+          // ... and what a setup that keeps nothing answers to the portal's "ok"
+          assert.deepEqual(fromMemory, await handleUnlockRequest(post(request), setupAt(at, portal('ok').askPortal, more)), what);
+        }
+      }
+    }
+    // kept after a request that named the game, asked for without one: the answer to a request without "game"
+    const { askPortal, asked } = portal('ok');
+    const { setup } = withRecentOk(ON_THE_DAY, askPortal);
+    await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    const withoutGame = await handleUnlockRequest(post({ code: STUDENT }), setup);
+    assert.equal(asked.length, 1);
+    assert.ok(!('game' in withoutGame.body));
+    assert.deepEqual(withoutGame, await handleUnlockRequest(post({ code: STUDENT }), setupAt(ON_THE_DAY, portal('ok').askPortal)));
+  });
+
+  test('such a code comes before the courtesy limit: on a network in the slow lane the student is in at once, and the count and the turn of the network stay as they were', async () => {
+    const verdicts = portal((code) => (code === '7K2M9QXD' ? 'ok' : 'unknown'));
+    const made = withRecentOk(ON_THE_DAY, verdicts.askPortal);
+    const { setup, lookUps } = countingLookUps(made.setup);
+    assert.equal((await handleUnlockRequest(post({ code: STUDENT }), setup)).status, 200);
+    // the limit of this setup (three wrong codes), and the one turn of the slow lane
+    for (const wrong of ['FIRE-CCCC-4444', 'FIRE-CCCC-5555', 'FIRE-CCCC-6666', 'FIRE-CCCC-7777']) {
+      assert.equal((await handleUnlockRequest(post({ code: wrong }), setup)).status, 403, wrong);
+    }
+    assert.equal(triesUsed(setup), 3);
+    assert.equal((await handleUnlockRequest(post({ code: 'FIRE-CCCC-8888' }), setup)).status, 429, 'the network waits');
+    const [askedBefore, lookedUpBefore] = [verdicts.asked.length, lookUps()];
+    for (let i = 0; i < 5; i++) {
+      const response = await handleUnlockRequest(post({ code: STUDENT }), setup);
+      assert.equal(response.status, 200, `the student, time ${i + 1}`);
+      assert.deepEqual(ids(body(response).examples), FOR_MEMBERS);
+    }
+    assert.equal(verdicts.asked.length, askedBefore, 'no question to the portal');
+    assert.equal(lookUps(), lookedUpBefore, 'no fingerprint worked out');
+    // the slow lane is as it was: the next wrong code still waits, the count did not move
+    const still = await handleUnlockRequest(post({ code: 'FIRE-CCCC-9999' }), setup);
+    assert.equal(still.status, 429);
+    assert.equal(still.headers['Retry-After'], '1');
+    assert.equal(triesUsed(setup), 3);
+    // and a code the portal has not said "ok" to waits like any other
+    assert.equal((await handleUnlockRequest(post({ code: 'FIRE-7K2M-9QXE' }), setup)).status, 429);
+  });
+
+  test('only the portal\'s own "ok" is kept - not "unreachable" even when it lets the code in, not "busy", not a member code, not an advanced code - and "paused" and "unknown" take the code out', async () => {
+    const S = `7K2M9QXD fire-rescue`;
+    const cases: Array<[PortalAnswer, number, string[]]> = [
+      ['ok', ON_THE_DAY, [`has ${S} ${ON_THE_DAY}`, `add ${S} ${ON_THE_DAY}`]],
+      ['ok', BEFORE, [`has ${S} ${BEFORE}`, `add ${S} ${BEFORE}`]],
+      // (the portal's "paused" or "unknown" is about the code, whatever the game: it goes for every game)
+      ['paused', ON_THE_DAY, [`has ${S} ${ON_THE_DAY}`, 'forget 7K2M9QXD']],
+      ['paused', BEFORE, [`has ${S} ${BEFORE}`, 'forget 7K2M9QXD']],
+      ['unknown', ON_THE_DAY, [`has ${S} ${ON_THE_DAY}`, 'forget 7K2M9QXD']],
+      ['unknown', BEFORE, [`has ${S} ${BEFORE}`, 'forget 7K2M9QXD']],
+      ['busy', ON_THE_DAY, [`has ${S} ${ON_THE_DAY}`]],
+      ['unreachable', ON_THE_DAY, [`has ${S} ${ON_THE_DAY}`]],
+      ['unreachable', BEFORE, [`has ${S} ${BEFORE}`]],
+    ];
+    for (const [verdict, at, expected] of cases) {
+      const { calls, recentOk } = recording();
+      const response = await handleUnlockRequest(post({ code: STUDENT }), setupAt(at, portal(verdict).askPortal, { recentOk }));
+      assert.deepEqual(calls, expected, `${verdict}, ${at === BEFORE ? 'before' : 'from'} the date`);
+      if (verdict === 'unreachable' && at === ON_THE_DAY) assert.equal(response.status, 200, 'let in - and still not kept');
+    }
+    // a member code and an advanced code: looked up in the lists as always, never asked about, never kept
+    for (const [code, at, status] of [
+      [CODE_A, ON_THE_DAY, 403],
+      [CODE_A, BEFORE, 200],
+      [CODE_ADVANCED, ON_THE_DAY, 200],
+      [CODE_ADVANCED, BEFORE, 200],
+    ] as const) {
+      const { calls, recentOk } = recording();
+      const { askPortal, asked } = portal('ok');
+      const response = await handleUnlockRequest(post({ code }), setupAt(at, askPortal, { recentOk }));
+      assert.equal(response.status, status, code);
+      assert.deepEqual(calls, [`has ${normalizeCode(code)} fire-rescue ${at}`], code);
+      assert.deepEqual(asked, []);
+    }
+    // no code, and what cannot be a code: nothing to look for
+    for (const request of [{}, { code: 'hello' }, { code: '' }]) {
+      const { calls, recentOk } = recording();
+      await handleUnlockRequest(post(request), setupAt(ON_THE_DAY, portal('ok').askPortal, { recentOk }));
+      assert.deepEqual(calls, [], JSON.stringify(request));
+    }
+  });
+
+  test('per game: the portal\'s "ok" for one game opens nothing of another - a request without "game" is about Fire Rescue', async () => {
+    const { askPortal, asked } = portal('ok');
+    const { setup } = withRecentOk(ON_THE_DAY, askPortal, { games: [...rescueOnly(), FIRE_CHIEF] });
+    for (const request of [{ game: 'fire-rescue', code: STUDENT }, { game: 'fire-chief', code: STUDENT }, { game: 'fire-chief', code: STUDENT }, { code: STUDENT }]) {
+      assert.equal((await handleUnlockRequest(post(request), setup)).status, 200, JSON.stringify(request));
+    }
+    assert.deepEqual(asked, [
+      ['7K2M9QXD', 'fire-rescue'],
+      ['7K2M9QXD', 'fire-chief'],
+    ]);
+  });
+
+  test('a code the organiser pauses or takes away is refused at the latest five minutes after the portal\'s last "ok" - and let in again once it is back', async () => {
+    let verdict: PortalAnswer = 'ok';
+    const { askPortal, asked } = portal(() => verdict);
+    const { clock, setup } = withRecentOk(ON_THE_DAY, askPortal);
+    const send = () => handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.equal((await send()).status, 200);
+    verdict = 'paused';
+    clock.at = ON_THE_DAY + RECENT_OK_MS - 1;
+    assert.equal((await send()).status, 200, 'within the five minutes');
+    clock.at = ON_THE_DAY + RECENT_OK_MS;
+    assert.deepEqual((await send()).body, { ok: false, reason: 'code-paused' });
+    assert.deepEqual((await send()).body, { ok: false, reason: 'code-paused' }, 'asked again: nothing kept');
+    verdict = 'unknown';
+    assert.deepEqual((await send()).body, { ok: false, reason: 'invalid-code' });
+    verdict = 'ok';
+    assert.equal((await send()).status, 200);
+    assert.equal((await send()).status, 200);
+    assert.equal(asked.length, 5);
+  });
+
+  test('two questions about one code at the same moment: when the portal says "ok" to the first and "paused" or "unknown" to the second, the code is not kept', async () => {
+    for (const last of ['paused', 'unknown'] as const) {
+      const waiting: Array<(verdict: PortalAnswer) => void> = [];
+      let straightAway: PortalAnswer | null = null;
+      const askPortal = (): Promise<PortalAnswer> => (straightAway !== null ? Promise.resolve(straightAway) : new Promise<PortalAnswer>((answer) => void waiting.push(answer)));
+      const { setup } = withRecentOk(ON_THE_DAY, askPortal);
+      const both = [handleUnlockRequest(post({ code: STUDENT }), setup), handleUnlockRequest(post({ code: STUDENT }), setup)];
+      // (each works out its fingerprint first - which one asks first is not known: wait until both have asked)
+      for (let i = 0; waiting.length < 2; i++) {
+        assert.ok(i < 2000, 'both requests reach the portal');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      // the portal's "ok" comes first ...
+      waiting[0]('ok');
+      assert.equal((await Promise.race(both)).status, 200);
+      // ... then its other answer
+      waiting[1](last);
+      assert.deepEqual((await Promise.all(both)).map((response) => response.status).sort(), [200, 403]);
+      // the portal still says so: the code is asked about again, not let in from memory
+      straightAway = last;
+      const third = await handleUnlockRequest(post({ code: STUDENT }), setup);
+      assert.deepEqual(third.body, { ok: false, reason: last === 'paused' ? 'code-paused' : 'invalid-code' }, last);
+    }
+  });
+
+  // ---- the codes refused a moment ago without counting (UnlockSetup.recentRefusals)
+
+  /** A setup with a clock that can be moved on and a RecentRefusals of its own (as the route has one). */
+  function withRecentRefusals(start: number, ask: UnlockSetup['askPortal'], more: Partial<UnlockSetup> = {}): { clock: { at: number }; setup: UnlockSetup } {
+    const clock = { at: start };
+    return { clock, setup: { ...setupAt(start, ask, { recentRefusals: new RecentRefusals(), ...more }), now: () => clock.at } };
+  }
+
+  /** A RecentQuietRefusals that keeps nothing and writes down what it was asked. */
+  function recordingRefusals(): { calls: string[]; recentRefusals: RecentQuietRefusals } {
+    const calls: string[] = [];
+    return {
+      calls,
+      recentRefusals: {
+        get: (characters, now) => (calls.push(`get ${characters} ${now}`), null),
+        add: (characters, refusal, now) => void calls.push(`add ${characters} ${refusal} ${now}`),
+        forget: (characters) => void calls.push(`forget ${characters}`),
+      },
+    };
+  }
+
+  test('a code the portal said "paused" to, and a member code from the date, get the same "no" again for a minute - however it is typed, with "game" or without - with no fingerprint, no question and no try used up; then they are looked at anew', async () => {
+    const PAUSED = 'FIRE-7K2M-9QXE';
+    for (const [code, reason, questions] of [
+      [PAUSED, 'code-paused', 1],
+      [CODE_A, 'invalid-code', 0],
+    ] as const) {
+      const { askPortal, asked } = portal('paused');
+      const made = withRecentRefusals(ON_THE_DAY, askPortal);
+      const { setup, lookUps } = countingLookUps(made.setup);
+      const first = await handleUnlockRequest(post({ game: 'fire-rescue', code }), setup);
+      assert.deepEqual(first.body, { ok: false, reason }, code);
+      // what a setup that keeps nothing answers, field for field
+      assert.deepEqual(first, await handleUnlockRequest(post({ game: 'fire-rescue', code }), setupAt(ON_THE_DAY, portal('paused').askPortal)), code);
+      assert.equal(asked.length, questions, code);
+      assert.equal(lookUps(), 1, code);
+      const characters = normalizeCode(code);
+      assert.ok(characters);
+      for (const typed of [code, code.toLowerCase(), ` ${code.replace(/-/g, ' ')} `, characters]) {
+        for (const request of [{ game: 'fire-rescue', code: typed }, { code: typed }]) {
+          assert.deepEqual(await handleUnlockRequest(post(request), setup), first, JSON.stringify(request));
+        }
+      }
+      made.clock.at = ON_THE_DAY + RECENT_REFUSAL_MS - 1;
+      assert.deepEqual(await handleUnlockRequest(post({ code }), setup), first);
+      assert.equal(asked.length, questions, 'a minute less a millisecond: no new question');
+      assert.equal(lookUps(), 1, 'and no new fingerprint');
+      assert.equal(triesUsed(setup), 0, 'and no try used up');
+      made.clock.at = ON_THE_DAY + RECENT_REFUSAL_MS;
+      assert.deepEqual(await handleUnlockRequest(post({ code }), setup), first);
+      assert.equal(lookUps(), 2, 'a minute later it is looked at anew: asking in between did not make the "no" last longer');
+      assert.equal(asked.length, 2 * questions);
+      // its new "no" stands a minute from then
+      made.clock.at = ON_THE_DAY + 2 * RECENT_REFUSAL_MS - 1;
+      assert.deepEqual(await handleUnlockRequest(post({ code }), setup), first);
+      assert.equal(lookUps(), 2);
+      assert.equal(triesUsed(setup), 0);
+    }
+  });
+
+  test('only "paused" and a member code from the date are kept - not "unknown", "busy" or "unreachable", not an advanced code, not a member code before the date - and "ok" and "unknown" take the code out', async () => {
+    const S = '7K2M9QXD';
+    const cases: Array<[PortalAnswer, number, string[]]> = [
+      ['paused', ON_THE_DAY, [`get ${S} ${ON_THE_DAY}`, `add ${S} code-paused ${ON_THE_DAY}`]],
+      ['paused', BEFORE, [`get ${S} ${BEFORE}`, `add ${S} code-paused ${BEFORE}`]],
+      ['ok', ON_THE_DAY, [`get ${S} ${ON_THE_DAY}`, `forget ${S}`]],
+      ['ok', BEFORE, [`get ${S} ${BEFORE}`, `forget ${S}`]],
+      ['unknown', ON_THE_DAY, [`get ${S} ${ON_THE_DAY}`, `forget ${S}`]],
+      ['busy', ON_THE_DAY, [`get ${S} ${ON_THE_DAY}`]],
+      ['unreachable', ON_THE_DAY, [`get ${S} ${ON_THE_DAY}`]],
+      ['unreachable', BEFORE, [`get ${S} ${BEFORE}`]],
+    ];
+    for (const [verdict, at, expected] of cases) {
+      const { calls, recentRefusals } = recordingRefusals();
+      await handleUnlockRequest(post({ code: STUDENT }), setupAt(at, portal(verdict).askPortal, { recentRefusals }));
+      assert.deepEqual(calls, expected, `${verdict}, ${at === BEFORE ? 'before' : 'from'} the date`);
+    }
+    // the lists: a member code from the date is kept as a wrong code - with the lock switched off too; before the date it opens, and an advanced code always does
+    const member = normalizeCode(CODE_A);
+    const advanced = normalizeCode(CODE_ADVANCED);
+    const lists: Array<[string, number, Partial<UnlockSetup>, string[]]> = [
+      [CODE_A, ON_THE_DAY, {}, [`get ${member} ${ON_THE_DAY}`, `add ${member} invalid-code ${ON_THE_DAY}`]],
+      [CODE_A, ON_THE_DAY, { runLockOff: () => true }, [`get ${member} ${ON_THE_DAY}`, `add ${member} invalid-code ${ON_THE_DAY}`]],
+      [CODE_A, BEFORE, {}, [`get ${member} ${BEFORE}`]],
+      [CODE_ADVANCED, ON_THE_DAY, {}, [`get ${advanced} ${ON_THE_DAY}`]],
+      [CODE_ADVANCED, BEFORE, {}, [`get ${advanced} ${BEFORE}`]],
+    ];
+    for (const [code, at, more, expected] of lists) {
+      const { calls, recentRefusals } = recordingRefusals();
+      const { askPortal, asked } = portal('ok');
+      const info = mock.method(console, 'info', () => {});
+      await handleUnlockRequest(post({ code }), setupAt(at, askPortal, { recentRefusals, ...more }));
+      info.mock.restore();
+      assert.deepEqual(calls, expected, `${code}, ${at === BEFORE ? 'before' : 'from'} the date`);
+      assert.deepEqual(asked, []);
+    }
+    // no code, and what cannot be a code: nothing to look for
+    for (const request of [{}, { code: 'hello' }, { code: '' }]) {
+      const { calls, recentRefusals } = recordingRefusals();
+      await handleUnlockRequest(post(request), setupAt(ON_THE_DAY, portal('paused').askPortal, { recentRefusals }));
+      assert.deepEqual(calls, [], JSON.stringify(request));
+    }
+  });
+
+  test('such a "no" comes after the courtesy limit: on a network in the slow lane it waits like any code that is not let in - and when it gets its turn, the turn is given back', async () => {
+    const verdicts = portal((code) => (code === '7K2M9QXE' ? 'paused' : 'unknown'));
+    const made = withRecentRefusals(ON_THE_DAY, verdicts.askPortal);
+    const { setup, lookUps } = countingLookUps(made.setup);
+    assert.deepEqual((await handleUnlockRequest(post({ code: 'FIRE-7K2M-9QXE' }), setup)).body, { ok: false, reason: 'code-paused' });
+    // the limit of this setup (three wrong codes), and the one turn of the slow lane
+    for (const wrong of ['FIRE-CCCC-4444', 'FIRE-CCCC-5555', 'FIRE-CCCC-6666', 'FIRE-CCCC-7777']) {
+      assert.equal((await handleUnlockRequest(post({ code: wrong }), setup)).status, 403, wrong);
+    }
+    assert.equal(triesUsed(setup), 3);
+    // the network waits - the paused code too: a "no" does not go ahead of the limit
+    const waits = await handleUnlockRequest(post({ code: 'FIRE-7K2M-9QXE' }), setup);
+    assert.equal(waits.status, 429);
+    assert.equal(waits.headers['Retry-After'], '1');
+    // a second later, the turn of the slow lane: the same "no", with no question and no fingerprint ...
+    made.clock.at = ON_THE_DAY + 1_000;
+    const [askedBefore, lookedUpBefore] = [verdicts.asked.length, lookUps()];
+    assert.deepEqual((await handleUnlockRequest(post({ code: 'FIRE-7K2M-9QXE' }), setup)).body, { ok: false, reason: 'code-paused' });
+    assert.equal(verdicts.asked.length, askedBefore);
+    assert.equal(lookUps(), lookedUpBefore);
+    // ... and the turn is given back: the next code of the network still has it
+    assert.equal((await handleUnlockRequest(post({ code: 'FIRE-CCCC-8888' }), setup)).status, 403);
+    assert.equal((await handleUnlockRequest(post({ code: 'FIRE-CCCC-9999' }), setup)).status, 429, 'and that one took it');
+    assert.equal(triesUsed(setup), 3);
+  });
+
+  test('from the date: once its first "no" is in, a code that never counts, sent again and again from many networks at once, is answered from memory - one fingerprint and at most one question a minute - and a student of yet another network is in at once', async () => {
+    const PAUSED = 'FIRE-7K2M-9QXE';
+    for (const flood of [CODE_A, PAUSED]) {
+      const { askPortal, asked } = portal((code) => (code === '7K2M9QXD' ? 'ok' : 'paused'));
+      const limiter = new AttemptLimiter(100, 60_000);
+      const made = withRecentRefusals(ON_THE_DAY, askPortal, { limiter, fingerprints: new FingerprintCap(2, 4) });
+      const { setup, lookUps } = countingLookUps(made.setup);
+      assert.equal((await handleUnlockRequest(post({ game: 'fire-rescue', code: flood }, '198.51.100.1'), setup)).status, 403, flood);
+      // fifty more of the flood in the same instant, from fifty networks - and a student of another one
+      const flooding = Array.from({ length: 50 }, (_, i) => handleUnlockRequest(post({ game: 'fire-rescue', code: flood }, `198.51.100.${i + 2}`), setup));
+      const student = handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }, '203.0.113.9'), setup);
+      assert.deepEqual(
+        (await Promise.all(flooding)).map((response) => response.status),
+        Array.from({ length: 50 }, () => 403),
+        flood,
+      );
+      assert.equal((await student).status, 200, flood);
+      assert.equal(lookUps(), 2, 'two fingerprints: the first of the flood, and the student\'s');
+      assert.equal(asked.length, flood === PAUSED ? 2 : 1, 'a question about the first of the flood (when it is paused) and one about the student');
+      assert.equal((limiter as unknown as { clients: Map<string, unknown> }).clients.size, 0, 'no try used up');
+    }
+  });
+
+  test('a stored "no" runs from its request, not from its answer: a code whose answer took seconds - the portal\'s, or the fingerprint\'s - is looked at anew a minute after its request', async () => {
+    // the portal answers "paused" four seconds after it was asked
+    const clock = { at: ON_THE_DAY };
+    const questions: number[] = [];
+    const slowPortal = async (): Promise<PortalAnswer> => {
+      questions.push(clock.at);
+      clock.at += 4_000;
+      return 'paused';
+    };
+    const paused: UnlockSetup = { ...setupAt(ON_THE_DAY, slowPortal, { recentRefusals: new RecentRefusals() }), now: () => clock.at };
+    const sendPaused = () => handleUnlockRequest(post({ game: 'fire-rescue', code: 'FIRE-7K2M-9QXE' }), paused);
+    assert.deepEqual((await sendPaused()).body, { ok: false, reason: 'code-paused' });
+    assert.equal(clock.at, ON_THE_DAY + 4_000);
+    clock.at = ON_THE_DAY + RECENT_REFUSAL_MS - 1;
+    assert.deepEqual((await sendPaused()).body, { ok: false, reason: 'code-paused' });
+    assert.equal(questions.length, 1, 'within the minute of its request: from memory');
+    clock.at = ON_THE_DAY + RECENT_REFUSAL_MS;
+    assert.deepEqual((await sendPaused()).body, { ok: false, reason: 'code-paused' });
+    assert.equal(questions.length, 2, 'a minute after its request - not a minute after its answer: asked anew');
+    // a member code whose fingerprint took three seconds
+    clock.at = ON_THE_DAY;
+    let lookUps = 0;
+    const made = setupAt(ON_THE_DAY, portal('ok').askPortal, { recentRefusals: new RecentRefusals() });
+    const member: UnlockSetup = { ...made, now: () => clock.at };
+    Object.defineProperty(member, 'codes', {
+      enumerable: true,
+      get: () => {
+        lookUps++;
+        clock.at += 3_000;
+        return made.codes;
+      },
+    });
+    const sendMember = () => handleUnlockRequest(post({ game: 'fire-rescue', code: CODE_A }), member);
+    assert.deepEqual((await sendMember()).body, { ok: false, reason: 'invalid-code' });
+    clock.at = ON_THE_DAY + RECENT_REFUSAL_MS - 1;
+    await sendMember();
+    assert.equal(lookUps, 1, 'within the minute of its request: from memory');
+    clock.at = ON_THE_DAY + RECENT_REFUSAL_MS;
+    await sendMember();
+    assert.equal(lookUps, 2, 'a minute after its request: looked up anew');
+  });
+
+  test('the game does not count: a code refused in one game gets the same "no" in another - with no fingerprint and no question', async () => {
+    for (const [code, reason] of [
+      ['FIRE-7K2M-9QXE', 'code-paused'],
+      [CODE_A, 'invalid-code'],
+    ] as const) {
+      const { askPortal, asked } = portal('paused');
+      const made = withRecentRefusals(ON_THE_DAY, askPortal, { games: [...rescueOnly(), FIRE_CHIEF] });
+      const { setup, lookUps } = countingLookUps(made.setup);
+      assert.deepEqual((await handleUnlockRequest(post({ game: 'fire-rescue', code }), setup)).body, { ok: false, reason }, code);
+      const [askedBefore, lookedUpBefore] = [asked.length, lookUps()];
+      for (const request of [{ game: 'fire-chief', code }, { code }]) {
+        assert.deepEqual((await handleUnlockRequest(post(request), setup)).body, { ok: false, reason }, JSON.stringify(request));
+      }
+      assert.equal(asked.length, askedBefore, code);
+      assert.equal(lookUps(), lookedUpBefore, code);
+    }
+  });
+
+  /**
+   * A pretend portal that keeps its answers until told to give them, so that the questions on their
+   * way can be counted: `verdictOf` says what it answers to each code (its 8 characters). Once the
+   * test `t` is over - passed or failed - it answers every question, then and from then on: nothing
+   * the code under test does can wait for it for ever and keep the test file from ending.
+   */
+  function heldPortal(t: TestContext, verdictOf: (code: string) => PortalAnswer) {
+    const onTheWay: Array<() => void> = [];
+    const asked: string[] = [];
+    let holding = true;
+    const askPortal = (code: string): Promise<PortalAnswer> =>
+      new Promise((answer) => {
+        asked.push(code);
+        if (holding) onTheWay.push(() => answer(verdictOf(code)));
+        else answer(verdictOf(code));
+      });
+    const answerAll = () => {
+      for (const answer of onTheWay.splice(0)) answer();
+    };
+    t.after(() => {
+      holding = false;
+      answerAll();
+    });
+    /** Wait until `done` (each fingerprint is worked out for real: a busy machine may take seconds). */
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 1500 && !done(); i++) await new Promise((wake) => setTimeout(wake, 10));
+      assert.ok(done(), 'still waiting');
+    };
+    /**
+     * The answer to a request that must not reach this portal. One that is asked about after all
+     * fails the test at once - and one with no answer after the time `until` gives fails too -
+     * rather than leave the test waiting for an answer that never comes.
+     */
+    const answeredWithoutAsking = async <T>(send: () => Promise<T>, what: string): Promise<T> => {
+      const askedBefore = asked.length;
+      let answered = false;
+      const answer = send().finally(() => {
+        answered = true;
+      });
+      for (let i = 0; i < 1500 && !answered; i++) {
+        assert.equal(asked.length, askedBefore, `${what}: asked about after all`);
+        await new Promise((wake) => setTimeout(wake, 10));
+      }
+      assert.ok(answered, `${what}: still waiting`);
+      assert.equal(asked.length, askedBefore, `${what}: asked about after all`);
+      return answer;
+    };
+    return { askPortal, asked, onTheWay, answerAll, until, answeredWithoutAsking };
+  }
+
+  /** A made-up paused code, one for each number from 0 to 29 (on neither list). */
+  const pausedCode = (i: number) => `FIRE-7K2M-9Q${CODE_ALPHABET[i]}${CODE_ALPHABET[i + 1]}`;
+
+  /** What a PortalShare holds (for the tests only): the network -> its questions on their way. */
+  const asking = (share: PortalShare): Map<string, number> => (share as unknown as { asking: Map<string, number> }).asking;
+
+  test('a network has 5 places for its questions to the portal, and up to 15 while 5 of the 20 stay free (PortalShare, as the route has it): over that a code of it - many different paused codes, one after the other, in any game - is asked to wait a moment, not asked about, its try given back; a student of another network is asked about at once', async (t) => {
+    const { askPortal, asked, onTheWay, answerAll, until, answeredWithoutAsking } = heldPortal(t, (code) => (code === '7K2M9QXD' ? 'ok' : 'paused'));
+    const share = new PortalShare(PORTAL_PLACES);
+    // (a courtesy limit of 100 tries: sixteen codes on their way at once are no more than it allows)
+    const setup = setupAt(ON_THE_DAY, askPortal, { portalShare: share, recentRefusals: new RecentRefusals(), limiter: new AttemptLimiter(100, 60_000), games: [...rescueOnly(), FIRE_CHIEF] });
+    const first = Array.from({ length: 15 }, (_, i) => handleUnlockRequest(post({ game: i % 2 ? 'fire-chief' : 'fire-rescue', code: pausedCode(i) }), setup));
+    await until(() => onTheWay.length === 15);
+    const triesBefore = triesUsed(setup);
+    for (const game of ['fire-rescue', 'fire-chief']) {
+      const over = await answeredWithoutAsking(() => handleUnlockRequest(post({ game, code: pausedCode(15) }), setup), `the sixteenth code, in ${game}`);
+      assert.equal(over.status, 429, game);
+      assert.deepEqual(over.body, { ok: false, reason: 'too-many-attempts' });
+      assert.equal(over.headers['Retry-After'], '2');
+    }
+    assert.equal(asked.length, 15, 'the sixteenth code is not asked about, in either game');
+    assert.equal(triesUsed(setup), triesBefore, 'its try is given back');
+    // a student of another network: asked about at once
+    const student = handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }, '198.51.100.20'), setup);
+    await until(() => onTheWay.length === 16);
+    answerAll();
+    for (const answer of await Promise.all(first)) assert.deepEqual(answer.body, { ok: false, reason: 'code-paused' });
+    assert.equal((await student).status, 200);
+    // the answers are in: the network has its places again
+    const again = handleUnlockRequest(post({ game: 'fire-chief', code: pausedCode(15) }), setup);
+    await until(() => onTheWay.length === 1);
+    answerAll();
+    assert.deepEqual((await again).body, { ok: false, reason: 'code-paused' });
+    assert.equal(asked.length, 17);
+    assert.equal(asking(share).size, 0, 'nothing on its way: nothing kept');
+  });
+
+  test('a network\'s places count in every game: with 15 questions on their way - its own 5 in one game, and 10 of another network - its next code, in another game, is asked to wait a moment, and so is the other network\'s', async (t) => {
+    const { askPortal, asked, onTheWay, answerAll, until, answeredWithoutAsking } = heldPortal(t, () => 'paused');
+    const share = new PortalShare(PORTAL_PLACES);
+    const setup = setupAt(ON_THE_DAY, askPortal, { portalShare: share, recentRefusals: new RecentRefusals(), limiter: new AttemptLimiter(100, 60_000), games: [...rescueOnly(), FIRE_CHIEF] });
+    const mine = Array.from({ length: 5 }, (_, i) => handleUnlockRequest(post({ game: 'fire-rescue', code: pausedCode(i) }), setup));
+    await until(() => onTheWay.length === 5);
+    const theirs = Array.from({ length: 10 }, (_, i) => handleUnlockRequest(post({ game: 'fire-rescue', code: pausedCode(i + 5) }, '198.51.100.30'), setup));
+    await until(() => onTheWay.length === 15);
+    const over = await answeredWithoutAsking(() => handleUnlockRequest(post({ game: 'fire-chief', code: pausedCode(15) }), setup), 'its next code');
+    assert.equal(over.status, 429, 'its own 5 are on their way, and 15 in all: in another game too');
+    assert.equal(over.headers['Retry-After'], '2');
+    const theirsOver = await answeredWithoutAsking(() => handleUnlockRequest(post({ game: 'fire-chief', code: pausedCode(16) }, '198.51.100.30'), setup), 'the other network\'s next code');
+    assert.equal(theirsOver.status, 429, 'the other network: over its own 5, with 15 on their way');
+    assert.equal(asked.length, 15);
+    answerAll();
+    for (const answer of await Promise.all([...mine, ...theirs])) assert.deepEqual(answer.body, { ok: false, reason: 'code-paused' });
+    assert.equal(asking(share).size, 0);
+  });
+
+  test('the place in the share is given back whatever the portal answers - "busy", "unknown", "paused", "unreachable", "ok" - or when the question ends in an error', async () => {
+    const verdicts: PortalAnswer[] = ['busy', 'unknown', 'paused', 'unreachable', 'ok'];
+    const codes = verdicts.map((_, i) => pausedCode(i));
+    // (and "ok" to a student's code)
+    const { askPortal, asked } = portal((code) => verdicts[codes.findIndex((typed) => normalizeCode(typed) === code)] ?? 'ok');
+    // (one place for each network, and none to take over it)
+    const share = new PortalShare(1, 1, 1);
+    const setup = setupAt(ON_THE_DAY, askPortal, { portalShare: share });
+    const statuses: number[] = [];
+    for (const code of codes) statuses.push((await handleUnlockRequest(post({ game: 'fire-rescue', code }), setup)).status);
+    assert.deepEqual(statuses, [429, 403, 403, 200, 200]);
+    assert.equal(asked.length, 5, 'each code was asked about: the place came back after every answer');
+    assert.equal(asking(share).size, 0);
+    // an error
+    const failing: UnlockSetup = {
+      ...setup,
+      askPortal: async () => {
+        throw new Error('the pretend portal broke');
+      },
+    };
+    await assert.rejects(handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), failing), /the pretend portal broke/);
+    assert.equal((await handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup)).status, 200);
+    assert.equal(asked.length, 6, 'the network had its place back');
+  });
+
+  test('requests whose address is not known share the places of one network', async (t) => {
+    const { askPortal, asked, onTheWay, answerAll, until, answeredWithoutAsking } = heldPortal(t, (code) => (code === '7K2M9QXD' ? 'ok' : 'paused'));
+    const share = new PortalShare(1, 1, 1);
+    const setup = setupAt(ON_THE_DAY, askPortal, { portalShare: share, recentRefusals: new RecentRefusals() });
+    const first = handleUnlockRequest(post({ game: 'fire-rescue', code: pausedCode(0) }, null), setup);
+    await until(() => onTheWay.length === 1);
+    const second = await answeredWithoutAsking(() => handleUnlockRequest(post({ game: 'fire-rescue', code: pausedCode(1) }, null), setup), 'a second code with no known address');
+    assert.equal(second.status, 429, 'a second code with no known address, while the first is on its way');
+    assert.equal(asked.length, 1);
+    const known = handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }, '198.51.100.20'), setup);
+    await until(() => onTheWay.length === 2);
+    answerAll();
+    assert.deepEqual((await first).body, { ok: false, reason: 'code-paused' });
+    assert.equal((await known).status, 200, 'a known address has its own place');
+    assert.equal(asking(share).size, 0);
+  });
+
+  test('with both memories, as the route has them: a paused code is let in again at most a minute after the portal says "ok" again (its fee paid)', async () => {
+    let verdict: PortalAnswer = 'paused';
+    const { askPortal, asked } = portal(() => verdict);
+    const clock = { at: ON_THE_DAY };
+    const setup: UnlockSetup = { ...setupAt(ON_THE_DAY, askPortal, { recentOk: new RecentOk(), recentRefusals: new RecentRefusals() }), now: () => clock.at };
+    const send = () => handleUnlockRequest(post({ game: 'fire-rescue', code: STUDENT }), setup);
+    assert.deepEqual((await send()).body, { ok: false, reason: 'code-paused' });
+    verdict = 'ok';
+    clock.at = ON_THE_DAY + RECENT_REFUSAL_MS - 1;
+    assert.deepEqual((await send()).body, { ok: false, reason: 'code-paused' }, 'within the minute: the "no" of a moment ago');
+    assert.equal(asked.length, 1);
+    clock.at = ON_THE_DAY + RECENT_REFUSAL_MS;
+    assert.equal((await send()).status, 200, 'a minute later: asked again, and in');
+    assert.equal((await send()).status, 200, 'and from then on from the "ok" of a moment ago');
+    assert.equal(asked.length, 2);
+    // paused again: refused at the latest five minutes after that "ok" - and for a minute from that "no"
+    verdict = 'paused';
+    clock.at = ON_THE_DAY + RECENT_REFUSAL_MS + RECENT_OK_MS;
+    assert.deepEqual((await send()).body, { ok: false, reason: 'code-paused' });
+    assert.deepEqual((await send()).body, { ok: false, reason: 'code-paused' });
+    assert.equal(asked.length, 3);
   });
 });
 
