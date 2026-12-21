@@ -147,11 +147,19 @@ export class MatPainter {
     return this.image !== null;
   }
 
-  /** Draw the mat with its top-left corner at (0, 0); `ctx` must already be in millimetres. */
-  paint(ctx: CanvasRenderingContext2D, view: StageView): void {
+  /**
+   * Draw the mat with its top-left corner at (0, 0); `ctx` must already be in millimetres.
+   *
+   * `depth`: how much of its height the mat takes on the screen. 1 = seen from above, as it always
+   * was. A tilted view shows the mat less deep (its transform squeezes the picture from top to
+   * bottom) and says by how much, so that the kept copy has exactly the pixels that are shown
+   * there too. (The size of the copy is its key: a painter that is asked for two depths in turn
+   * makes the copy again every time - a view that stays gets a painter of its own.)
+   */
+  paint(ctx: CanvasRenderingContext2D, view: StageView, depth = 1): void {
     const m = this.vector;
     const w = Math.max(1, Math.round(m.width * view.scale * view.dpr));
-    const h = Math.max(1, Math.round(m.height * view.scale * view.dpr));
+    const h = Math.max(1, Math.round(m.height * view.scale * view.dpr * depth));
     const key = `${w}x${h}:${this.image ? 'picture' : 'drawing'}`;
     if (!this.cache || key !== this.cacheKey) {
       const cache = this.cache ?? document.createElement('canvas');
@@ -179,7 +187,7 @@ export class MatPainter {
 // Small drawing helpers
 // =============================================================================================
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const radius = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
   ctx.moveTo(x + radius, y);
@@ -194,7 +202,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-function polygon(ctx: CanvasRenderingContext2D, points: Vec2[]): void {
+export function polygon(ctx: CanvasRenderingContext2D, points: Vec2[]): void {
   ctx.beginPath();
   points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.closePath();
@@ -220,7 +228,7 @@ function noShadow(ctx: CanvasRenderingContext2D): void {
 }
 
 /** Text with a thin outline so it stays readable on any part of the mat. */
-function haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, ink: string, halo: string, haloWidth: number): void {
+export function haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, ink: string, halo: string, haloWidth: number): void {
   ctx.lineJoin = 'round';
   ctx.lineWidth = haloWidth;
   ctx.strokeStyle = halo;
@@ -230,7 +238,7 @@ function haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
 }
 
 /** The website's font (Inter, where it is installed), then the same fall-backs as the rest of the site. */
-const FONT = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+export const FONT = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 
 // =============================================================================================
 // Fixed walls
@@ -346,7 +354,7 @@ export function sightPolygon(origin: Vec2, heading: number, halfAngle: number, r
  * The outline of a flame, `height` mm tall, standing upright on the screen around (cx, cy).
  * (Numbers are parts of the height: the tip is at -0.5, the round base at +0.5.)
  */
-function flamePath(ctx: CanvasRenderingContext2D, cx: number, cy: number, height: number): void {
+export function flamePath(ctx: CanvasRenderingContext2D, cx: number, cy: number, height: number): void {
   const x = (u: number): number => cx + u * height;
   const y = (v: number): number => cy + v * height;
   ctx.beginPath();
@@ -375,9 +383,9 @@ export const CUBE_KIND = 'cube';
 export const FIRE_KIND = 'fire-target';
 
 /** The smallest size (screen pixels) the flame sign of the fire is drawn at ... */
-const FLAME_SIGN_MIN_PIXELS = 24;
+export const FLAME_SIGN_MIN_PIXELS = 24;
 /** ... and its size on a large stage (mm). */
-const FLAME_SIGN_MM = 90;
+export const FLAME_SIGN_MM = 90;
 
 /**
  * The sign of the fire: a flame, drawn around the middle of the body.
@@ -522,37 +530,29 @@ export function robotHit(config: RobotConfig, pose: Pose, point: Vec2, tolerance
 }
 
 /** 0 = arm fully down, 1 = fully up. */
-function liftFraction(config: RobotConfig, height: number): number {
+export function liftFraction(config: RobotConfig, height: number): number {
   const g = config.gripper;
   const span = g.liftUpHeight - g.liftDownHeight;
   if (Math.abs(span) < 1e-9) return 0;
   return Math.max(0, Math.min(1, (height - g.liftDownHeight) / span));
 }
 
-function drawRobot(ctx: CanvasRenderingContext2D, sim: StageSim, devicePerMm: number): void {
+/**
+ * What lies on the base plate of the robot, seen from above: the wheels, the shield, the CyberPi
+ * with its screen and its five LEDs, the ultrasonic sensor and - on a robot that has them - the
+ * fan and the colour sensor at the front. `ctx` is already at the robot (translate + rotate):
+ * x = to the robot's right, y = towards its REAR (so the front is at negative y).
+ *
+ * A painter of its own, so that another view of the stage can lay the same drawing on the top of
+ * the robot. `glow`: a lit LED shines (a blurred shadow in its colour), as in the view from
+ * above; false = the LED has its colour and no shine, for a view that uses no blurred shadows.
+ */
+export function drawRobotDeck(ctx: CanvasRenderingContext2D, sim: StageSim, devicePerMm: number, glow = true): void {
   const robot = sim.world.robot;
   const c = sim.robotConfig;
-  const g = c.gripper;
-  const { pose } = robot;
   const half = c.chassisWidth / 2;
   const front = c.chassisFront;
   const rear = c.chassisRear;
-
-  // ------------------------------------------------------------------ chassis, wheels, CyberPi
-  ctx.save();
-  ctx.translate(pose.x, pose.y);
-  ctx.rotate(pose.heading);
-  // from here on: x = to the robot's right, y = towards its REAR (so the front is at negative y)
-
-  // base plate = the exact box the engine uses for collisions
-  castShadow(ctx, c.chassisHeight * 0.6, devicePerMm);
-  roundRect(ctx, -half, -front, 2 * half, front + rear, 13);
-  ctx.fillStyle = '#38bdf8';
-  ctx.fill();
-  noShadow(ctx);
-  ctx.lineWidth = 1.8;
-  ctx.strokeStyle = '#075985';
-  ctx.stroke();
 
   // wheels, with a tread that rolls with the encoder
   const wheelW = Math.min(22, half * 0.36);
@@ -619,7 +619,7 @@ function drawRobot(ctx: CanvasRenderingContext2D, sim: StageSim, devicePerMm: nu
     const led = robot.leds[i] ?? { r: 0, g: 0, b: 0 };
     const lit = led.r + led.g + led.b > 24;
     const x = (i - 2) * ledPitch;
-    if (lit) {
+    if (lit && glow) {
       ctx.shadowColor = rgbCss(led);
       ctx.shadowBlur = 7 * devicePerMm;
     }
@@ -707,6 +707,35 @@ function drawRobot(ctx: CanvasRenderingContext2D, sim: StageSim, devicePerMm: nu
       ctx.fill();
     }
   }
+}
+
+function drawRobot(ctx: CanvasRenderingContext2D, sim: StageSim, devicePerMm: number): void {
+  const robot = sim.world.robot;
+  const c = sim.robotConfig;
+  const g = c.gripper;
+  const { pose } = robot;
+  const half = c.chassisWidth / 2;
+  const front = c.chassisFront;
+  const rear = c.chassisRear;
+
+  // ------------------------------------------------------------------ chassis, and what lies on it
+  ctx.save();
+  ctx.translate(pose.x, pose.y);
+  ctx.rotate(pose.heading);
+  // from here on: x = to the robot's right, y = towards its REAR (so the front is at negative y)
+
+  // base plate = the exact box the engine uses for collisions
+  castShadow(ctx, c.chassisHeight * 0.6, devicePerMm);
+  roundRect(ctx, -half, -front, 2 * half, front + rear, 13);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fill();
+  noShadow(ctx);
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = '#075985';
+  ctx.stroke();
+
+  // wheels, shield, CyberPi, sensors, fan
+  drawRobotDeck(ctx, sim, devicePerMm);
 
   // gripper arm: neck and palm (the fingers come later, on top of whatever they hold)
   const lift = liftFraction(c, robot.gripper.height);
@@ -859,7 +888,7 @@ function drawProps(ctx: CanvasRenderingContext2D, sim: StageSim, view: StageView
 /** How far the "nothing seen" beam is drawn (mm). */
 const EMPTY_BEAM_LENGTH = 420;
 
-interface Beam {
+export interface Beam {
   origin: Vec2;
   /** true when the sensor sees something within its range */
   sees: boolean;
@@ -871,7 +900,7 @@ interface Beam {
   centre: number;
 }
 
-function beamOf(sim: StageSim, sensors: SensorSnapshot): Beam {
+export function beamOf(sim: StageSim, sensors: SensorSnapshot): Beam {
   const u = sim.robotConfig.ultrasonic;
   const pose = sim.world.robot.pose;
   const sees = sensors.ultrasonicCm < u.maxRangeCm - 1e-6;
@@ -886,7 +915,7 @@ function beamOf(sim: StageSim, sensors: SensorSnapshot): Beam {
 }
 
 /** The light-blue cone of the ultrasonic sensor, drawn under the game elements. */
-function drawUltrasonicBeam(ctx: CanvasRenderingContext2D, beam: Beam, view: StageView): void {
+export function drawUltrasonicBeam(ctx: CanvasRenderingContext2D, beam: Beam, view: StageView): void {
   const { origin, range, half, centre } = beam;
   ctx.save();
   ctx.beginPath();
@@ -913,7 +942,7 @@ function drawUltrasonicBeam(ctx: CanvasRenderingContext2D, beam: Beam, view: Sta
 }
 
 /** The measured distance, written beside the end of the beam, on top of everything else. */
-function drawUltrasonicLabel(ctx: CanvasRenderingContext2D, sim: StageSim, sensors: SensorSnapshot, beam: Beam, view: StageView): void {
+export function drawUltrasonicLabel(ctx: CanvasRenderingContext2D, sim: StageSim, sensors: SensorSnapshot, beam: Beam, view: StageView): void {
   if (!beam.sees) return;
   const u = sim.robotConfig.ultrasonic;
   const pose = sim.world.robot.pose;
@@ -949,7 +978,7 @@ function keptOnStage(at: Vec2, textWidth: number, fontSize: number, view: StageV
  * robot's configuration says, cut off at the walls, with a few curved lines that move away from
  * the robot. (It is drawn for every robot that has a fan, whatever is switched on under the mat.)
  */
-function drawFanAir(ctx: CanvasRenderingContext2D, sim: StageSim, view: StageView): void {
+export function drawFanAir(ctx: CanvasRenderingContext2D, sim: StageSim, view: StageView): void {
   const fan = sim.robotConfig.fan;
   if (!fan || !fan.enabled || sim.world.robot.fanOn !== true || !(fan.reachMm > 0)) return;
   const pose = sim.world.robot.pose;
@@ -1091,7 +1120,7 @@ export function drawColourSight(
   ctx.restore();
 }
 
-function drawProbes(ctx: CanvasRenderingContext2D, sim: StageSim, sensors: SensorSnapshot): void {
+export function drawProbes(ctx: CanvasRenderingContext2D, sim: StageSim, sensors: SensorSnapshot): void {
   const q = sim.robotConfig.quadRgb;
   const pose = sim.world.robot.pose;
   ctx.save();
@@ -1123,8 +1152,14 @@ function drawProbes(ctx: CanvasRenderingContext2D, sim: StageSim, sensors: Senso
 export interface ZoneLabelPlace {
   x: number;
   y: number;
-  /** true when the name had to go below its area */
+  /** true when the name is written below its area */
   below: boolean;
+  /**
+   * The rectangle the letters take, in the unit of the zones. Given only when the names are tried
+   * below their areas first: there a name can also stand beside its area, and who paints it may
+   * want to know what it covers. Tried above first, a place is what it always was: x, y and below.
+   */
+  box?: Rect;
 }
 
 /**
@@ -1143,6 +1178,14 @@ export interface ZoneLabelPlace {
  * picture. Its name is written below the area, and - `stage` is what the picture shows, the mat
  * and the strip of table around it - moved sideways until all of it is on the stage.
  * (Only such areas are treated this way: every other name stands where it always stood.)
+ *
+ * `first`: the side of its area a name is tried on first. All of the above is 'above', the way of
+ * the view from above, and what is done when `first` is left out. 'below' is for a view in which
+ * the things stand up: what stands in an area then rises over the strip above it, exactly where
+ * the name would be written. There a name is tried below its area first, then above it, then to
+ * its right, then to its left, and takes the first place that touches no name already placed and
+ * is on the stage, all of it. (The rule of the top edge is not needed there: a name above an area
+ * at the top edge is not on the stage. With no `stage` given, every place counts as on the stage.)
  */
 export function placeZoneLabels(
   zones: ReadonlyArray<Pick<ZoneOverlay, 'label' | 'rect'>>,
@@ -1150,6 +1193,7 @@ export function placeZoneLabels(
   fontSize: number,
   gap: number,
   stage?: Rect,
+  first: 'above' | 'below' = 'above',
 ): ZoneLabelPlace[] {
   interface Box {
     left: number;
@@ -1162,6 +1206,33 @@ export function placeZoneLabels(
   const air = fontSize;
   const free = (box: Box): boolean =>
     taken.every((t) => box.right + air <= t.left || t.right + air <= box.left || box.bottom <= t.top || t.bottom <= box.top);
+
+  if (first === 'below') {
+    const onStage = (box: Box): boolean =>
+      !stage || (box.left >= stage.x && box.right <= stage.x + stage.w && box.top >= stage.y && box.bottom <= stage.y + stage.h);
+    return zones.map((zone) => {
+      const { x, y, w, h } = zone.rect;
+      const width = textWidth(zone.label);
+      const half = width / 2;
+      // below and above its area a name is centred on it, and moved sideways until all of it is on the stage
+      let centre = x + w / 2;
+      if (stage && width <= stage.w) centre = Math.max(stage.x + half, Math.min(stage.x + stage.w - half, centre));
+      // beside its area a name is at the height of the middle of the area
+      const middle = y + h / 2;
+      // the letters stand on the baseline; capital letters are about 0.72 of the font size tall
+      const sides: Array<{ box: Box; x: number; y: number; below: boolean }> = [
+        { box: { left: centre - half, right: centre + half, top: y + h + gap, bottom: y + h + gap + fontSize }, x: centre, y: y + h + gap + fontSize * 0.72, below: true },
+        { box: { left: centre - half, right: centre + half, top: y - gap - fontSize, bottom: y - gap }, x: centre, y: y - gap, below: false },
+        { box: { left: x + w + gap, right: x + w + gap + width, top: middle - fontSize / 2, bottom: middle + fontSize / 2 }, x: x + w + gap + half, y: middle + fontSize * 0.36, below: false },
+        { box: { left: x - gap - width, right: x - gap, top: middle - fontSize / 2, bottom: middle + fontSize / 2 }, x: x - gap - half, y: middle + fontSize * 0.36, below: false },
+      ];
+      // no side is free: a name that touches another one can still be read, a name beyond the edge
+      // of the picture cannot - so the first side that is on the stage, and below when none is
+      const side = sides.find((s) => free(s.box) && onStage(s.box)) ?? sides.find((s) => onStage(s.box)) ?? sides[0];
+      taken.push(side.box);
+      return { x: side.x, y: side.y, below: side.below, box: { x: side.box.left, y: side.box.top, w: width, h: fontSize } };
+    });
+  }
 
   return zones.map((zone) => {
     const { x, y, w, h } = zone.rect;
@@ -1180,7 +1251,7 @@ export function placeZoneLabels(
 }
 
 /** The coloured areas of the zones (their names are written by drawZoneNames). */
-function drawZoneAreas(ctx: CanvasRenderingContext2D, overlays: ZoneOverlay[], view: StageView): void {
+export function drawZoneAreas(ctx: CanvasRenderingContext2D, overlays: ZoneOverlay[], view: StageView): void {
   ctx.save();
   for (const zone of overlays) {
     const { x, y, w, h } = zone.rect;
@@ -1245,7 +1316,7 @@ function drawZoneNames(ctx: CanvasRenderingContext2D, overlays: ZoneOverlay[], v
   ctx.restore();
 }
 
-function drawTrail(ctx: CanvasRenderingContext2D, trail: Trail, view: StageView): void {
+export function drawTrail(ctx: CanvasRenderingContext2D, trail: Trail, view: StageView): void {
   const pts = trail.points;
   if (pts.length < 4) return;
   ctx.save();
@@ -1275,7 +1346,7 @@ function drawTrail(ctx: CanvasRenderingContext2D, trail: Trail, view: StageView)
 }
 
 /** Outline of the start zone while the robot can still be placed; red when the wanted place is not allowed. */
-function drawStartZone(ctx: CanvasRenderingContext2D, sim: StageSim, view: StageView, illegal: boolean): void {
+export function drawStartZone(ctx: CanvasRenderingContext2D, sim: StageSim, view: StageView, illegal: boolean): void {
   const z = sim.game.startZone;
   ctx.save();
   ctx.lineWidth = 2.5 / view.scale;
@@ -1289,7 +1360,7 @@ function drawStartZone(ctx: CanvasRenderingContext2D, sim: StageSim, view: Stage
 }
 
 /** Red outline of the robot at a place where it is not allowed to start. */
-function drawGhost(ctx: CanvasRenderingContext2D, config: RobotConfig, pose: Pose, view: StageView): void {
+export function drawGhost(ctx: CanvasRenderingContext2D, config: RobotConfig, pose: Pose, view: StageView): void {
   ctx.save();
   ctx.lineWidth = 2.5 / view.scale;
   ctx.strokeStyle = '#dc2626';
@@ -1427,6 +1498,12 @@ export interface StageOptions {
   sensors: boolean;
   /** the path the robot has driven */
   trail: boolean;
+  /**
+   * the tilted 3D view in place of the view from above (left out or false: the view from above).
+   * drawStage below does not read it: it draws the view from above and nothing else. Who draws the
+   * stage chooses the painter.
+   */
+  relief?: boolean;
 }
 
 /**
