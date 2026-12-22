@@ -8,7 +8,9 @@
  *   - the solids: exactly the boxes of the engine;
  *   - the painting order: the facts it rests on, checked on tables; the ring that no order can
  *     solve; and the whole rule on moments made by the real engine, dot by dot;
- *   - side faces, shadows, and the pointer on the robot.
+ *   - side faces, shadows, and the pointer on the robot;
+ *   - the README: the numbers its section on this view gives are the numbers of relief.ts, and
+ *     the view it says a first visit shows is the one the screen starts with.
  *
  * Everything here is seeded: no clock and no unseeded chance. The worlds are the games' own, the
  * robot is driven by small scripts through the engine - no example program is opened.
@@ -57,8 +59,6 @@ import {
   paintingOrder,
   prismOf,
   project,
-  reliefDragTo,
-  reliefGrabOffset,
   reliefHeadroom,
   reliefRobotHit,
   reliefToMat,
@@ -135,6 +135,55 @@ test('the numbers of the view: tilted by 60 degrees, panes above 100 mm, a kerb 
   // the flame of a fire: the sizes of the view from above (90 mm, never less than 24 pixels)
   assert.equal(flameHeight(1), 90);
   assert.equal(flameHeight(0.1), FLAME_SIGN_MIN_PIXELS);
+});
+
+/** A file of the website as text (`path`: from this folder). */
+const fileText = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+
+test('the README says the numbers the view has: the tilt, the height above which a wall is see-through, the height of the kerb - and which view a first visit shows', () => {
+  const readme = fileText('../../../README.md');
+  const from = readme.indexOf('\n### The 3D view (tilted relief)\n');
+  assert.ok(from >= 0, 'the README has the section "The 3D view (tilted relief)"');
+  assert.equal(readme.indexOf('\n### The 3D view (tilted relief)\n', from + 1), -1, 'once');
+  // the section: up to the next heading, its line breaks taken out
+  const section = readme.slice(from, readme.indexOf('\n### ', from + 1)).replace(/\s+/g, ' ');
+  assert.ok(section.length > 3000 && section.length < 20000, `${section.length} letters`);
+
+  /** The number the section gives where `pattern` matches - it must say it once. */
+  const said = (pattern: RegExp, what: string): number => {
+    const found = [...section.matchAll(new RegExp(pattern.source, 'g'))];
+    assert.equal(found.length, 1, `the section gives ${what} once (${pattern.source})`);
+    return Number(found[0][1]);
+  };
+  assert.equal(said(/tilted to \*\*(\d+) degrees\*\*/, 'the tilt'), RELIEF_TILT_DEG);
+  assert.equal(said(/A wall taller than \*\*(\d+) mm\*\*/, 'the height above which a wall is see-through'), SEE_THROUGH_FROM);
+  assert.equal(said(/a kerb \*\*(\d+) mm\*\* high/, 'the height of the kerb'), KERB_HEIGHT);
+  // the same height said from below, what follows from the tilt, and the shadow of a tall wall
+  assert.equal(said(/A wall up to (\d+) mm high is a solid box/, 'the height up to which a wall is a solid box'), SEE_THROUGH_FROM);
+  assert.equal(said(/takes \*\*(\d+) %\*\* of its real depth/, 'the depth of a row of the mat'), Math.round(DEPTH * 100));
+  assert.equal(said(/the shadow of a wall \*\*(\d+) mm\*\* high/, 'the shadow of a tall wall'), TALL_WALL_SHADOW);
+  assert.ok(section.includes('a thing rises by half of its real height'));
+  close(RISE, 0.5, 1e-12, 'half');
+
+  // which view a first visit shows: the sentence and the one constant say the same
+  const constant = /export const DEFAULT_VIEW: StageOptions = \{[^}]*\brelief: (true|false) \};/.exec(fileText('./SimulatorApp.tsx'));
+  assert.ok(constant, 'DEFAULT_VIEW is in SimulatorApp.tsx, where the section says it is');
+  const first = /A first visit shows \*\*(the view from above|the 3D view)\*\*\. One constant decides that: `DEFAULT_VIEW` in `src\/simulator\/ui\/SimulatorApp\.tsx`/.exec(section);
+  assert.ok(first, 'the section says which view a first visit shows, and where that is decided');
+  assert.equal(first[1], constant[1] === 'true' ? 'the 3D view' : 'the view from above', 'the sentence "A first visit shows ..." says what DEFAULT_VIEW.relief says');
+
+  // the files and the names the section sends a reader to are there
+  for (const file of ['relief.ts', 'relief-list.ts', 'relief-paint.ts', 'relief.test.ts', 'relief-list.test.ts', 'relief-paint.test.ts', 'relief-stage.test.ts', 'render-baseline.test.ts', 'stage-view.ts', 'StageCanvas.tsx', 'text/en.tsx', 'text/fr-screen.tsx', 'text/fr-stage.tsx']) {
+    assert.ok(section.includes(`\`${file}\``) || section.includes(`\`src/simulator/ui/${file}\``), `the section names ${file}`);
+    assert.ok(fileText(`./${file}`).length > 0, file);
+  }
+  const relief = fileText('./relief.ts');
+  for (const name of ['RELIEF_TILT_DEG', 'SEE_THROUGH_FROM', 'KERB_HEIGHT', 'TALL_WALL_SHADOW', 'LIGHT']) {
+    assert.ok(section.includes(`\`${name}\``), name);
+    assert.match(relief, new RegExp(`^export const ${name}\\b`, 'm'), name);
+  }
+  assert.ok(section.includes('`showsRelief` in `src/simulator/ui/stage-view.ts`'));
+  assert.match(fileText('./stage-view.ts'), /^export function showsRelief\(/m);
 });
 
 // =============================================================================================
@@ -1427,7 +1476,7 @@ test('reliefRobotHit is what it says: some point of the line of sight, between t
   }
 });
 
-test('dragging the robot: it does not jump at the first move, and then follows the pointer on the floor', () => {
+test('dragging the robot: the floor point under the pointer is not the place of the robot, and it moves as the pointer does', () => {
   const [game, margin] = GAMES[0];
   const sim = fieldOf(game);
   const config = sim.robotConfig;
@@ -1437,36 +1486,23 @@ test('dragging the robot: it does not jump at the first move, and then follows t
     // the pointer goes down on the middle of the robot's top
     const down = project(view, pose.x, pose.y, config.chassisHeight);
     assert.ok(reliefRobotHit(config, pose, view, down.x, down.y));
-    // that pixel means a floor point 52 mm further up the mat: there the robot would jump to without the offset
+    // that pixel means a floor point 52 mm further up the mat: a drag that put the robot at the floor point under the pointer would make it jump there
     const floor = reliefToMat(view, down.x, down.y);
     close(pose.y - floor.y, (config.chassisHeight * view.rise) / view.depth, 1e-9, 'how far the floor point is from the robot');
     close(pose.y - floor.y, 52, 0.2, 'about 52 mm');
     close(floor.x, pose.x, 1e-9, 'the same column');
 
-    const offset = reliefGrabOffset(view, pose, down.x, down.y);
-    close(offset.x, 0, 1e-9, 'x');
-    close(offset.y, pose.y - floor.y, 1e-9, 'y');
-    // the first move, with the pointer still where it went down: the robot stays where it is
-    const still = reliefDragTo(view, offset, down.x, down.y);
-    close(still.x, pose.x, 1e-9, 'no jump in x');
-    close(still.y, pose.y, 1e-9, 'no jump in y');
-
-    // then it follows the pointer: so many pixels to the right are so many mm at the scale; down the screen the floor is 87 % as deep
-    const moved = reliefDragTo(view, offset, down.x + 30, down.y + 20);
+    // So the stage (StageCanvas.tsx) keeps how far the robot is from the floor point under the pointer, from the press on.
+    // The pointer goes 30 pixels to the right and 20 down the screen:
+    const next = reliefToMat(view, down.x + 30, down.y + 20);
+    const moved = { x: next.x + (pose.x - floor.x), y: next.y + (pose.y - floor.y) };
+    // so many pixels to the right are so many mm at the scale; down the screen the floor is 87 % as deep
     close(moved.x - pose.x, 30 / view.scale, 1e-9, 'to the right');
     close(moved.y - pose.y, 20 / (view.scale * view.depth), 1e-9, 'down the mat');
     // ... and the point of the robot that was under the pointer is under it again
     const under = project(view, moved.x, moved.y, config.chassisHeight);
     close(under.x, down.x + 30, 1e-9, 'under the pointer, x');
     close(under.y, down.y + 20, 1e-9, 'under the pointer, y');
-
-    // grabbed at a corner of its foot, at any place: the same rule
-    for (const [dx, dy] of [[-12.5, 7], [22, -31]]) {
-      const grab = reliefGrabOffset(view, pose, down.x + dx, down.y + dy);
-      const first = reliefDragTo(view, grab, down.x + dx, down.y + dy);
-      close(first.x, pose.x, 1e-9, 'no jump');
-      close(first.y, pose.y, 1e-9, 'no jump');
-    }
   }
 });
 
@@ -1507,7 +1543,7 @@ test('showsRelief: the 3D view only when the student chose it, the ruler is off 
 // =============================================================================================
 
 test('relief.ts is plain arithmetic: no canvas, no document, no clock and no chance in it', () => {
-  const source = readFileSync(fileURLToPath(new URL('./relief.ts', import.meta.url)), 'utf8');
+  const source = fileText('./relief.ts');
   // (the code only: the comments may speak of the canvas)
   const code = source.replace(/\/\*[^]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
   assert.ok(code.length > 5000);

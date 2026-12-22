@@ -19,14 +19,16 @@
  *   - the names of the zones are written after every solid, where zoneNamePlaces puts them, and
  *     never across a thing that stands in its own zone when a match begins;
  *   - a scene that the tilted view cannot show (a game with painters of its own, the ruler) is
- *     painted from above.
+ *     painted from above;
+ *   - the look as a whole: one fingerprint of the tilted picture of each game (RELIEF_PINNED).
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { TABLE_MARGIN, createEngineSimulation } from '../core/engine';
-import type { Rect, Vec2 } from '../core/geometry';
+import type { Rect } from '../core/geometry';
 import type { RobotIO } from '../core/io';
 import { liftAngleForHeight, widestClawGap } from '../core/robot';
 import { drive, forever, scripted, sleep, turn, waitUntil, type Script } from '../core/test-helpers';
@@ -49,7 +51,6 @@ import {
   FONT,
   MatPainter,
   STAGE_MARGIN,
-  TABLE_COLOR,
   drawBody,
   drawColourSight,
   drawFanAir,
@@ -1113,6 +1114,64 @@ test('a scene with painters of its own, or with the ruler on, is not painted til
     assert.equal(named(log, MAT_FROM_ABOVE).length, 0, f.game.id);
     assert.ok(runsOf(log, [['setTransform', ...floorMatrix(tilted.view, 0)]]) >= 3, f.game.id);
   }
+});
+
+// =============================================================================================
+// The look, held fast
+// =============================================================================================
+
+/**
+ * One fingerprint (sha256) of the whole tilted picture of each of the eight games: its fresh
+ * field - a new match that has not started, the robot at the start pose of the game, the start
+ * zone shown - with Zones, Sensors and Path on, on a stage of 500 x 500 CSS pixels at one device
+ * pixel each. (Fire Rescue Junior: its draw of FIELDS.)
+ *
+ * The tests above hold the painter to the list, and relief-list.test.ts holds the list to its
+ * rules. A fingerprint holds everything else at once: every colour, every width and every corner
+ * of what a student sees. It does not say that a picture is right - only that it has changed.
+ *
+ * A DELIBERATE CHANGE OF THE LOOK MUST UPDATE THESE. A fingerprint that changes means the 3D view
+ * of that game is drawn differently. If that was meant, the failed test prints the eight
+ * fingerprints as they are now: they replace the ones below. If it was not meant, something has
+ * moved that should not have.
+ *
+ * (The measuring of texts is left out of a fingerprint. The painter keeps the widths it has
+ * measured, so a picture measures a name only when no picture before it did: how often it
+ * measures depends on the tests that ran before, what it paints does not.)
+ */
+const RELIEF_PINNED: Record<string, string> = {
+  'fire-rescue': 'e61e5e4fcd377e5bbf91a4eb6e603e64fbd39e02e534c9f4bce1efe1b28b2a79',
+  'fire-rescue-junior': 'ed860d348e050944efb6644c763aa6563d403356f6ea6dddfb501e23fa3bfea8',
+  'fire-chief': '29e1618b5e0863fc5532fecf60b666a1e800f0180eb973a4bf5e31f56e85702b',
+  'fire-fighter': 'df3af3cf2cfb79df4f8b88fd0a89e1064316638e15186041357a924ff7b40e48',
+  'locker-room': '12291426b284b9311d7770c1c10b59e5a9bbe127cd04afcd9728bac8f5c1ad58',
+  'warehouse-sort': 'b6834970396541c34e63f0a1d29f5e1773ba7f7095db9dc9708b135820175918',
+  'logistique-intelligente': 'c20949321967f1415767f34c4a5f6d4d2c3347997223a2f75daad65f88ebb54b',
+  'robot-en-fete': 'e1d98fec79de056c1841ef6467376a8c608bf601140b25ff1f3dc90237b0d67d',
+};
+
+const sha256 = (log: Entry[]): string => createHash('sha256').update(JSON.stringify(log)).digest('hex');
+
+/** The tilted picture of the fresh field of a game, as its fingerprint takes it. */
+function freshPicture(f: Field): Entry[] {
+  const match = matchOn(f);
+  return unmeasured(reliefLog(staged(match.sim, f.margin, { placing: true, trail: match.trail })));
+}
+
+test('the look of the 3D view, held fast: one fingerprint of the tilted picture of each game - a deliberate change of the look updates them', () => {
+  const prints: Record<string, string> = {};
+  for (const f of FIELDS) {
+    const log = freshPicture(f);
+    // a whole tilted picture: its own copy of the mat, names written, more than a thousand calls and settings
+    assert.equal(named(log, MAT_FROM_ABOVE).length, 0, f.game.id);
+    assert.ok(named(log, 'kept:=width').length >= 1 && named(log, 'fillText').length >= 3 && log.length > 1000, `${f.game.id}: ${log.length} entries`);
+    prints[f.game.id] = sha256(log);
+    // the same field painted once more is the same picture: nothing in it comes from a clock, from chance or from the picture before
+    assert.equal(sha256(freshPicture(f)), prints[f.game.id], f.game.id);
+  }
+  // eight games, eight pictures
+  assert.equal(new Set(Object.values(prints)).size, FIELDS.length);
+  assert.deepEqual(prints, RELIEF_PINNED);
 });
 
 // =============================================================================================

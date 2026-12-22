@@ -974,7 +974,7 @@ test('a thing the claw holds above the floor has a dashed mark on the floor stra
     assert.ok(Math.abs(foot[0].y - lid.pts[0].y - (body.z + body.h) * list.view.rise * list.view.scale) < 1e-9, f.game.id);
     assert.equal(foot[0].x, lid.pts[0].x);
 
-    // held, but (nearly) on the floor - the claw has closed and not lifted yet: no mark; from 1 mm up: the mark
+    // held, but (nearly) on the floor - the claw has closed and not lifted yet: no mark; more than 1 mm above it: the mark
     const at = (z: number): Listed => listOf(changed(sim, { bodies: sim.world.bodies.map((b) => (b.id === holding ? { ...b, z } : b)) }), f.margin);
     assert.deepEqual(marks(at(0)), [], f.game.id);
     assert.deepEqual(marks(at(1)), [], f.game.id);

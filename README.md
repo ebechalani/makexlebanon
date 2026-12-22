@@ -887,6 +887,122 @@ pointer (how close a click must be to a point, what counts as a click) are in
 `src/simulator/ui/stage-view.ts`, the layout of the enlarged stage in
 `src/simulator/ui/simulator.css` (look for "The enlarged stage").
 
+### The 3D view (tilted relief)
+
+A second way to look at the stage. A button on the mat reads **3D view**; it lies at the other
+end of the edge that carries the **Enlarge** button. A click tilts the field: the walls, the
+towers, the game elements and the robot stand up, each as high as it really is. The button then
+reads **From above** and brings the flat view back — it always names the view a click brings. On
+the two French screens it reads **Vue 3D** and **Vue de dessus**. The choice is saved in the
+student's browser, for each game on its own, together with Zones / Sensors / Path.
+
+Only the picture changes. The physics, the sensors, the referee and the score do not know which
+view is shown, so a program does the same in both. The view is drawn by hand on the same 2D
+canvas, without a 3D library. The view from above is drawn exactly as before.
+
+**Which games have it.** The eight games that share the general screen: Fire Rescue Junior and
+Senior, Fire Chief, Fire Fighter, Locker Room, Warehouse Sort, Tri d’entrepôt and Logistique
+intelligente. Not Fire Cadet, whose stage has drawings of its own, and not the Drone, which has a
+3D view of its own.
+
+**Which view comes first.** A first visit shows **the view from above**. One constant decides
+that: `DEFAULT_VIEW` in `src/simulator/ui/SimulatorApp.tsx` (`relief: false` is the view from
+above, `relief: true` is the 3D view). A student who has already chosen keeps their choice.
+
+How the field is seen:
+
+- **The tilt.** The field is seen from its south side, the lower edge of the mat. The view is
+  tilted to **60 degrees** above the table; 90 degrees would be the view from above. A row of the
+  mat then takes **87 %** of its real depth on the screen, and a thing rises by half of its real
+  height. Nothing is turned and nothing gets smaller with distance, so every thing keeps its
+  column on the screen when the view changes.
+- **The mat** keeps its width and its left edge. Tilted, it is less deep. It sits in the middle of
+  the height this frees, so there is room above it for what stands at the far edge. On a small
+  stage it moves down a little more if something that stands on the field when a match begins
+  would be cut off at the top (in Fire Chief: the flame of the fire at the far wall). It does
+  not move while a match is played.
+- **Heights** are not written down for this view. Each one is read from what the physics already
+  has: the height of a wall, of a game element, of the robot's body, of the claw right now. A new
+  game or a changed field needs nothing here.
+- **Walls.** A wall up to 100 mm high is a solid box. A wall taller than **100 mm** would hide
+  what stands behind it — the walls of Fire Chief are 150 mm high — so it is a see-through pane
+  with a solid top edge. A tall wall that runs along the near or the far edge of the mat is
+  drawn in another way. Along the near edge it would stand in front of the whole field: it is
+  cut down to a kerb **20 mm** high. Along the far edge it has only the table behind it: it
+  stays solid, at its full height.
+- **Shadows** lie on the floor, to the right of a thing and towards the viewer. They show where a
+  thing stands and how high it is. A tall wall casts only the shadow of a wall **60 mm** high, a
+  line at its foot; the kerb casts none.
+- **The robot** is a box as high as its body. Its top is the drawing of the view from above, laid
+  flat on the box; a wheel shows on a long side that faces the viewer. The claw is drawn at the
+  height it has right now. A thin outline of its two fingers is drawn over everything: a lowered
+  claw is behind the body when the robot faces up the mat.
+- **A thing the claw holds up.** Without perspective, "higher" and "further up the mat" look the
+  same. So a dashed mark on the floor shows the place straight under the thing: that is where it
+  really is.
+- **The Team Box** of Locker Room, while it rides on the robot, is drawn as glass: the screen and
+  the lights of the robot still show under it.
+- **Zones, Sensors and Path** work as in the view from above. The name of a zone is tried below
+  its area first, because what stands in the area rises over the strip above it. The beam of the
+  ultrasonic sensor lies on the floor; the dots of the line sensor, the reach of the colour sensor
+  and the air of the fan are drawn at the height of the robot's top.
+
+**The pointer.** The robot is taken by its picture: a press anywhere on its top or its sides
+grabs it. It does not jump under the pointer, and it then moves as far as the floor under the
+pointer moves. The arrow keys and Q / E work as before.
+
+**The ruler measures on the view from above**, where a pixel is the same distance in every
+direction. While the ruler is on, the stage shows the view from above and the view button is
+hidden; the 3D view comes back by itself when the ruler is switched off. The first time this
+happens in a visit, a short message says so.
+
+The view is in three files in `src/simulator/ui/`:
+
+| File | What is in it |
+| --- | --- |
+| `relief.ts` | The arithmetic: the numbers above, where the mat sits, the way from a point of the field to the screen and back, the order in which things must be painted, the shadows, and whether the pointer is on the robot |
+| `relief-list.ts` | What is painted: one moment of a match becomes a plain list of things to paint, in order, with every colour |
+| `relief-paint.ts` | The painter: it carries that list out on the canvas, and nothing else |
+
+The first two use no canvas: every decision is taken there, and the painter decides nothing.
+What lies flat — the mat, the zones, the path, the top of the robot and of a game element — is
+painted by the painters of the view from above (`src/simulator/ui/render.ts`), laid flat at its
+height: it looks as it does there. Which view the stage shows is one question, `showsRelief` in
+`src/simulator/ui/stage-view.ts`; `StageCanvas.tsx` asks it for the painter, for the pointer
+and for the name of the canvas.
+
+| To change… | Edit |
+| --- | --- |
+| The tilt (`RELIEF_TILT_DEG`), the height above which a wall is see-through (`SEE_THROUGH_FROM`), the height of the kerb (`KERB_HEIGHT`), the shadow of a tall wall (`TALL_WALL_SHADOW`), where the light comes from (`LIGHT`) | `src/simulator/ui/relief.ts` — and the numbers above: a test in `relief.test.ts` reads them from this section |
+| The colours of the side faces, the grey of the shadows, the outlines, the dashed mark | `src/simulator/ui/relief-list.ts` |
+| Which view a first visit shows | `DEFAULT_VIEW` in `src/simulator/ui/SimulatorApp.tsx` — and the sentence "A first visit shows …" above: the same test reads it |
+| The words of the button, its hints and the message of the ruler | `src/simulator/ui/text/en.tsx` (English), `src/simulator/ui/text/fr-screen.tsx` (French); the name of the canvas for a screen reader, in French: `src/simulator/ui/text/fr-stage.tsx` |
+
+Its tests are `relief.test.ts`, `relief-list.test.ts`, `relief-paint.test.ts` and
+`relief-stage.test.ts`, beside the files. Two test files hold fingerprints of whole pictures.
+`render-baseline.test.ts` holds those of the view from above: work on the 3D view must leave
+them as they are. `relief-paint.test.ts` holds one of the 3D picture of each game: a deliberate
+change of the look changes them, and the failed test prints the new ones to copy in.
+
+Known limits of the 3D view:
+
+- **Shadows hardly show on the dark mats** (Locker Room, Warehouse Sort, Tri d’entrepôt,
+  Logistique intelligente). They fall on the floor only, never on another thing, and their
+  edges are hard.
+- **The robot's top is a flat lid**: the drawing of the view from above, not a model of the
+  robot. What the Sensors switch draws over the robot rides at the height of that lid.
+- **A lowered claw is behind the robot's body** when the robot faces up the mat. Only its
+  outline shows it.
+- **A thing that is held up looks further away.** The dashed mark on the floor says where it is.
+- **The name of a zone is written over everything.** It can lie across the robot, or across the
+  distance written at the end of the ultrasonic beam.
+- **Rings.** Three things can each stand partly in front of the next one. No order of painting
+  is right then, and for that one pose a patch of a few pixels may be painted in the wrong
+  order. (In the test that plays 2,400 moments on the eight fields it happens in 4, all in
+  Locker Room, with no wrong point found.)
+- **The letter flaps of Fire Fighter** are painted after whatever takes up the same room, so
+  that the letter stays readable — also where the other thing is the nearer one.
+
 ### Where its files live
 
 (The files that only Fire Chief has are listed in "The Fire Chief simulator" below.)
@@ -901,6 +1017,7 @@ pointer (how close a click must be to a point, what counts as a click) are in
 | `src/simulator/members/` | The codes (member codes and advanced codes): what a code looks like, its fingerprint, and the check the server makes |
 | `src/app/api/simulator/unlock/` | The address on the website that checks a code and hands out the examples a visitor may see |
 | `src/simulator/ui/` | What you see: the screen, its buttons and panels, the drawing of the mat, and its stylesheet (`simulator.css`) |
+| `src/simulator/ui/relief.ts`, `relief-list.ts`, `relief-paint.ts` | The 3D view of the stage: its arithmetic, the list of what is painted, the painter — see "The 3D view (tilted relief)" above |
 | `src/app/simulator/fire-rescue-junior/`, `src/app/simulator/fire-rescue-senior/` | The two pages: their addresses, titles and descriptions |
 | `src/simulator/ui/fire-rescue/`, `src/simulator/ui/fire-rescue-junior/` | The screen parts of Senior and of Junior (rules, combination editor; Junior also its words, codes and test lists) |
 | `public/simulator/fire-rescue/` | The two pictures of the mat, for both pages: `mat.webp` is the one shown, `mat-sensor.webp` is the one the line sensor reads |
@@ -920,6 +1037,7 @@ pointer (how close a click must be to a point, what counts as a click) are in
 | What Fire Rescue Junior draws, and its codes | `src/simulator/fire-rescue-junior/scenario.ts`; the sentences for a refused code: `src/simulator/ui/fire-rescue-junior/junior-code.ts` |
 | The words of the Junior screen ("24 combinations are possible: only the buckets …") | `src/simulator/ui/fire-rescue-junior/words.ts` |
 | What the ruler says ("32.5 cm, then 90° right, …", "Click the mat to set the first point"), and how close a click must be to a point of the ruler (`RULER_REACH`) | `src/simulator/ui/ruler.ts` |
+| How the 3D view looks (its tilt, the see-through walls, the shadows, the colours), and which view a first visit shows | `src/simulator/ui/relief.ts`, `src/simulator/ui/relief-list.ts`, `DEFAULT_VIEW` in `src/simulator/ui/SimulatorApp.tsx` — see the table in "The 3D view (tilted relief)" above |
 | The measurements of the robot | `src/simulator/core/robot.ts` |
 | The text on the cards that lead to the simulators, the names and the ages of the two categories | `content/seasons.ts` |
 
@@ -1295,6 +1413,8 @@ The simulator is a training tool, not a copy of the real field:
   show the way.
 - **Only the two centre lines can be followed** with the line sensor — the ones that run from
   the Fire Station to the upper and the lower safe zone.
+- **The 3D view is a drawing, not a model of the field.** Its own limits are listed at the end of
+  "The 3D view (tilted relief)" above.
 
 ---
 

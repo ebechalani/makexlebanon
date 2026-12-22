@@ -13,8 +13,8 @@
  * This file holds what is plain arithmetic in that view: its numbers, where the mat sits, the way
  * to the screen and back, the things that stand on the field as boxes with a height ("solids"),
  * the order in which they must be painted, their shadows and side faces, and the pointer (is it
- * on the robot, where does a drag put the robot). No canvas is used here, so all of it is tested
- * under Node. relief-list.ts turns one moment of a match into the list of what is painted.
+ * on the picture of the robot). No canvas is used here, so all of it is tested under Node.
+ * relief-list.ts turns one moment of a match into the list of what is painted.
  *
  * No height is written down here: every height is read from the world the engine already has
  * (FixedWall.h, Body.z and h, RobotConfig.chassisHeight, the live height of the claw,
@@ -689,24 +689,4 @@ export function reliefRobotHit(config: RobotConfig, pose: Pose, view: ReliefView
   const floor = reliefToMat(view, cssX, cssY, 0);
   const top = reliefToMat(view, cssX, cssY, config.chassisHeight);
   return segmentMeetsBox(floor, top, robotHull(config, pose), tolerance);
-}
-
-/**
- * Dragging the robot, first half - when the pointer goes down on the robot: how far the robot's
- * position (the middle of its axle, on the floor) is from the floor point under the pointer.
- *
- * A pointer on the robot's top is not over the robot's position: the pixel in the middle of the
- * top means a floor point about 52 mm further up the mat. A drag that put the robot at the floor
- * point under the pointer would make it jump by that much at the first move. So the distance is
- * kept ...
- */
-export function reliefGrabOffset(view: ReliefView, pose: Pick<Pose, 'x' | 'y'>, cssX: number, cssY: number): Vec2 {
-  const floor = reliefToMat(view, cssX, cssY, 0);
-  return { x: pose.x - floor.x, y: pose.y - floor.y };
-}
-
-/** ... and, second half - while the pointer moves: the robot's position is the floor point under the pointer plus that distance. */
-export function reliefDragTo(view: ReliefView, offset: Vec2, cssX: number, cssY: number): Vec2 {
-  const floor = reliefToMat(view, cssX, cssY, 0);
-  return { x: floor.x + offset.x, y: floor.y + offset.y };
 }

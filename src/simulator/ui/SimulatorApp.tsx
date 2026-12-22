@@ -241,6 +241,9 @@ const DEFAULT_OPEN: Record<SectionId, boolean> = {
  * above, as it always was; true = tilted, the "3D view" (./relief.ts). This line is the one place
  * where the view of a student who never pressed the view button is chosen. (What a student
  * chooses is remembered with the other choices of the stage: readSettings below.)
+ *
+ * The README says which of the two it is, in "The 3D view (tilted relief)": its sentence
+ * "A first visit shows ..." has to change with this line (relief.test.ts compares the two).
  */
 export const DEFAULT_VIEW: StageOptions = { overlays: false, sensors: true, trail: true, relief: false };
 

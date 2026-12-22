@@ -24,7 +24,8 @@
  *
  * The view of a first visit is one constant, DEFAULT_VIEW.relief in SimulatorApp.tsx. Whatever
  * depends on it here is worked out from that constant: when the owner changes the line, these
- * tests follow.
+ * tests follow. (The README says which view comes first: its sentence has to change with the
+ * line, and relief.test.ts compares the two.)
  *
  * A stand-in document has no layout and no real canvas: that the picture follows the finger in a
  * live page is held here by numbers only.
@@ -47,7 +48,7 @@ import { fireChiefGame } from '../fire-chief/game';
 import { fireRescueGame } from '../fire-rescue/game';
 import { lockerRoomGame } from '../locker-room/game';
 import { warehouseSortGame } from '../warehouse-sort/game';
-import { fitRelief, floorMatrix, project, reliefDragTo, reliefGrabOffset, reliefRobotHit, reliefToMat, type ReliefView } from './relief';
+import { fitRelief, floorMatrix, project, reliefRobotHit, reliefToMat, type ReliefView } from './relief';
 import { drawStageRelief } from './relief-paint';
 import { MatPainter, STAGE_MARGIN, drawStage, fitView, robotHit, robotHull, viewToMat, type StageOptions, type StagePainters, type StageScene, type StageView } from './render';
 import { EMPTY_RULER, addRulerPoint, type Ruler } from './ruler';
@@ -668,17 +669,16 @@ test('the pointer in the tilted view: a press on the picture of the robot - its 
           const moved = stage.placed[1][0];
           near(moved.x, pose.x + 37 / view.scale, `${what}: x`);
           near(moved.y, pose.y - 21 / (view.scale * view.depth), `${what}: y`);
-          // ... which is the rule of the view, written down in relief.ts
-          const rule = reliefDragTo(view, reliefGrabOffset(view, pose, pixel.x, pixel.y), to.x, to.y);
-          near(moved.x, rule.x, what);
-          near(moved.y, rule.y, what);
+          // ... so the robot is as far from the floor point under the pointer as it was at the press
+          const under = reliefToMat(view, to.x, to.y);
+          near(moved.x - under.x, pose.x - floor.x, what);
+          near(moved.y - under.y, pose.y - floor.y, what);
           await stage.mouse('pointerup', to);
           assert.equal(stage.placed.length, 3, what);
           assert.deepEqual(stage.placed[2], [moved, 'end'], `${what}: let go where it was dragged to`);
           assert.equal(stage.canvas.style.cursor, 'grab', what);
           // a robot taken by its place on the floor is put exactly at the point of the floor under the pointer
           if (name === 'its place on the floor') {
-            const under = reliefToMat(view, to.x, to.y);
             near(moved.x, under.x, `${what}: the floor point under the pointer`);
             near(moved.y, under.y, `${what}: the floor point under the pointer`);
           }
