@@ -8,9 +8,11 @@
  *     kerb), see-through panes above 100 mm, the far outer wall solid, the robot with its wheels,
  *     its lid and its arm, the outline of the claw last, the dashed mark under a lifted thing, the
  *     Team Box as glass, the flame on the fire;
- *   - what must stay readable: the distance of the ultrasonic sensor is written last, the letter
- *     on a thing in the claw is written after an outline that would strike it through, and the
- *     dots of the line sensor do not lie across a thing in the claw that is in front of the robot;
+ *   - what must stay readable: the distance of the ultrasonic sensor is written after the solids,
+ *     the outlines and the names; the letter on a thing in the claw is written after an outline
+ *     that would strike it through - unless something stands in front of the letter: then it
+ *     stays with its thing, hidden as the top it is written on -; and the dots of the line sensor
+ *     do not lie across a thing in the claw that is in front of the robot;
  *   - the names of the zones are not placed by the list: it carries what the painter needs, and
  *     zoneNamePlaces places them once the width of a text is known.
  *
@@ -59,7 +61,7 @@ import {
   type ReliefView,
   type Solid,
 } from './relief';
-import { RELIEF_LAYERS, bodyInk, reliefList, textPlace, zoneNamePlaces, type FlatItem, type ReliefItem, type ReliefList, type TextItem, type ZoneNamesItem } from './relief-list';
+import { RELIEF_LAYERS, bodyInk, reliefList, struck, textPlace, zoneNamePlaces, type FlatItem, type ReliefItem, type ReliefList, type TextItem, type ZoneNamesItem } from './relief-list';
 import { FIRE_KIND, MatPainter, STAGE_MARGIN, TABLE_COLOR, beamOf, drawBody, fitView, liftFraction, placeZoneLabels, propBox, ridersOfHeld, type StageOptions, type StageScene, type StageSim } from './render';
 import { Trail } from './trail';
 
@@ -1140,6 +1142,491 @@ test('the letter on a thing in the claw is written after the outlines where one 
   }
   for (const id of ['token:A', 'person:green']) assert.ok(!(overAt.get(id) ?? []).some((degrees) => degrees === 0 || degrees === 180), id);
   assert.equal(overAt.get('cube:5'), undefined);
+});
+
+test('struck(): the room of a letter is 0.7 of its font size wide for each letter and 0.8 high, and a line reaches half its width to each side', () => {
+  // letters 10 pixels high, written at (100, 60): one letter takes 7 x 8 pixels, two take 14 x 8
+  const one = { text: 'B', x: 100, y: 60, size: 10 };
+  const two = { text: '10', x: 100, y: 60, size: 10 };
+  /** a line from left to right at row y, and one from top to bottom in column x (`width` pixels wide) */
+  const across = (y: number, width?: number) => [{ pts: [{ x: 80, y }, { x: 120, y }], width }];
+  const down = (x: number, width?: number) => [{ pts: [{ x, y: 40 }, { x, y: 80 }], width }];
+  const e = 0.001;
+  const table: Array<[what: string, label: typeof one, lines: Array<{ pts: Vec2[]; width?: number }>, through: boolean]> = [
+    ['one letter, a thin line just under its upper edge', one, across(56 + e), true],
+    ['one letter, a thin line just over its upper edge', one, across(56 - e), false],
+    ['one letter, a thin line just over its lower edge', one, across(64 - e), true],
+    ['one letter, a thin line just under its lower edge', one, across(64 + e), false],
+    ['one letter, a thin line just inside its right edge', one, down(103.5 - e), true],
+    ['one letter, a thin line just outside its right edge', one, down(103.5 + e), false],
+    ['one letter, a thin line just inside its left edge', one, down(96.5 + e), true],
+    ['one letter, a thin line just outside its left edge', one, down(96.5 - e), false],
+    // two letters are twice as wide and no higher
+    ['two letters, a thin line just inside the right edge', two, down(107 - e), true],
+    ['two letters, a thin line just outside the right edge', two, down(107 + e), false],
+    ['two letters, a thin line just inside the left edge', two, down(93 + e), true],
+    ['two letters, a thin line just outside the left edge', two, down(93 - e), false],
+    ['two letters, a thin line just under the upper edge', two, across(56 + e), true],
+    ['two letters, a thin line just over the upper edge', two, across(56 - e), false],
+    ['two letters, a thin line just under the lower edge', two, across(64 + e), false],
+    // a line 2.4 pixels wide reaches 1.2 pixels to each side: its half width alone brings it to the room
+    ['one letter, a thick line whose edge just reaches the upper edge', one, across(56 - 1.2 + e, 2.4), true],
+    ['one letter, a thick line whose edge just misses the upper edge', one, across(56 - 1.2 - e, 2.4), false],
+    ['one letter, a thick line whose edge just reaches the right edge', one, down(103.5 + 1.2 - e, 2.4), true],
+    ['one letter, a thick line whose edge just misses the right edge', one, down(103.5 + 1.2 + e, 2.4), false],
+    ['two letters, a thick line whose edge just reaches the left edge', two, down(93 - 1.2 + e, 2.4), true],
+    ['two letters, a thick line whose edge just misses the left edge', two, down(93 - 1.2 - e, 2.4), false],
+    // a line is as long as it is drawn: one that ends before the room does not run through it
+    ['one letter, a line that ends just before the room', one, [{ pts: [{ x: 80, y: 60 }, { x: 96.5 - e, y: 60 }] }], false],
+    ['one letter, a line that ends just inside the room', one, [{ pts: [{ x: 80, y: 60 }, { x: 96.5 + e, y: 60 }] }], true],
+    // an outline is closed: the edge from its last corner back to its first counts
+    ['one letter, an outline round the room that touches it nowhere', one, [{ pts: [{ x: 90, y: 50 }, { x: 110, y: 50 }, { x: 110, y: 70 }, { x: 90, y: 70 }] }], false],
+    ['one letter, an outline whose closing edge runs through the room', one, [{ pts: [{ x: 90, y: 60 }, { x: 90, y: 40 }, { x: 110, y: 40 }, { x: 110, y: 60 }] }], true],
+    ['one letter, two lines of which the second runs through', one, [...across(20), ...down(100)], true],
+    ['one letter, no line at all', one, [], false],
+  ];
+  for (const [what, label, lines, through] of table) assert.equal(struck(label, lines), through, what);
+});
+
+// ---- a thing in front of the letter
+
+/** One step of a route: drive so many mm (backwards: negative), turn so many degrees (clockwise), bring the claw to a height above the mat (mm), open or close it. */
+type Step = [what: 'drive' | 'slowly' | 'turn' | 'lift' | 'up' | 'down' | 'open' | 'close', n?: number];
+
+const route = (...steps: Step[]): Script =>
+  function* (io) {
+    const g = io.config.gripper;
+    for (const [what, n = 0] of steps) {
+      if (what === 'drive') yield* drive(io, n);
+      else if (what === 'slowly') yield* drive(io, n, 40);
+      else if (what === 'turn') yield* turn(io, n);
+      else if (what === 'lift') yield* lift(io, n);
+      else if (what === 'up') yield* lift(io, g.liftUpHeight);
+      else if (what === 'down') yield* lift(io, g.liftDownHeight);
+      else yield* claw(io, what === 'close');
+    }
+  };
+
+/** Open the claw, rise to a thing that stands `z` mm above the mat, go `ahead` mm to it, close, and lift it as high as the arm goes. */
+const grab = (ahead: number, z: number): Script =>
+  function* (io) {
+    yield* claw(io, false);
+    if (z > 0) yield* lift(io, z + 3);
+    yield* drive(io, ahead, 40);
+    yield* claw(io, true);
+    yield* lift(io, io.config.gripper.liftUpHeight);
+  };
+
+/** One script after the other. */
+const inTurn = (...parts: Script[]): Script =>
+  function* (io) {
+    for (const part of parts) yield* part(io);
+  };
+
+/** A script in parts: `played()` says how many of them are done, so that a match can be looked at between two parts. */
+function inParts(...parts: Script[]): { play: Script; played(): number } {
+  let played = 0;
+  return {
+    play: function* (io) {
+      for (const part of parts) {
+        yield* part(io);
+        played++;
+        yield;
+      }
+    },
+    played: () => played,
+  };
+}
+
+/** Logistique: how far the robot drives from its start pose to the south stack (cube 5 with cube 10 on it). */
+const TO_SOUTH_STACK = 1123.5 - 652 - GRIP_FORWARD;
+/**
+ * Logistique: a stack of three is built at (150, 944), and the last cube of the south stack is
+ * carried to right behind it - 58 mm further up the mat -, the robot facing west, the claw up.
+ */
+const BEHIND_THREE: Script = inTurn(
+  // cube 10, the top of the south stack, is put down at (150, 944)
+  grab(TO_SOUTH_STACK, 50),
+  route(['drive', -150], ['turn', -90], ['drive', 308], ['down'], ['open'], ['drive', -58], ['up']),
+  // the west stack - cube 2 with cube 7 on it - is taken and set down on cube 10
+  route(['turn', 90], ['drive', 342], ['turn', 90], ['down'], ['slowly', 58], ['close'], ['up'], ['drive', -100]),
+  route(['turn', 90], ['drive', 342], ['turn', 90], ['slowly', 16], ['lift', 53], ['open'], ['drive', -100], ['up']),
+  // cube 5, alone now, is taken from the south and carried to (150, 886)
+  route(['turn', 90], ['drive', 94], ['turn', 90], ['drive', 208], ['turn', -90], ['down'], ['slowly', 56], ['close'], ['up']),
+  route(['drive', -56], ['turn', 180], ['drive', 36], ['turn', 90], ['drive', 308]),
+);
+/** Logistique: cube 10, the top of the south stack, is carried round to right behind the east stack of two (cubes 4 and 9), the robot facing west, the claw up. */
+const BEHIND_TWO: Script = inTurn(grab(TO_SOUTH_STACK, 50), route(['drive', -150], ['turn', 90], ['drive', 250], ['turn', -90], ['drive', 400], ['turn', -90], ['drive', 53]));
+/** Fire Rescue: where the robot stands to take the green person from the west (as in Junior, above). */
+const BY_GREEN_PERSON: Pose = { x: 1050.1 - GRIP_FORWARD - 40, y: 1134.7, heading: Math.PI / 2 };
+/**
+ * Fire Rescue, from BY_GREEN_PERSON: the green person is put on rescue tower RR, the yellow bucket
+ * is taken off tower W4 and carried to right behind tower RR - 64 mm further up the mat, a
+ * millimetre clear of it -, the robot facing west, the claw up.
+ */
+const BEHIND_TOWER: Script = inTurn(
+  grab(40, 0),
+  route(['drive', -40], ['turn', -90], ['drive', 34.5], ['turn', -90], ['drive', 46.1], ['lift', 55], ['open'], ['drive', -100], ['up']),
+  route(['drive', -105.9], ['turn', 90], ['drive', 273.3], ['turn', -90]),
+  grab(60, 50),
+  route(['drive', -60], ['turn', -90], ['drive', 209.3], ['turn', 90], ['drive', 205.9]),
+);
+
+/** Is a point inside a closed outline? (The edges a ray to the right crosses are counted: any outline, also one that bulges inwards.) */
+function isInside(p: Vec2, outline: Vec2[]): boolean {
+  let inside = false;
+  outline.forEach((a, i) => {
+    const b = outline[(i + 1) % outline.length];
+    if (a.y > p.y !== b.y > p.y && p.x < a.x + ((p.y - a.y) / (b.y - a.y)) * (b.x - a.x)) inside = !inside;
+  });
+  return inside;
+}
+
+/** Do the straight lines a-b and c-d cross? */
+function cross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
+  const side = (p: Vec2, q: Vec2, r: Vec2): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
+/**
+ * Do two closed outlines on the screen meet? Asked in another way than relief-list.ts asks it:
+ * a corner of one lies inside the other, or two of their edges cross.
+ */
+function outlinesMeet(a: Vec2[], b: Vec2[]): boolean {
+  return a.some((p) => isInside(p, b)) || b.some((p) => isInside(p, a)) || a.some((p, i) => b.some((q, j) => cross(p, a[(i + 1) % a.length], q, b[(j + 1) % b.length])));
+}
+
+/** The room a letter takes on the screen - 0.7 of its font size wide for each letter, 0.8 high -, `grow` pixels larger all round. */
+function roomOf(letter: TextItem, grow = 0): Vec2[] {
+  const wide = (letter.text.length * letter.size * 0.7) / 2 + grow;
+  const high = (letter.size * 0.8) / 2 + grow;
+  return [{ x: letter.x - wide, y: letter.y - high }, { x: letter.x + wide, y: letter.y - high }, { x: letter.x + wide, y: letter.y + high }, { x: letter.x - wide, y: letter.y + high }];
+}
+
+/** The lines of the layer 'outlines': of what the claw holds, and of its two fingers. */
+const outlinesOf = (list: Listed): Array<Extract<ReliefItem, { kind: 'poly' }>> => list.items.filter((item) => item.layer === 'outlines' && item.kind === 'poly').map(poly);
+
+/**
+ * The solids that stand in front of a room on the picture of the game element `id`: those the
+ * list paints after that element, and of which it paints a face or a top that meets the room.
+ * The fingers and what the claw carries are not looked at. (What the list really paints is asked,
+ * item by item - not the outline relief-list.ts works with.)
+ */
+function inFrontOf(list: Listed, id: string, room: Vec2[]): string[] {
+  const carried = carriedBy(list.scene.sim);
+  const mine = list.at(`body:${id}/lid`);
+  return solidsOf(list.scene.sim, list.view)
+    .filter((s) => s.what.type !== 'finger' && !(s.what.type === 'body' && carried.includes(s.what.body.id)))
+    .filter((s) => list.keys.findIndex((key) => belongsTo(key, s.key)) > mine)
+    .filter((s) => list.items.some((item) => item.kind === 'poly' && item.layer === 'solids' && belongsTo(item.key, s.key) && outlinesMeet(item.pts, room)))
+    .map((s) => s.key);
+}
+
+/** The letter of the carried thing `id` stays with its thing: written right after its top, among the solids, before everything of the solids `front`. */
+function staysBehind(list: Listed, id: string, front: string[], where: string): void {
+  const key = `body:${id}`;
+  assert.ok(list.has(`${key}/label`) && !list.has(`${key}/label-over`), `${where}: the letter of ${id} is written with its thing`);
+  const letter = text(list.item(`${key}/label`));
+  assert.equal(letter.layer, 'solids', where);
+  assert.equal(list.at(letter.key), list.at(`${key}/top`) + 1, `${where}: right after the top of its thing`);
+  // (an outline does run through it: without the thing in front it would be written after the outlines)
+  assert.ok(struck(letter, outlinesOf(list)), `${where}: an outline runs through the letter of ${id}`);
+  assert.deepEqual(inFrontOf(list, id, roomOf(letter)), front, `${where}: what stands in front of the letter of ${id}`);
+  for (const solid of front) {
+    assert.ok(list.at(letter.key) < list.keys.findIndex((k) => belongsTo(k, solid)), `${where}: the letter comes before ${solid}`);
+  }
+}
+
+/** The letter of the carried thing `id` is written after the outlines: nothing stands in front of it. */
+function isLifted(list: Listed, id: string, where: string): void {
+  const key = `body:${id}`;
+  assert.ok(list.has(`${key}/label-over`) && !list.has(`${key}/label`), `${where}: the letter of ${id} is written after the outlines`);
+  const letter = text(list.item(`${key}/label-over`));
+  assert.equal(letter.layer, 'outlines', where);
+  assert.ok(list.at(letter.key) > Math.max(...outlinesOf(list).map((line) => list.at(line.key))), where);
+  assert.ok(struck(letter, outlinesOf(list)), where);
+  assert.deepEqual(inFrontOf(list, id, roomOf(letter)), [], where);
+}
+
+/** The same moment without these game elements. */
+const without = (sim: Simulation<unknown>, ...ids: string[]): StageSim => changed(sim, { bodies: sim.world.bodies.filter((body) => !ids.includes(body.id)) });
+
+const STAGES = [320, 500, 900];
+
+test('Logistique, a cube held low right behind a stack: its number stays with the cube, under the stack - and is written after the outlines once the stack is gone or the cube is lifted clear', () => {
+  // ---- behind a stack of three
+  const three = inParts(inTurn(BEHIND_THREE, route(['down'])), route(['lift', 25]), route(['up']));
+  const match = matchOn(LOGISTIQUE, three.play);
+  match.until(() => three.played() === 1);
+  const { sim } = match;
+  const where = (id: string): { x: number; y: number; z: number } => {
+    const body = sim.world.bodies.find((b) => b.id === id) as Body;
+    return { x: Math.round(body.x), y: Math.round(body.y), z: Math.round(body.z) };
+  };
+  assert.equal(sim.world.robot.gripper.holding, 'cube:5');
+  assert.deepEqual([where('cube:10'), where('cube:2'), where('cube:7')], [{ x: 150, y: 944, z: 0 }, { x: 150, y: 944, z: 50 }, { x: 150, y: 944, z: 100 }]);
+  assert.deepEqual(where('cube:5'), { x: 150, y: 886, z: 0 });
+  for (const size of STAGES) {
+    // the middle cube and the top cube of the stack stand in front of the 5; written after everything, the 5 was on the 7 of the top cube
+    staysBehind(listOf(sim, LOGISTIQUE.margin, { size }), 'cube:5', ['body:cube:2', 'body:cube:7'], `behind three, ${size}px`);
+    staysBehind(listOf(sim, LOGISTIQUE.margin, { size, options: ALL_OFF }), 'cube:5', ['body:cube:2', 'body:cube:7'], `behind three, ${size}px, plain`);
+    // the same pose with the stack taken away: nothing is in front, and an outline of the claw runs through the 5
+    isLifted(listOf(without(sim, 'cube:10', 'cube:2', 'cube:7'), LOGISTIQUE.margin, { size }), 'cube:5', `the stack of three taken away, ${size}px`);
+    // ... and with only its top cube taken away: the middle cube still stands in front
+    staysBehind(listOf(without(sim, 'cube:7'), LOGISTIQUE.margin, { size }), 'cube:5', ['body:cube:2'], `two of the three, ${size}px`);
+  }
+
+  // ---- the claw 20 mm higher: the room of the 5 now lies wholly inside the top of cube 7 - no edge of that cube crosses it
+  match.until(() => three.played() === 2);
+  assert.equal(where('cube:5').z, 20);
+  for (const size of STAGES) {
+    const list = listOf(sim, LOGISTIQUE.margin, { size });
+    staysBehind(list, 'cube:5', ['body:cube:7'], `inside the top cube, ${size}px`);
+    const room = roomOf(text(list.item('body:cube:5/label')), 0.01);
+    const lid = poly(list.item('body:cube:7/lid')).pts;
+    assert.ok(room.every((corner) => isInside(corner, lid)), `${size}px: every corner of the room is on the top of cube 7`);
+    assert.ok(!room.some((p, i) => lid.some((q, j) => cross(p, room[(i + 1) % 4], q, lid[(j + 1) % lid.length]))), `${size}px: no edge of that top crosses the room`);
+  }
+
+  // ---- the claw up: the 5 is seen over the stack, and written after the outlines again
+  match.until(() => three.played() === 3);
+  assert.equal(where('cube:5').z, 70);
+  for (const size of STAGES) isLifted(listOf(sim, LOGISTIQUE.margin, { size }), 'cube:5', `over the stack of three, ${size}px`);
+
+  // ---- behind a stack of two: the 10 was written on the top of cube 9
+  const two = inParts(inTurn(BEHIND_TWO, route(['down'])), route(['up']));
+  const second = matchOn(LOGISTIQUE, two.play);
+  second.until(() => two.played() === 1);
+  assert.equal(second.sim.world.robot.gripper.holding, 'cube:10');
+  for (const size of STAGES) {
+    staysBehind(listOf(second.sim, LOGISTIQUE.margin, { size }), 'cube:10', ['body:cube:9'], `behind two, ${size}px`);
+    isLifted(listOf(without(second.sim, 'cube:4', 'cube:9'), LOGISTIQUE.margin, { size }), 'cube:10', `the stack of two taken away, ${size}px`);
+  }
+  second.until(() => two.played() === 2);
+  for (const size of STAGES) isLifted(listOf(second.sim, LOGISTIQUE.margin, { size }), 'cube:10', `over the stack of two, ${size}px`);
+});
+
+test('Fire Rescue, a bucket held low right behind a tower with a person on it: its letter stays with the bucket, under the person', () => {
+  const parts = inParts(inTurn(BEHIND_TOWER, route(['down'])), route(['up']));
+  const match = matchOn(FIRE_RESCUE, parts.play, BY_GREEN_PERSON);
+  match.until(() => parts.played() === 1);
+  const { sim } = match;
+  const person = sim.world.bodies.find((b) => b.id === 'person:green') as Body;
+  const bucket = sim.world.bodies.find((b) => b.id === 'bucket:yellow') as Body;
+  const tower = sim.world.bodies.find((b) => b.id === 'tower:RR') as Body;
+  assert.equal(sim.world.robot.gripper.holding, 'bucket:yellow');
+  assert.deepEqual([person.restingOn, person.z, tower.x, tower.y], ['tower:RR', 50, tower.home.x, tower.home.y], 'the person stands on the tower, and the tower was not pushed');
+  assert.ok(Math.abs(bucket.x - tower.x) < 0.5 && Math.abs(tower.y - bucket.y - 64) < 0.5 && bucket.z < 5, `the bucket is at (${bucket.x}, ${bucket.y}), ${bucket.z} mm up`);
+  // (on a stage of 640 pixels and more the outline of the finger no longer reaches the small letter of a bucket: nothing to decide there)
+  for (const size of [320, 390, 500]) {
+    staysBehind(listOf(sim, FIRE_RESCUE.margin, { size }), 'bucket:yellow', ['body:person:green'], `behind the tower, ${size}px`);
+    // the tower alone is too low to stand in front of the letter
+    isLifted(listOf(without(sim, 'person:green'), FIRE_RESCUE.margin, { size }), 'bucket:yellow', `the person taken away, ${size}px`);
+  }
+  // the claw up: the letter is seen over the person (the claw up, the outline of the finger reaches the letter on a stage of up to 390 pixels)
+  match.until(() => parts.played() === 2);
+  for (const size of [320, 390]) isLifted(listOf(sim, FIRE_RESCUE.margin, { size }), 'bucket:yellow', `over the tower, ${size}px`);
+});
+
+test('what counts as standing in front of the letter, in made-up worlds: a thing smaller than the letter does, a wall does, a finger of the claw does not', () => {
+  // Logistique, cube 5 held up right behind the stack of three: its 5 is written after the outlines (the test above)
+  const parts = inParts(BEHIND_THREE, route(['down']));
+  const match = matchOn(LOGISTIQUE, parts.play);
+  match.until(() => parts.played() === 1);
+  const { sim } = match;
+  const cube = sim.world.bodies.find((b) => b.id === 'cube:5') as Body;
+  for (const size of STAGES) {
+    const list = listOf(sim, LOGISTIQUE.margin, { size });
+    isLifted(list, 'cube:5', `${size}px`);
+    // ---- a crumb of 3 mm in the air, 35 mm nearer to the viewer, drawn right on the middle of the 5: its whole picture lies inside the room of the letter
+    const letter = text(list.item('body:cube:5/label-over'));
+    const y = cube.y + 35;
+    const z = (list.view.depth * y - (letter.y - list.view.originY) / list.view.scale) / list.view.rise;
+    const crumb: Body = { ...cube, id: 'crumb', label: '', x: reliefToMat(list.view, letter.x, letter.y, z).x, y, z: z - 1.5, w: 3, l: 3, h: 3, held: false, restingOn: null };
+    const withCrumb = listOf(changed(sim, { bodies: [...sim.world.bodies, crumb] }), LOGISTIQUE.margin, { size });
+    staysBehind(withCrumb, 'cube:5', ['body:crumb'], `a crumb in front, ${size}px`);
+    const room = roomOf(letter);
+    for (const item of withCrumb.items) {
+      if (item.kind === 'poly' && belongsTo(item.key, 'body:crumb')) assert.ok(item.pts.every((p) => isInside(p, room)), `${size}px: ${item.key} lies inside the room of the letter`);
+    }
+  }
+
+  // ---- the cube held low, and a made-up wall where the stack stood: a solid one of 100 mm, and a see-through pane of 150 mm
+  match.until(() => parts.played() === 2);
+  for (const size of STAGES) {
+    for (const h of [100, 150]) {
+      const wall: FixedWall = { id: 'made-up', label: '', x: 150, y: 944, angle: 0, w: 50, l: 50, h, fill: '#c9a26b' };
+      const world = changed(sim, { bodies: sim.world.bodies.filter((b) => !['cube:10', 'cube:2', 'cube:7'].includes(b.id)), walls: [...(sim.world.walls ?? []), wall] });
+      staysBehind(listOf(world, LOGISTIQUE.margin, { size }), 'cube:5', ['wall:made-up'], `a wall of ${h} mm in front, ${size}px`);
+    }
+  }
+
+  // ---- Warehouse Sort, the cube held side-on; made flat and put low between the raised fingers,
+  // the picture of the nearer finger covers its letter. The finger is no thing in front: the
+  // letter is written after the outlines all the same.
+  const f = field(warehouseSortGame);
+  const played = playedMatch(f).sim;
+  const side = turnedTo(played, Math.PI / 2);
+  const flattened = (b: Body): Body => (b.id === 'cube:W3' ? { ...b, z: 60, h: 1 } : b);
+  for (const size of STAGES) {
+    const list = listOf({ ...side, world: { ...side.world, bodies: side.world.bodies.map(flattened) } }, f.margin, { size });
+    const where = `a flat thing between the fingers, ${size}px`;
+    isLifted(list, 'cube:W3', where);
+    // the finger that is painted after the thing does cover the room of its letter
+    const room = roomOf(text(list.item('body:cube:W3/label-over')));
+    const after = ['left', 'right'].filter((name) => list.at(`robot:finger-${name}/top`) > list.at('body:cube:W3/lid'));
+    assert.equal(after.length, 1, where);
+    assert.ok(list.items.some((item) => item.kind === 'poly' && item.layer === 'solids' && belongsTo(item.key, `robot:finger-${after[0]}`) && outlinesMeet(item.pts, room)), `${where}: the picture of the ${after[0]} finger meets the room of the letter`);
+  }
+});
+
+test('the body of the robot counts as a thing in front of the letter, and so does a box that stands on it', () => {
+  const degrees = (n: number): number => (n * Math.PI) / 180;
+  // ---- Logistique, cube 10 held low: the robot is turned on the spot until the cube is on its far side,
+  // a little to the left or to the right. The body of the robot, 90 mm high, then covers a part of the 10,
+  // and the outline of a finger runs through it (only on a small stage is that line wide enough to reach it)
+  const low = inParts(inTurn(grab(TO_SOUTH_STACK, 50), route(['drive', -150], ['down'])));
+  const match = matchOn(LOGISTIQUE, low.play);
+  match.until(() => low.played() === 1);
+  assert.equal(match.sim.world.robot.gripper.holding, 'cube:10');
+  for (const [size, turns] of [[320, [-26, -25, -24, -23, 23, 24, 25, 26]], [390, [-25, -24, 24, 25]]] as Array<[number, number[]]>) {
+    for (const turn of turns) {
+      staysBehind(listOf(turnedTo(match.sim, degrees(turn)), LOGISTIQUE.margin, { size }), 'cube:10', ['robot:chassis'], `the robot faces ${turn} degrees off straight up the mat, ${size}px`);
+      // the same robot turned round, the cube on its near side: nothing is in front
+      const near = listOf(turnedTo(match.sim, degrees(turn + 180)), LOGISTIQUE.margin, { size });
+      assert.deepEqual(inFrontOf(near, 'cube:10', roomOf(letterOf(near, 'cube:10'))), [], `${turn + 180} degrees, ${size}px`);
+      assert.equal(near.has('body:cube:10/label-over'), struck(letterOf(near, 'cube:10'), outlinesOf(near)), `${turn + 180} degrees, ${size}px`);
+    }
+  }
+
+  // ---- Locker Room, the token of zone A held low on the far side of the robot. The Team Box on the robot,
+  // 80 mm high, does not reach up to the letter of the token: the letter is written after the outlines.
+  // A made-up box of 150 mm or more does reach it: the letter stays with the token, under the box.
+  const token = inParts(inTurn(grab(40, 0), route(['drive', -50], ['turn', 90], ['drive', 170], ['turn', 90], ['drive', 90], ['down'])));
+  const second = matchOn(LOCKER_ROOM, token.play, BY_TOKEN_A);
+  second.until(() => token.played() === 1);
+  assert.equal(second.sim.world.robot.gripper.holding, 'token:A');
+  assert.deepEqual((second.sim.world.props ?? []).map((prop) => [prop.id, prop.h]), [[PROP_TEAM_BOX, 80]]);
+  for (const size of STAGES) {
+    for (const turn of [-34, -32, 32, 34]) {
+      const turned = turnedTo(second.sim, degrees(turn));
+      const where = `the robot faces ${turn} degrees off straight up the mat, ${size}px`;
+      isLifted(listOf(turned, LOCKER_ROOM.margin, { size }), 'token:A', `the Team Box as it is, ${where}`);
+      // (under a box of 250 mm the letter lies behind a side of the box, far below its top)
+      for (const h of [150, 250]) {
+        const tall = { ...turned, world: { ...turned.world, props: (turned.world.props ?? []).map((prop) => ({ ...prop, h })) } };
+        staysBehind(listOf(tall, LOCKER_ROOM.margin, { size }), 'token:A', ['prop:team-box'], `a box of ${h} mm, ${where}`);
+      }
+    }
+  }
+});
+
+/** A walk of the sweep below: a match that is looked at every few ticks while the claw holds something. */
+interface Walk {
+  name: string;
+  f: Field;
+  from?: Pose;
+  play: Script;
+}
+
+/** The claw at four heights, and at each of them the robot turns once round on the spot, in steps of 45 degrees. */
+const round: Script = function* (io) {
+  const g = io.config.gripper;
+  for (const height of [g.liftDownHeight, 30, 55, g.liftUpHeight]) {
+    yield* lift(io, height);
+    for (let k = 0; k < 8; k++) yield* turn(io, 45);
+  }
+};
+
+/** Locker Room: where the robot stands to take the token of zone A from the south (as in FIELDS). */
+const BY_TOKEN_A = southOf(130.835, 776.325, 40);
+
+const WALKS: Walk[] = [
+  // ---- in every game with a claw: a thing is taken to a free place, and the robot turns round with the claw at four heights
+  { name: 'Fire Rescue, round with a bucket', f: FIRE_RESCUE, from: FIRE_RESCUE.from, play: inTurn(grab(60, 50), route(['drive', -70], ['turn', 90], ['drive', 204]), round) },
+  { name: 'Fire Rescue Junior, round with a person', f: field(fireRescueJuniorGame), from: BY_GREEN_PERSON, play: inTurn(grab(40, 0), route(['drive', -80], ['turn', -45], ['drive', 300]), round) },
+  { name: 'Fire Fighter, round with a cube', f: field(fireFighterGame), from: field(fireFighterGame).from, play: inTurn(grab(30, 0), route(['drive', -60]), round) },
+  // (the token is turned round beside the stadium gate, a wall of 60 mm)
+  { name: 'Locker Room, round with a token', f: LOCKER_ROOM, from: BY_TOKEN_A, play: inTurn(grab(40, 0), route(['drive', -50], ['turn', 90], ['drive', 170], ['turn', 90], ['drive', 90]), round) },
+  { name: 'Warehouse Sort, round with a cube', f: field(warehouseSortGame), from: field(warehouseSortGame).from, play: inTurn(grab(40, 0), route(['drive', -90], ['turn', 90], ['drive', 250]), round) },
+  { name: 'Robot en fête, round with a cube', f: field(robotEnFeteGame), from: { x: 125.61 + GRIP_FORWARD + 40, y: 1105.335, heading: -Math.PI / 2 }, play: inTurn(grab(40, 0), route(['drive', -90], ['turn', 90], ['drive', 250]), round) },
+  { name: 'Logistique, round with a stack of two', f: LOGISTIQUE, play: inTurn(grab(TO_SOUTH_STACK, 0), route(['drive', -150]), round) },
+  { name: 'Logistique, round with one cube', f: LOGISTIQUE, play: inTurn(grab(TO_SOUTH_STACK, 50), route(['drive', -150]), round) },
+  // ---- near stacks, towers and walls, the claw going down and up
+  { name: 'Logistique, behind a stack of three', f: LOGISTIQUE, play: inTurn(BEHIND_THREE, route(['down'], ['lift', 25], ['lift', 45], ['up'])) },
+  { name: 'Logistique, behind a stack of two', f: LOGISTIQUE, play: inTurn(BEHIND_TWO, route(['down'], ['lift', 25], ['up'])) },
+  // (cube 10 right behind the frame at the near edge of the mat, a wall of 50 mm, the claw towards the viewer)
+  { name: 'Logistique, behind the frame of the mat', f: LOGISTIQUE, play: inTurn(grab(TO_SOUTH_STACK, 50), route(['drive', -150], ['turn', 180], ['drive', 86], ['down'], ['turn', 30], ['turn', -60], ['turn', 30], ['lift', 25], ['up'])) },
+  { name: 'Fire Rescue, behind a tower with a person on it', f: FIRE_RESCUE, from: BY_GREEN_PERSON, play: inTurn(BEHIND_TOWER, route(['down'], ['lift', 25], ['lift', 45], ['up'])) },
+  // (token A right behind the green team cube, the robot facing east)
+  { name: 'Locker Room, behind a team cube', f: LOCKER_ROOM, from: BY_TOKEN_A, play: inTurn(grab(40, 0), route(['drive', -50], ['turn', 90], ['drive', 170], ['turn', -90], ['drive', 306], ['turn', 90], ['drive', 179], ['down'], ['up'])) },
+  // (into the Scan Station with token A, facing the viewer; the robot waits there, and the referee shows the card in front of the claw)
+  { name: 'Locker Room, the card in front of the claw', f: LOCKER_ROOM, from: BY_TOKEN_A, play: inTurn(grab(40, 0), route(['drive', -141.7], ['turn', 90], ['drive', 977.2], ['turn', 90], ['down']), (io) => sleep(150)) },
+];
+
+test('over many moments of every game with a claw: a letter is written after the outlines only with nothing in front of it, and a letter with an outline through it stays with its thing only where something stands in front', (t) => {
+  /** per game: moments looked at, letters written after the outlines, letters that stay under a thing in front, letters no outline runs through */
+  const counts = new Map<string, { moments: number; lifted: number; behind: number; clear: number }>();
+  const inFront = new Map<string, number>();
+  let cards = 0;
+  let under = 0;
+  for (const walk of WALKS) {
+    const game = walk.f.game.id;
+    const count = counts.get(game) ?? { moments: 0, lifted: 0, behind: 0, clear: 0 };
+    counts.set(game, count);
+    const match = matchOn(walk.f, walk.play, walk.from);
+    match.until(match.played, (tick) => {
+      const { sim } = match;
+      const holding = sim.world.robot.gripper.holding;
+      if (tick % 9 !== 0 || holding === null) return;
+      count.moments++;
+      const carried = carriedBy(sim);
+      const riders = ridersOfHeld(sim.world.bodies, holding);
+      if ((sim.world.props ?? []).some((prop) => prop.id === PROP_CARD)) cards++;
+      for (const size of STAGES) {
+        const list = listOf(sim, walk.f.margin, { size });
+        const lines = outlinesOf(list);
+        for (const body of sim.world.bodies) {
+          if (!body.label || !carried.includes(body.id)) continue;
+          const where = `${walk.name}, tick ${tick}, ${size}px: the '${body.label}' of ${body.id}`;
+          const lifted = list.has(`body:${body.id}/label-over`);
+          assert.equal(list.has(`body:${body.id}/label`), !lifted, where);
+          const letter = letterOf(list, body.id);
+          // (a carried thing with another one standing on it: its letter is under that one, and stays there)
+          if (riders.some((rider) => rider.restingOn === body.id)) {
+            under++;
+            assert.ok(!lifted, `${where} is under what stands on it`);
+            continue;
+          }
+          if (lifted) {
+            count.lifted++;
+            assert.ok(struck(letter, lines), `${where} is written after the outlines, and none of them runs through it`);
+            // (the room a hundredth of a pixel smaller: a picture that only touches its edge is not in front of it)
+            assert.deepEqual(inFrontOf(list, body.id, roomOf(letter, -0.01)), [], `${where} is written after the outlines, on a thing that stands in front of it`);
+          } else if (struck(letter, lines)) {
+            count.behind++;
+            const front = inFrontOf(list, body.id, roomOf(letter, 0.01));
+            assert.ok(front.length > 0, `${where}: an outline runs through it, nothing stands in front of it, and it is not written after the outlines`);
+            for (const key of front) inFront.set(key, (inFront.get(key) ?? 0) + 1);
+          } else {
+            count.clear++;
+          }
+        }
+      }
+    });
+  }
+  const total = { moments: 0, lifted: 0, behind: 0, clear: 0 };
+  for (const [game, count] of counts) {
+    t.diagnostic(`${game}: ${count.moments} moments with a thing in the claw, on ${STAGES.length} stages each: ${count.lifted} letters written after the outlines, ${count.behind} left under a thing in front, ${count.clear} with no outline through them`);
+    for (const key of ['moments', 'lifted', 'behind', 'clear'] as const) total[key] += count[key];
+  }
+  t.diagnostic(`all games: ${total.moments} moments, ${total.lifted} letters written after the outlines, ${total.behind} left under a thing in front (${[...inFront].map(([key, n]) => `${key} ${n}`).join(', ')}), ${total.clear} with no outline through them; ${under} letters under a thing that stands on them; the referee's card is out in ${cards} moments`);
+  // every game with a claw was walked (Fire Fighter has no letters on its cubes)
+  assert.deepEqual([...counts.keys()].sort(), FIELDS.filter((f) => f !== FIRE_CHIEF).map((f) => f.game.id).sort());
+  for (const [game, count] of counts) assert.ok(count.moments >= 100, `${game}: ${count.moments} moments`);
+  // both groups are there: the sweep is not empty on either side
+  assert.ok(total.lifted > 0 && total.behind > 0, `${total.lifted} letters after the outlines, ${total.behind} left under a thing in front`);
+  assert.ok(cards > 0 && under > 0, `${cards} moments with the card, ${under} letters under a thing that stands on them`);
 });
 
 test('the dots of the line sensor are painted over the solids - but with the robot while a thing in its claw is painted after it', () => {

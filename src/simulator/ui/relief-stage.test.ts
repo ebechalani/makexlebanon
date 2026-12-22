@@ -15,7 +15,8 @@
  *     it, the robot follows the point of the floor under the pointer, and the wheel turns the robot
  *     whose picture is under it; seen from above, every one of these is the arithmetic it always was;
  *   - the view changes while the robot is held (the view button, the ruler): the robot does not
- *     jump, and follows the pointer in the view that is shown from then on;
+ *     jump, and follows the pointer in the view that is shown from then on - also when the view
+ *     changes right after the press, before the pointer has moved at all;
  *   - the name of the canvas for a screen reader, in both languages;
  *   - the button of the view on the mat: its two words and hints in both languages, its place and
  *     look beside the "Enlarge" button, that it is gone while the ruler is on and still there on
@@ -970,6 +971,67 @@ test('the view changes while the robot is held: it does not jump, it follows the
   }
   // (what this test is for: on the fields whose mat is moved down in the 3D view, the old distance would shift the robot by more than 20 mm)
   assert.ok(jumpsWithout >= 12, `${jumpsWithout} of ${FIELDS.length * SIZES.length * 2} drags would jump`);
+});
+
+test('the view changes right after the press, before the pointer has moved: the robot stays at the place of the press, and is let go there', async (t) => {
+  const dom = await standIn(t);
+  if (!dom) return;
+  const optionsOf = (relief: boolean): StageOptions => ({ overlays: false, sensors: true, trail: true, relief });
+  for (const field of FIELDS) {
+    for (const size of SIZES) {
+      for (const from of [false, true]) {
+        const what = `${field.name}, ${size.width} x ${size.height}, ${from ? 'from 3D to the view from above' : 'from above to 3D'}`;
+        const sim = simOf(field.game);
+        const pose = { ...sim.world.robot.pose };
+        const top = topViewOf(field, size);
+        const tilted = fitRelief(top, field.game.mat.height, sim);
+        const stage = await mount(dom, sim, size, { options: optionsOf(from), margin: field.margin });
+        stage.frame(true);
+        // a pixel on the picture of the robot: its place on the floor in the tilted view, its middle seen from above
+        const grip = from ? project(tilted, pose.x, pose.y, 0) : { x: top.originX + top.scale * pose.x, y: top.originY + top.scale * pose.y };
+        // (the pixel means two points of the floor in the two views, more than 5 mm apart: a robot that kept
+        // anything of the first view would be seen to jump. And neither the pixel nor the place of the robot is
+        // near zero: a stage that forgot one of them at the press would be seen to jump too)
+        const read = asRead(size, grip);
+        const above = viewToMat(top, read.x, read.y);
+        const inRelief = reliefToMat(tilted, read.x, read.y);
+        assert.ok(Math.hypot(above.x - inRelief.x, above.y - inRelief.y) > 5, what);
+        assert.ok(Math.hypot(size.left + grip.x, size.top + grip.y) > 30 && Math.hypot(pose.x, pose.y) > 30, what);
+        const here = (place: Pose, why: string): void => {
+          near(place.x, pose.x, `${what}, ${why}: x`);
+          near(place.y, pose.y, `${what}, ${why}: y`);
+          assert.equal(place.heading, pose.heading, `${what}, ${why}`);
+        };
+
+        // ---- the press, the change of view straight after it, and only then the first move - on the very same pixel
+        await stage.mouse('pointerdown', grip);
+        await stage.set({ options: optionsOf(!from) });
+        stage.frame(false);
+        assert.equal(stage.placed.length, 0, `${what}: the press and the change of view move nothing`);
+        await stage.mouse('pointermove', grip);
+        assert.equal(stage.placed.length, 1, what);
+        here(stage.placed[0][0], 'the first move, after the change of view');
+        assert.equal(stage.placed[0][1], 'move', what);
+        await stage.mouse('pointerup', grip);
+        assert.equal(stage.placed.length, 2, what);
+        here(stage.placed[1][0], 'let go on the same pixel');
+        assert.equal(stage.placed[1][1], 'end', what);
+
+        // ---- back in the first view: a second press, the change of view, and the pointer is let go at once, with no move at all
+        await stage.set({ options: optionsOf(from) });
+        stage.frame(false);
+        stage.placed.length = 0;
+        await stage.mouse('pointerdown', grip);
+        await stage.set({ options: optionsOf(!from) });
+        await stage.mouse('pointerup', grip);
+        assert.equal(stage.placed.length, 1, what);
+        here(stage.placed[0][0], 'let go straight after the change of view');
+        assert.equal(stage.placed[0][1], 'end', what);
+        assert.deepEqual([stage.rotated, stage.rulers], [[], []], what);
+        await stage.unmount();
+      }
+    }
+  }
 });
 
 // =============================================================================================

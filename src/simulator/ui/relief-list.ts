@@ -19,29 +19,33 @@
  *    solids    walls, game elements, the robot, what the referee holds - in the order of
  *              relief.ts, each with its side faces, its top, and what is written on it
  *    sensors   what the view from above paints over the robot: the air of the fan, the colour
- *              sensor's reach and the line sensor's dots, at the height of the robot's top. (The
- *              dots are painted with the robot instead, in 'solids', while something the claw
- *              carries is painted after the robot: they must not lie across what is in front.)
- *    outlines  thin outlines over everything: of what the claw holds, then of the two fingers -
- *              and after them the letter on a thing in the claw, where the outline of a finger
- *              would strike it through
+ *              sensor's reach and the line sensor's dots, at the height of the robot's top - over
+ *              every solid; the four layers below come after them. (The dots are painted with
+ *              the robot instead, in 'solids', while something the claw carries is painted
+ *              after the robot: they must not lie across what is in front.)
+ *    outlines  thin outlines over every solid: of what the claw holds, then of the two fingers -
+ *              and after them the letter on a thing in the claw, where one of these outlines
+ *              would strike it through and nothing stands in front of the letter (where
+ *              something does, the letter stays in 'solids', hidden as the top it is written on)
  *    names     the names of the zones (placed by the painter: it knows how wide the letters are)
- *    distance  the distance the ultrasonic sensor reads, beside the end of its beam: over
- *              everything, as in the view from above (a number that is half covered is read as
- *              another number)
+ *    distance  the distance the ultrasonic sensor reads, beside the end of its beam: after the
+ *              solids, the outlines and the names (a number that is half covered is read as
+ *              another number) - only the ghost comes later
  *    ghost     the red outline of a start pose that is not allowed, flat on the floor
  * The ruler is not here: while it is on, the stage shows the view from above (stage-view.ts).
  *
  * Every item has a `key`: unique in its list, and the same from one picture to the next for the
  * same thing (it is made of the thing's own id, never of its place in the order).
  */
-import type { OBB, Rect, Vec2 } from '../core/geometry';
+import { obbCorners, type OBB, type Rect, type Vec2 } from '../core/geometry';
 import type { Body, Pose, RGB, SensorSnapshot, ZoneOverlay } from '../core/types';
 import { inkOn, parseHex, rgbCss, shade } from './format';
 import {
   FLAME_EDGE,
   TALL_WALL_SHADOW,
+  convexHull,
   flameHeight,
+  overlapDepth,
   paintingOrder,
   project,
   segmentMeetsBox,
@@ -217,6 +221,20 @@ export function bodyInk(body: Body): string {
   return inkOn(fill);
 }
 
+/** The room the letters of a text take on the screen: a box round its middle (LETTER_WIDE, LETTER_HIGH). */
+function letterRoom(label: Pick<TextItem, 'text' | 'x' | 'y' | 'size'>): OBB {
+  return { x: label.x, y: label.y, w: label.text.length * label.size * LETTER_WIDE, l: label.size * LETTER_HIGH, angle: 0 };
+}
+
+/**
+ * Does one of these lines run through the room of a text? Each line is a closed outline, drawn
+ * `width` pixels wide: it reaches half of that to each side.
+ */
+export function struck(label: Pick<TextItem, 'text' | 'x' | 'y' | 'size'>, lines: ReadonlyArray<{ pts: Vec2[]; width?: number }>): boolean {
+  const room = letterRoom(label);
+  return lines.some((line) => line.pts.some((p, i) => segmentMeetsBox(p, line.pts[(i + 1) % line.pts.length], room, (line.width ?? 0) / 2)));
+}
+
 // =============================================================================================
 // The list
 // =============================================================================================
@@ -295,7 +313,7 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
   const carried = new Set<string>(holding === null ? [] : [holding, ...riders.map((b) => b.id)]);
   /** (a carried thing with another one standing on it: its letter is under that one) */
   const covered = new Set<string | null>(riders.map((b) => b.restingOn));
-  // ---- thin outlines over everything (painted after the solids: they are made here because the letters need them)
+  // ---- thin outlines over every solid (painted after the solids: they are made here because the letters need them)
   const outlines: Array<Extract<ReliefItem, { kind: 'poly' }>> = [];
   // what the claw holds is never lost behind the fingers ...
   if (held) outlines.push({ kind: 'poly', key: 'held-outline', layer: 'outlines', pts: top(held), stroke: '#ffffff', width: 1.5, alpha: 0.55 });
@@ -308,12 +326,18 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
       outlines.push({ kind: 'poly', key: `${s.key}/outline`, layer: 'outlines', pts: top(s), stroke: INK, width: 1, alpha: 0.9 });
     }
   }
-  // An outline that is drawn over everything is drawn over the letter on a thing in the claw
-  // too, and a letter with a line through it reads as another letter. Such a letter is written
-  // after the outlines.
-  const struck = (label: TextItem): boolean => {
-    const box: OBB = { x: label.x, y: label.y, w: label.text.length * label.size * LETTER_WIDE, l: label.size * LETTER_HIGH, angle: 0 };
-    return outlines.some((line) => line.pts.some((p, i) => segmentMeetsBox(p, line.pts[(i + 1) % line.pts.length], box, (line.width ?? 0) / 2)));
+  // An outline that is drawn over every solid is drawn over the letter on a thing in the claw
+  // too, and a letter with a line through it reads as another letter (struck()). Such a letter
+  // is written after the outlines - but only where nothing stands in front of it: written last,
+  // it would be written on that thing (a cube held low right behind a stack had its number on
+  // the stack). What is painted after the carried thing is in front of it wherever the two meet
+  // on the screen, and the picture of a solid is the outline round its base and its top. The
+  // fingers and what the claw carries do not count: their outlines are what the letter is
+  // written after.
+  const behind = (label: TextItem, thing: Solid): boolean => {
+    const room = obbCorners(letterRoom(label));
+    const inFront = order.slice(order.indexOf(thing) + 1).filter((s) => s.what.type !== 'finger' && !(s.what.type === 'body' && carried.has(s.what.body.id)));
+    return inFront.some((s) => overlapDepth(convexHull([...raised(s.draw, s.z0), ...top(s)]), room) > 0);
   };
   const lettersOver: TextItem[] = [];
   // The dots of the line sensor are painted over the solids, as the view from above paints them
@@ -350,7 +374,7 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
         const size = Math.min(body.w, body.l);
         const fontSize = (body.platform && body.kind !== CUBE_KIND ? size * 0.34 : size * 0.44) * view.scale;
         const label: TextItem = { kind: 'text', key: `${s.key}/label`, layer: 'solids', text: body.label, x: middle.x, y: middle.y + fontSize * 0.06, size: fontSize, ink: bodyInk(body) };
-        if (carried.has(body.id) && !covered.has(body.id) && struck(label)) lettersOver.push({ ...label, key: `${s.key}/label-over`, layer: 'outlines' });
+        if (carried.has(body.id) && !covered.has(body.id) && struck(label, outlines) && !behind(label, s)) lettersOver.push({ ...label, key: `${s.key}/label-over`, layer: 'outlines' });
         else items.push(label);
       }
     } else if (what.type === 'chassis') {
@@ -414,10 +438,10 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
     if (!dotsWithRobot) items.push({ kind: 'flat', key: 'probes', layer: 'sensors', painter: 'probes', z: config.chassisHeight, sensors });
   }
 
-  // ---- the thin outlines, over everything - and the letters they would strike through
+  // ---- the thin outlines, over every solid - and the letters they would strike through
   items.push(...outlines, ...lettersOver);
 
-  // ---- the names of the zones; the distance, over everything; the ghost
+  // ---- the names of the zones; the distance, after all of the above; the ghost
   if (options.overlays) items.push(zoneNames(scene.overlays, riding, view));
   // (the distance is written beside the END of the beam: there the upright text agrees with the floor)
   if (sensors && beam && beam.sees) {

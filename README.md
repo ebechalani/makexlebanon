@@ -935,9 +935,11 @@ How the field is seen:
   line at its foot; the kerb casts none.
 - **The robot** is a box as high as its body. Its top is the drawing of the view from above, laid
   flat on the box; a wheel shows on a long side that faces the viewer. The claw is drawn at the
-  height it has right now. A thin outline of its two fingers is drawn over everything: a lowered
-  claw is behind the body when the robot faces up the mat. Where such an outline would run
+  height it has right now. A thin outline of its two fingers is drawn over everything that
+  stands on the field: a lowered claw is behind the body when the robot faces up the mat. Where such an outline would run
   through the letter on the thing in the claw, the letter is written after it and stays whole.
+  Where something taller stands in front of that letter, it stays hidden behind that thing, as
+  the rest of the top it is written on.
 - **A thing the claw holds up.** Without perspective, "higher" and "further up the mat" look the
   same. So a dashed mark on the floor shows the place straight under the thing: that is where it
   really is.
@@ -947,9 +949,13 @@ How the field is seen:
   its area first, because what stands in the area rises over the strip above it. The beam of the
   ultrasonic sensor lies on the floor; the dots of the line sensor, the reach of the colour sensor
   and the air of the fan are drawn at the height of the robot's top. The distance the ultrasonic
-  sensor reads is written last of all, so that nothing covers a part of the number. The dots of
-  the line sensor are drawn over everything, as from above - but not across a thing in the claw
-  that is in front of the robot: then they are painted with the robot, under that thing.
+  sensor reads is written after everything that stands on the field, after the outlines of the
+  claw and after the names of the zones, so that none of them covers a part of the number. Only
+  the red outline of a start pose that is not allowed is painted later still. The dots of the
+  line sensor are painted over everything that stands on the field, as from above; the outlines
+  of the claw, the names of the zones and the distance come after them. The dots are not painted
+  across a thing in the claw that is in front of the robot: then they are painted with the
+  robot, under that thing.
 
 **The pointer.** The robot is taken by its picture: a press anywhere on its top or its sides
 grabs it. It does not jump under the pointer, and it then moves as far as the floor under the
@@ -1003,6 +1009,10 @@ Known limits of the 3D view:
 - **The name of a zone is written over everything but the distance of the ultrasonic sensor.**
   It can lie across the robot. The distance is written over the names, and over a letter on the
   thing in the claw when the two fall on the same spot.
+- **The distance can run off the stage.** In the games without outer walls the beam of the
+  ultrasonic sensor can end near the edge of the stage. The distance is written beside the end
+  of the beam, and a part of it can then be cut off by that edge. The view from above does the
+  same.
 - **Rings.** Three things can each stand partly in front of the next one. No order of painting
   is right then, and for that one pose a patch of a few pixels may be painted in the wrong
   order. (It is rare: in the test that plays 2,400 moments on the eight fields it happens in 4,
