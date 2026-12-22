@@ -56,7 +56,7 @@ import {
   type ReliefView,
   type Solid,
 } from './relief';
-import { RELIEF_LAYERS, bodyInk, reliefList, zoneNamePlaces, type FlatItem, type ReliefItem, type ReliefList, type ZoneNamesItem } from './relief-list';
+import { RELIEF_LAYERS, bodyInk, reliefList, textPlace, zoneNamePlaces, type FlatItem, type ReliefItem, type ReliefList, type TextItem, type ZoneNamesItem } from './relief-list';
 import { FIRE_KIND, MatPainter, STAGE_MARGIN, TABLE_COLOR, beamOf, drawBody, fitView, liftFraction, placeZoneLabels, propBox, type StageOptions, type StageScene, type StageSim } from './render';
 import { Trail } from './trail';
 
@@ -1058,7 +1058,11 @@ test('the card the referee holds in front of the robot is solid, drawn thicker t
     assert.ok(Math.abs(thick * view.scale - 5) < 1e-9, `${size}px: ${thick * view.scale} pixels`);
     // its name: the colour the referee shows, in the words of the view from above, one line above the middle of its top edge
     const middle = project(view, s.what.box.x, s.what.box.y, card.h);
-    assert.deepEqual(mine[seen.length + 1], { kind: 'text', key: `${s.key}/label`, layer: 'solids', text: `${card.label} card`, x: middle.x, y: middle.y - 11, size: 11, ink: '#0f172a', halo: 'rgba(255, 255, 255, 0.92)', haloWidth: 3 });
+    // (and what textPlace needs to keep it on the picture and clear of the words on the Team Box: the stage as for the names of the zones, those words)
+    const onBox = text(list.item(`prop:${PROP_TEAM_BOX}/label`));
+    const fit = { origin: { x: view.originX, y: view.originY }, stage: { x: 3 - view.originX, y: 3 - view.originY, w: size - 6, h: size - 6 }, avoid: [{ text: 'Team Box', x: onBox.x - view.originX, y: onBox.y - view.originY, size: 11 }] };
+    assert.deepEqual(mine[seen.length + 1], { kind: 'text', key: `${s.key}/label`, layer: 'solids', text: `${card.label} card`, x: middle.x, y: middle.y - 11, size: 11, ink: '#0f172a', halo: 'rgba(255, 255, 255, 0.92)', haloWidth: 3, fit });
+    assert.equal(onBox.fit, undefined);
     assert.equal(mine.length, seen.length + 2);
     assert.ok(card.label.length > 0);
     // the Team Box is still glass beside it, and neither casts a shadow
@@ -1225,6 +1229,55 @@ test('a zone name that would lie across the words on the Team Box is left out of
   assert.ok(skipped >= 13);
   // where the robot stands when the match begins, every name is written
   assert.equal(zoneNamePlaces(item, textWidth).length, 13);
+});
+
+test('the name of the card is placed once the width of its letters is known: on the picture, and clear of the words on the Team Box', () => {
+  // by hand: a picture of 300 x 200 pixels, the corner of the mat at (10, 20); the name is 50 pixels wide and 11 high
+  const fit = { origin: { x: 10, y: 20 }, stage: { x: -7, y: -17, w: 294, h: 194 }, avoid: [] as Array<{ text: string; x: number; y: number; size: number }> };
+  const name: TextItem = { kind: 'text', key: 'prop:card/label', layer: 'solids', text: 'GREEN card', x: 200, y: 100, size: 11, ink: '#0f172a', fit };
+  // room enough: where the list says; and a text without `fit` is never moved
+  assert.deepEqual(textPlace(name, textWidth), { x: 200, y: 100 });
+  assert.deepEqual(textPlace({ ...name, x: 290, y: 199, fit: undefined }, textWidth), { x: 290, y: 199 });
+  // off an edge: moved onto the picture, 3 pixels clear of the edge for the halo
+  assert.deepEqual(textPlace({ ...name, x: 290 }, textWidth), { x: 272, y: 100 });
+  assert.deepEqual(textPlace({ ...name, x: 5, y: 1 }, textWidth), { x: 28, y: 8.5 });
+  assert.deepEqual(textPlace({ ...name, y: 199 }, textWidth), { x: 200, y: 191.5 });
+  // (a name wider than the picture starts at its left edge)
+  assert.deepEqual(textPlace({ ...name, fit: { ...fit, stage: { x: -7, y: -17, w: 40, h: 194 } } }, textWidth), { x: 28, y: 100 });
+
+  // across the words on the box ('Team Box': 40 pixels wide): one line above them, the halos just touching ...
+  const words = (x: number, y: number): typeof fit => ({ ...fit, avoid: [{ text: 'Team Box', x: x - 10, y: y - 20, size: 11 }] });
+  assert.deepEqual(textPlace({ ...name, fit: words(170, 104) }, textWidth), { x: 200, y: 90 });
+  assert.deepEqual(textPlace({ ...name, fit: words(240, 96) }, textWidth), { x: 200, y: 82 });
+  // ... below them where there is no room above
+  assert.deepEqual(textPlace({ ...name, y: 12, fit: words(170, 14) }, textWidth), { x: 200, y: 28 });
+  // words that only come near (the letters just clear of each other) leave it where it is
+  assert.deepEqual(textPlace({ ...name, fit: words(155, 104) }, textWidth), { x: 200, y: 100 });
+  assert.deepEqual(textPlace({ ...name, fit: words(170, 111) }, textWidth), { x: 200, y: 100 });
+  // it is moved onto the picture first: there it meets words it was clear of before
+  assert.deepEqual(textPlace({ ...name, x: 290, fit: words(230, 100) }, textWidth), { x: 272, y: 86 });
+  // (words in larger letters are wider and higher: 80 pixels by 22, their middle at (145, 104) on the canvas)
+  assert.deepEqual(textPlace({ ...name, fit: { ...fit, avoid: [{ text: 'Team Box', x: 135, y: 84, size: 22 }] } }, textWidth), { x: 200, y: 104 - 16.5 - 3 });
+  assert.deepEqual(textPlace({ ...name, fit: { ...fit, avoid: [{ text: 'Team Box', x: 125, y: 84, size: 22 }] } }, textWidth), { x: 200, y: 100 });
+
+  // on the field: the referee shows the card to a robot that stands in the corner of the table
+  const match = matchOn(LOCKER_ROOM, (io) => drive(io, 982));
+  match.until(match.played);
+  match.until(() => (match.sim.world.props ?? []).some((prop) => prop.id === PROP_CARD));
+  let moved = 0;
+  for (const size of [280, 320, 400, 500, 650, 800, 1100]) {
+    const list = listOf(match.sim, LOCKER_ROOM.margin, { size });
+    const card = text(list.item(`prop:${PROP_CARD}/label`));
+    const onBox = text(list.item(`prop:${PROP_TEAM_BOX}/label`));
+    assert.deepEqual(textPlace(onBox, textWidth), { x: onBox.x, y: onBox.y });
+    const at = textPlace(card, textWidth);
+    if (at.x !== card.x || at.y !== card.y) moved++;
+    const half = textWidth(card.text) / 2;
+    assert.ok(at.x - half >= 3 - 1e-9 && at.x + half <= size - 3 + 1e-9 && at.y - 5.5 >= 3 - 1e-9 && at.y + 5.5 <= size - 3 + 1e-9, `${size}px: all of the name is on the picture`);
+    assert.ok(Math.abs(at.x - onBox.x) >= half + textWidth(onBox.text) / 2 || Math.abs(at.y - onBox.y) >= 11, `${size}px: the name is clear of the words on the box`);
+  }
+  // (on the small stages it had to move; on the large ones it is where the list put it)
+  assert.ok(moved >= 2 && moved < 7, `${moved} of 7 names were moved`);
 });
 
 // =============================================================================================

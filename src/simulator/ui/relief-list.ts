@@ -94,7 +94,7 @@ export interface ZoneToName {
   rect: Rect;
 }
 
-/** A text that a zone name must not be written across: its middle (CSS pixels from the corner of the mat) and the height of its letters (CSS pixels). */
+/** A text that a name must not be written across: its middle (CSS pixels from the corner of the mat) and the height of its letters (CSS pixels). */
 export interface TextToAvoid {
   text: string;
   x: number;
@@ -120,6 +120,21 @@ export type ZoneNamesItem = ItemBase & {
 };
 
 /**
+ * A text the painter has to find room for (the name of the referee's card): see textPlace. Its
+ * numbers are CSS pixels from the corner of the mat, as for the names of the zones.
+ */
+export interface TextFit {
+  /** the corner of the mat on the canvas (CSS pixels) */
+  origin: Vec2;
+  /** what the picture shows, less a little room for the halo of the letters */
+  stage: Rect;
+  /** the labels of what stands on top of the robot: the text is not written across one */
+  avoid: TextToAvoid[];
+}
+
+export type TextItem = ItemBase & { kind: 'text'; text: string; x: number; y: number; size: number; ink: string; halo?: string; haloWidth?: number; fit?: TextFit };
+
+/**
  * One thing to paint. Positions are CSS pixels on the canvas unless said otherwise.
  *    table      the whole canvas in one colour
  *    flat       see FlatItem
@@ -128,7 +143,8 @@ export type ZoneNamesItem = ItemBase & {
  *    shadows    `hulls` (mm on the mat) as one path under floorMatrix(0), filled once
  *    poly       a closed outline: filled, stroked `width` wide (dashed with `dash`), or both;
  *               `alpha` for both
- *    text       bold, centred on (x, y), `size` pixels high; with `halo` an outline round the letters
+ *    text       bold, centred on (x, y), `size` pixels high; with `halo` an outline round the letters;
+ *               with `fit` centred where textPlace says
  *    flame      the sign of a fire, standing on (x, y), `height` tall, its white edge `edge` wide
  *    zoneNames  the names of the zones: see zoneNamePlaces
  */
@@ -138,7 +154,7 @@ export type ReliefItem =
   | (ItemBase & { kind: 'upright'; painter: 'ultrasonicLabel'; anchorY: number; z: number; sensors: SensorSnapshot; beam: Beam })
   | (ItemBase & { kind: 'shadows'; hulls: Vec2[][]; fill: string })
   | (ItemBase & { kind: 'poly'; pts: Vec2[]; fill?: string; stroke?: string; width?: number; alpha?: number; dash?: number[] })
-  | (ItemBase & { kind: 'text'; text: string; x: number; y: number; size: number; ink: string; halo?: string; haloWidth?: number })
+  | TextItem
   | (ItemBase & { kind: 'flame'; x: number; y: number; height: number; edge: number })
   | ZoneNamesItem;
 
@@ -328,7 +344,12 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
       const text = what.thin ? `${prop.label} card` : prop.label;
       if (text) {
         const y = what.thin ? middle.y - fontSize : middle.y;
-        items.push({ kind: 'text', key: `${s.key}/label`, layer: 'solids', text, x: middle.x, y, size: fontSize, ink: INK, halo: what.thin ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.85)', haloWidth: 3 });
+        const label: TextItem = { kind: 'text', key: `${s.key}/label`, layer: 'solids', text, x: middle.x, y, size: fontSize, ink: INK, halo: what.thin ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.85)', haloWidth: 3 };
+        // (the card is shown at the edge of the table, to a robot with the Team Box on its back:
+        // its name has to stay on the picture and clear of the words on the box - textPlace.
+        // `riding` is given as it is: it is complete when the list is, whichever of the two comes first)
+        if (what.thin) label.fit = { origin: { x: view.originX, y: view.originY }, stage: stageOf(view, 3), avoid: riding };
+        items.push(label);
         if (onTop) riding.push({ text, x: middle.x - view.originX, y: y - view.originY, size: fontSize });
       }
     }
@@ -397,6 +418,11 @@ function wheels(items: ReliefItem[], scene: StageScene, view: ReliefView): void 
   }
 }
 
+/** What the picture shows, less `halo` pixels all round for the halo of letters - in CSS pixels from the corner of the mat. */
+function stageOf(view: ReliefView, halo: number): Rect {
+  return { x: -view.originX + halo, y: -view.originY + halo, w: view.cssWidth - 2 * halo, h: view.cssHeight - 2 * halo };
+}
+
 /**
  * What the painter needs to write the names of the zones: the areas as they are seen (squeezed
  * from top to bottom), the stage, the letters - and `avoid`, the labels of what stands on top of
@@ -412,7 +438,7 @@ function zoneNames(overlays: readonly ZoneOverlay[], avoid: TextToAvoid[], view:
     layer: 'names',
     zones: overlays.map((zone) => ({ label: zone.label, rect: { x: zone.rect.x * s, y: zone.rect.y * s * view.depth, w: zone.rect.w * s, h: zone.rect.h * s * view.depth } })),
     origin: { x: view.originX, y: view.originY },
-    stage: { x: -view.originX + halo, y: -view.originY + halo, w: view.cssWidth - 2 * halo, h: view.cssHeight - 2 * halo },
+    stage: stageOf(view, halo),
     fontSize: 10,
     gap: 5,
     ink: INK,
@@ -454,4 +480,36 @@ export function zoneNamePlaces(item: ZoneNamesItem, textWidth: (text: string) =>
     names.push({ label: zone.label, x: item.origin.x + places[i].x, y: item.origin.y + places[i].y });
   });
   return names;
+}
+
+/** The room between two lines of text, one above the other (CSS pixels): their halos just touch. */
+const LINE_GAP = 3;
+
+/**
+ * Where a text is written: its middle, in CSS pixels on the canvas. A text without `fit` is
+ * written where the list says. `textWidth` measures a text at the height of this item's letters -
+ * the painter's part, as for the names of the zones.
+ *
+ * The name of the referee's card stands over the card. The card is shown at the edge of the
+ * table, to a robot that carries the Team Box. So the name is moved onto the picture first, and
+ * where it would then lie across the words on the box it goes one line above them (below them,
+ * where there is no room above).
+ */
+export function textPlace(item: TextItem, textWidth: (text: string) => number): Vec2 {
+  const fit = item.fit;
+  if (!fit) return { x: item.x, y: item.y };
+  const { stage } = fit;
+  const w = textWidth(item.text);
+  const h = item.size;
+  // (a text wider than the picture starts at its left edge)
+  const onto = (middle: number, half: number, from: number, length: number): number => Math.max(Math.min(middle, from + length - half), from + half);
+  const x = onto(item.x - fit.origin.x, w / 2, stage.x, stage.w);
+  let y = onto(item.y - fit.origin.y, h / 2, stage.y, stage.h);
+  for (const label of fit.avoid) {
+    const labelWidth = (textWidth(label.text) * label.size) / item.size;
+    if (Math.abs(x - label.x) >= (w + labelWidth) / 2 || Math.abs(y - label.y) >= (h + label.size) / 2) continue;
+    const clear = (h + label.size) / 2 + LINE_GAP;
+    y = label.y - clear - h / 2 >= stage.y ? label.y - clear : label.y + clear;
+  }
+  return { x: fit.origin.x + x, y: fit.origin.y + y };
 }
