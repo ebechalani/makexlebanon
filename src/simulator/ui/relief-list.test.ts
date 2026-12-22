@@ -1033,7 +1033,7 @@ test('a thing the claw holds above the floor has a dashed mark on the floor stra
 
 const LOGISTIQUE = field(logistiqueGame);
 
-test('the distance of the ultrasonic sensor is the last thing written: after the outlines of the claw and after the names of the zones', () => {
+test('the distance of the ultrasonic sensor is written after the solids, the outlines of the claw and the names of the zones: only the ghost comes later', () => {
   let seen = 0;
   let withNames = 0;
   let withClaw = 0;

@@ -936,10 +936,11 @@ How the field is seen:
 - **The robot** is a box as high as its body. Its top is the drawing of the view from above, laid
   flat on the box; a wheel shows on a long side that faces the viewer. The claw is drawn at the
   height it has right now. A thin outline of its two fingers is drawn over everything that
-  stands on the field: a lowered claw is behind the body when the robot faces up the mat. Where such an outline would run
-  through the letter on the thing in the claw, the letter is written after it and stays whole.
-  Where something taller stands in front of that letter, it stays hidden behind that thing, as
-  the rest of the top it is written on.
+  stands on the field: a lowered claw is behind the body when the robot faces up the mat. Where
+  such an outline would run through the letter on the thing in the claw, the letter is written
+  after it and stays whole. Where something stands in front of that letter, the letter is not
+  written after the outline: it stays with the top it is written on, and is hidden as far as
+  the thing in front covers that top.
 - **A thing the claw holds up.** Without perspective, "higher" and "further up the mat" look the
   same. So a dashed mark on the floor shows the place straight under the thing: that is where it
   really is.
@@ -1006,13 +1007,19 @@ Known limits of the 3D view:
 - **A lowered claw is behind the robot's body** when the robot faces up the mat. Only its
   outline shows it.
 - **A thing that is held up looks further away.** The dashed mark on the floor says where it is.
-- **The name of a zone is written over everything but the distance of the ultrasonic sensor.**
-  It can lie across the robot. The distance is written over the names, and over a letter on the
-  thing in the claw when the two fall on the same spot.
-- **The distance can run off the stage.** In the games without outer walls the beam of the
-  ultrasonic sensor can end near the edge of the stage. The distance is written beside the end
-  of the beam, and a part of it can then be cut off by that edge. The view from above does the
-  same.
+- **The name of a zone is written over everything that stands on the field.** It can lie across
+  the robot. Only the distance of the ultrasonic sensor and the red outline of a refused start
+  pose are painted after the names. The distance can also lie over a letter on the thing in
+  the claw when the two fall on the same spot.
+- **The distance can run off the stage.** In the five games whose field has no wall at all, the
+  beam of the ultrasonic sensor can end near the edge of the stage. The distance is written
+  beside the end of the beam, and a part of it can then be cut off by that edge. The view from
+  above does the same.
+- **A letter on the thing in the claw that is partly behind another thing** can have the
+  outline of the claw across the part that still shows — also for a moment, while a thing in
+  front only just reaches it.
+- **On a very small stage in Locker Room** (320 pixels wide), the letter of the token in the
+  claw and the words "Team Box" can fall on the same spot.
 - **Rings.** Three things can each stand partly in front of the next one. No order of painting
   is right then, and for that one pose a patch of a few pixels may be painted in the wrong
   order. (It is rare: in the test that plays 2,400 moments on the eight fields it happens in 4,

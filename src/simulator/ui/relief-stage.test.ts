@@ -987,8 +987,11 @@ test('the view changes right after the press, before the pointer has moved: the 
         const tilted = fitRelief(top, field.game.mat.height, sim);
         const stage = await mount(dom, sim, size, { options: optionsOf(from), margin: field.margin });
         stage.frame(true);
-        // a pixel on the picture of the robot: its place on the floor in the tilted view, its middle seen from above
-        const grip = from ? project(tilted, pose.x, pose.y, 0) : { x: top.originX + top.scale * pose.x, y: top.originY + top.scale * pose.y };
+        // the robot's own pixel: its place on the floor in the tilted view, its middle seen from above
+        const own = from ? project(tilted, pose.x, pose.y, 0) : { x: top.originX + top.scale * pose.x, y: top.originY + top.scale * pose.y };
+        // (pressed a few pixels beside the robot's own pixel, in the same row: the point of the floor under the
+        // pointer is then not the place of the robot, and a stage that kept the one for the other would be seen to jump)
+        const grip = { x: own.x + 6, y: own.y };
         // (the pixel means two points of the floor in the two views, more than 5 mm apart: a robot that kept
         // anything of the first view would be seen to jump. And neither the pixel nor the place of the robot is
         // near zero: a stage that forgot one of them at the press would be seen to jump too)
