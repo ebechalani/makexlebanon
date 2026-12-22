@@ -113,6 +113,11 @@ export const EN_TEXT: ScreenText = {
   path: 'Path',
   rulerHint: 'Measure on the mat: click points to see the distances in cm and the turns between them',
   rulerButton: 'Ruler',
+  reliefView: '3D view',
+  reliefViewHint: 'See the field tilted, with the height of the walls, the objects and the robot',
+  topView: 'From above',
+  topViewHint: 'See the field from straight above, as on the printed mat',
+  rulerFromAbove: 'The ruler measures on the view from above. The 3D view comes back when the ruler is off.',
   cyberPiButtons: 'CyberPi buttons',
   cyberPiButtonsHint: 'Hold a button down to press it on the robot. The joystick is in the CyberPi panel below.',
   buttonA: 'Button A',
@@ -394,6 +399,8 @@ export const EN_TEXT: ScreenText = {
   matRuler: 'Competition mat seen from above. The ruler is on: a click on the mat sets a point. The measurement is written next to the mat.',
   matPlacing: 'Competition mat seen from above. The robot can be placed: drag it, or use the arrow keys to move and Q or E to turn.',
   matWatching: 'Competition mat seen from above, with the robot and the game elements.',
+  matReliefPlacing: 'Competition mat in a tilted 3D view. The robot can be placed: drag it, or use the arrow keys to move and Q or E to turn.',
+  matReliefWatching: 'Competition mat in a tilted 3D view, with the robot and the game elements.',
 
   // ---- program files and the block editor (program-file.ts, BlocklyEditor.tsx)
   parseProgramFile,

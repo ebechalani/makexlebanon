@@ -85,6 +85,8 @@ export const FR_STAGE_TEXT: StageText = {
   matRuler: `Le tapis de compétition vu de dessus. La règle est allumée${NB}: un clic sur le tapis pose un point. La mesure est écrite à côté du tapis.`,
   matPlacing: `Le tapis de compétition vu de dessus. Le robot peut être placé${NB}: fais-le glisser, ou utilise les flèches pour le déplacer et Q ou E pour le tourner.`,
   matWatching: 'Le tapis de compétition vu de dessus, avec le robot et les éléments du jeu.',
+  matReliefPlacing: `Le tapis de compétition en vue 3D inclinée. Le robot peut être placé${NB}: fais-le glisser, ou utilise les flèches pour le déplacer et Q ou E pour le tourner.`,
+  matReliefWatching: 'Le tapis de compétition en vue 3D inclinée, avec le robot et les éléments du jeu.',
 };
 
 // =============================================================================================
