@@ -236,7 +236,16 @@ const DEFAULT_OPEN: Record<SectionId, boolean> = {
   console: false,
 };
 
-const DEFAULT_VIEW: StageOptions = { overlays: false, sensors: true, trail: true };
+/**
+ * What the stage shows on a first visit. `relief` is the view of the stage: false = seen from
+ * above, as it always was; true = tilted, the "3D view" (./relief.ts). This line is the one place
+ * where the view of a student who never pressed the view button is chosen. (What a student
+ * chooses is remembered with the other choices of the stage: readSettings below.)
+ *
+ * The README says which of the two it is, in "The 3D view (tilted relief)": its sentence
+ * "A first visit shows ..." has to change with this line (relief.test.ts compares the two).
+ */
+export const DEFAULT_VIEW: StageOptions = { overlays: false, sensors: true, trail: true, relief: false };
 
 const ROTATE_STEPS = [1, 15, 90] as const;
 
@@ -251,6 +260,14 @@ const ROTATE_STEPS = [1, 15, 90] as const;
  * (Written out in full because Tailwind only finds complete class names.)
  */
 const VIEW_ICON = 'hidden h-4 w-4 @[21rem]:block @[29rem]:hidden @[35rem]:block';
+
+/*
+ * The look of a button that lies on the mat itself: "Enlarge", and the button of the view. Small
+ * and tight in its corner: even on the smallest mat (17rem) it covers very little. For a finger
+ * the area that answers is larger than the button looks (the "before:" classes).
+ * (Written out in full because Tailwind only finds complete class names.)
+ */
+const MAT_BUTTON = `inline-flex h-6 select-none items-center gap-1 rounded-lg bg-ink-950/80 px-2 text-xs font-bold text-white shadow-md ring-1 ring-inset ring-white/30 transition hover:bg-ink-950 pointer-coarse:before:absolute pointer-coarse:before:-inset-2 pointer-coarse:before:content-['']`;
 
 interface Notice {
   text: string;
@@ -292,7 +309,7 @@ interface SavedSettings<S> {
   rotateStep: number;
 }
 
-function readSettings<S>(game: Game<S>, robotConfig: RobotConfig, fallbackPose: Pose, readCode?: CodeReader<S>): SavedSettings<S> {
+export function readSettings<S>(game: Game<S>, robotConfig: RobotConfig, fallbackPose: Pose, readCode?: CodeReader<S>): SavedSettings<S> {
   const raw = loadJson(storageKey(game.id, 'settings'), isRecord) ?? {};
   // (a category that reads codes its own way reads the saved one that way too: what could be set up before a reload is there after it)
   const decode = (code: string): S | null => {
@@ -303,9 +320,10 @@ function readSettings<S>(game: Game<S>, robotConfig: RobotConfig, fallbackPose: 
   const scenario = (typeof raw.scenario === 'string' ? decode(raw.scenario) : null) ?? game.defaultScenario();
   const safeFallback = poseFits(robotConfig, game.startZone, fallbackPose) ? fallbackPose : game.defaultStartPose;
   const startPose = isPose(raw.startPose) && poseFits(robotConfig, game.startZone, raw.startPose) ? raw.startPose : safeFallback;
+  // (what was saved before the stage had two views has no `relief`: it gets the view of a first visit)
   const view = { ...DEFAULT_VIEW };
   if (isRecord(raw.view)) {
-    for (const key of ['overlays', 'sensors', 'trail'] as const) {
+    for (const key of ['overlays', 'sensors', 'trail', 'relief'] as const) {
       if (typeof raw.view[key] === 'boolean') view[key] = raw.view[key];
     }
   }
@@ -509,6 +527,17 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
   const [rulerOn, setRulerOn] = useState(false);
   const [ruler, setRuler] = useState<Ruler>(EMPTY_RULER);
   const rulerButtonRef = useRef<HTMLButtonElement>(null);
+
+  // The ruler measures on the floor, which a tilted picture does not show truthfully: while it is
+  // on, the stage shows the field from above (showsRelief in ./stage-view.ts), and the 3D view
+  // comes back by itself when it goes off. The first time the ruler takes the 3D view away like
+  // this, one line says so (two short sentences: long enough to be read).
+  const rulerNoticeSaid = useRef(false);
+  useEffect(() => {
+    if (!rulerOn || !view.relief || rulerNoticeSaid.current) return;
+    rulerNoticeSaid.current = true;
+    say(text.rulerFromAbove, 'info', 7000);
+  }, [rulerOn, view.relief, say, text]);
 
   // a line that starts on the robot keeps starting on the robot when the robot is put somewhere else
   const rulerPoseRef = useRef(sim.startPose);
@@ -744,6 +773,8 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
    *          nothing lies on the mat at all.
    */
   const sizeLabel = isEnlarged ? text.shrink : text.enlarge;
+  /** the edge of the mat that the buttons on the mat lie on (see `enlargeButtonCorner`) */
+  const matButtonEdge = props.enlargeButtonCorner === 'bottom' ? 'bottom-0.5' : 'top-0.5';
   const sizeButton = (place: 'mat' | 'row') => (
     <button
       ref={enlargeButtonRef}
@@ -753,16 +784,30 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
       title={text.sizeButtonHint({ rulerOn, rulerPoints, enlarged: isEnlarged })}
       className={
         place === 'mat'
-          ? // small and tight in the corner: even on the smallest mat (17rem) it covers only the roof of the building there.
-            // For a finger the area that answers is larger than the button looks (the "before:" classes).
-            // (which corner: see `enlargeButtonCorner`)
-            `absolute right-0.5 ${props.enlargeButtonCorner === 'bottom' ? 'bottom-0.5' : 'top-0.5'} inline-flex h-6 select-none items-center gap-1 rounded-lg bg-ink-950/80 px-2 text-xs font-bold text-white shadow-md ring-1 ring-inset ring-white/30 transition hover:bg-ink-950 pointer-coarse:before:absolute pointer-coarse:before:-inset-2 pointer-coarse:before:content-['']`
+          ? // small and tight in the corner: even on the smallest mat (17rem) it covers only the roof of the building there
+            // (its look: MAT_BUTTON; which corner: see `enlargeButtonCorner`)
+            `absolute right-0.5 ${matButtonEdge} ${MAT_BUTTON}`
           : 'inline-flex h-9 min-w-9 shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-ink-700 transition hover:bg-slate-50 active:bg-slate-100'
       }
     >
       {isEnlarged ? <ShrinkIcon className={place === 'mat' ? 'h-3.5 w-3.5' : 'h-4 w-4'} /> : <EnlargeIcon className={place === 'mat' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />}
       {/* (in a narrow row only the picture is shown; the name of the button is still "Enlarge" / "Shrink") */}
       <span className={place === 'row' ? 'hidden @[30rem]:inline' : undefined}>{sizeLabel}</span>
+    </button>
+  );
+
+  /**
+   * The button that changes the view of the stage: seen from above, or tilted - the "3D view"
+   * (./relief.ts). It lies on the mat as the "Enlarge" button does: on the same edge, with the
+   * same look, at the other end. Its word is the view that a click brings ("3D view" while the
+   * field is seen from above, "From above" while it is tilted), so it has no "pressed" state.
+   * What is chosen is remembered with the other choices of the stage (`view`).
+   * While the ruler is on it is not there: nothing may lie on the mat then (see sizeButton), and
+   * the ruler shows the field from above whatever was chosen (showsRelief in ./stage-view.ts).
+   */
+  const viewButton = (
+    <button type="button" onClick={toggleView('relief')} title={view.relief ? text.topViewHint : text.reliefViewHint} className={`absolute left-0.5 ${matButtonEdge} ${MAT_BUTTON}`}>
+      {view.relief ? text.topView : text.reliefView}
     </button>
   );
 
@@ -974,7 +1019,9 @@ function SimulatorScreen<S>(props: SimulatorAppProps<S>) {
               onRuler={setRuler}
               margin={props.stageMargin}
             />
-            {/* (while the ruler is on, the button stands in the ruler's row instead: see sizeButton) */}
+            {/* (while the ruler is on, nothing lies on the mat: the view button is not there ...) */}
+            {!rulerOn && viewButton}
+            {/* (... and the "Enlarge" button stands in the ruler's row instead: see sizeButton) */}
             {!rulerOn && sizeButton('mat')}
             {/* In the enlarged stage a message of the simulator is shown on the lower edge of the mat:
                 at the bottom of the window it would lie on the buttons under the mat. */}

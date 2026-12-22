@@ -1,7 +1,8 @@
 /**
  * The small decisions of the stage that are plain logic: what the Escape key does while the
  * ruler is on or the stage is enlarged, what the Enlarge / Shrink button says about that key,
- * where the Tab key goes inside the enlarged stage, and what the hint line says before a match.
+ * where the Tab key goes inside the enlarged stage, what the hint line says before a match, and
+ * whether the stage is shown in the tilted 3D view or from above.
  *
  * No DOM and no React, so it can be tested under Node. The screen that uses it is
  * SimulatorApp.tsx.
@@ -62,4 +63,18 @@ export function tabStop(count: number, active: number, backwards: boolean): numb
 export function readyHint(startZoneName: string, rulerOn: boolean, enlarged: boolean): string {
   if (rulerOn) return 'Ready. The ruler is on: click the mat to set points. To drag the robot, switch the ruler off.';
   return `Ready. Drag the robot inside the ${startZoneName}; turn it with the buttons ${enlarged ? 'next to' : 'below'} the mat.`;
+}
+
+/**
+ * Is the stage shown in the tilted 3D view at this moment? Only when all three hold:
+ *   - the student has chosen it (`options.relief`, the saved choice of the view);
+ *   - the ruler is off: the ruler measures distances on the floor, which a tilted picture does not
+ *     show truthfully, so the stage shows the view from above while the ruler is on - and the 3D
+ *     view comes back by itself when the ruler goes off (the choice is not changed);
+ *   - the game brought no painters of its own (`hasPainters`): its own drawings are made for the
+ *     view from above (Fire Cadet), and such a screen always shows that view.
+ * The one place this is decided: the painter of the stage, its pointer and its words all ask here.
+ */
+export function showsRelief(options: { relief?: boolean }, rulerOn: boolean, hasPainters: boolean): boolean {
+  return options.relief === true && !rulerOn && !hasPainters;
 }

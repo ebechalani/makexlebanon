@@ -100,7 +100,7 @@ function robotEnFete() {
 }
 
 /** Words of the English screen that must not be on this one (a reader sees them; names such as "Score" or "Stop" are the same in both). */
-const ENGLISH = ['Home', 'Simulator /', 'simulator ·', 'Powered by', 'Rules', 'Examples', 'Open', 'Save', 'Undo', 'Redo', 'Start', 'Finished', 'Reset', 'Speed', 'Ready', 'Drag the robot', 'Enlarge', 'Sensors', 'Trail', 'Ruler', 'Score sheet', 'The field', 'one setup', 'Test on many', 'Restart', 'Loading', 'Getting the mat'];
+const ENGLISH = ['Home', 'Simulator /', 'simulator ·', 'Powered by', 'Rules', 'Examples', 'Open', 'Save', 'Undo', 'Redo', 'Start', 'Finished', 'Reset', 'Speed', 'Ready', 'Drag the robot', 'Enlarge', '3D view', 'From above', 'Sensors', 'Trail', 'Ruler', 'Score sheet', 'The field', 'one setup', 'Test on many', 'Restart', 'Loading', 'Getting the mat'];
 
 // =============================================================================================
 // The screen

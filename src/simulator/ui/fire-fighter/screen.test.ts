@@ -21,6 +21,7 @@ import type { Simulation } from '../../core/types';
 import { SQUARE_MIDDLES, TOWER_IDS, TOWER_NAMES, TOWER_PLACES } from '../../fire-fighter/field';
 import { CUBE_FILL, FLAP_LETTER_MM, MAX_SCORE, MOVED_TOWER_PENALTY, NOW_YELLOW_TAKEN, cubeId, fireFighterGame, flapId, flapProp } from '../../fire-fighter/game';
 import { FIRE_FIGHTER_ROBOT, START_POSE } from '../../fire-fighter/robot';
+import { RUN_LOCK_FROM } from '../../members/run-lock-date';
 import { RULES_SETUP, SETUP_CODE } from '../../fire-fighter/scenario';
 import { program, script, whenStart } from '../../vm/builder';
 import { ControlBar } from '../ControlBar';
@@ -265,7 +266,9 @@ function fighterProps(examples: SimulatorAppProps<typeof RULES_SETUP>['examples'
   };
 }
 
-test('fixedSetup: left out it is as always; true takes out the "Test on many ..." button and the panel of the code - and changes nothing else', async () => {
+test('fixedSetup: left out it is as always; true takes out the "Test on many ..." button and the panel of the code - and changes nothing else', async (t) => {
+  // (a day before running needs a code: from that day the button says that the code is being checked, until the website has answered)
+  t.mock.method(Date, 'now', () => RUN_LOCK_FROM - 24 * 60 * 60 * 1000);
   const { app, fighter } = await screenModules();
   const { CombinationPanel } = await import('../CombinationPanel');
   const props = fighterProps(fighter.EXAMPLES);

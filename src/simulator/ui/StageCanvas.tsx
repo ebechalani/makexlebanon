@@ -17,12 +17,24 @@
  * is - otherwise a click on the robot could not start a measurement there. The wheel and the
  * keyboard still move the robot. What the points mean, and the rules of the pointer (when a
  * press takes hold of a point and when it sets a new one), are in ./ruler.ts.
+ *
+ * The stage has two views: seen from above, as it always was (drawStage in ./render.ts), and
+ * tilted - the "3D view" (drawStageRelief in ./relief-paint.ts) - when the screen asks for it
+ * with options.relief. Which of the two is shown is decided in one place, showsRelief() in
+ * ./stage-view.ts: a screen that asks for nothing, the ruler while it is on, and a game with
+ * drawings of its own all get the view from above. In the tilted view the pointer means the point
+ * of the FLOOR under it, and the robot is taken hold of on its picture, which stands above its
+ * place on the floor (./relief.ts). The keyboard is the same in both views: the arrow keys move
+ * the robot along the mat.
  */
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import type { Vec2 } from '../core/geometry';
 import type { Pose, Simulation, ZoneOverlay } from '../core/types';
-import { drawStage, fitView, MatPainter, robotHit, STAGE_MARGIN, viewToMat, type StageOptions, type StagePainters, type StageView } from './render';
+import { fitRelief, project, reliefRobotHit, reliefToMat, type ReliefView } from './relief';
+import { drawStageRelief } from './relief-paint';
+import { drawStage, fitView, MatPainter, robotHit, STAGE_MARGIN, viewToMat, type StageOptions, type StagePainters, type StageScene, type StageView } from './render';
 import { addRulerPoint, dragRulerPoint, isRulerClick, rulerClick, rulerHold, type Ruler, type RulerHold, type RulerPointer } from './ruler';
+import { showsRelief } from './stage-view';
 import { useScreenText } from './text/context';
 import type { Trail } from './trail';
 
@@ -92,9 +104,21 @@ function StageCanvasImpl(props: StageCanvasProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<StageView | null>(null);
+  /**
+   * The tilted view that goes with the view from above in viewRef, from the moment it is first
+   * asked for (see reliefNow). It is kept together with what it was made from: where the tilted
+   * mat sits depends on the size of the stage and on what stands on the field (fitRelief in
+   * ./relief.ts), so a new size and a new simulation each get a new one.
+   */
+  const reliefRef = useRef<{ top: StageView; sim: Simulation<unknown>; view: ReliefView } | null>(null);
   /** true when the picture must be redrawn although the simulation did not change */
   const dirtyRef = useRef(true);
-  const dragRef = useRef<{ pointerId: number; dx: number; dy: number; heading: number } | null>(null);
+  /**
+   * The robot while it is held: how far the point under the pointer is from its place (dx, dy),
+   * and - for a change of view during the drag, see sameView - the view that distance was taken
+   * in, where the pointer was last seen (screen pixels) and the place last asked for.
+   */
+  const dragRef = useRef<{ pointerId: number; dx: number; dy: number; heading: number; tilted: boolean; clientX: number; clientY: number; x: number; y: number } | null>(null);
   const wheelRef = useRef({ travelled: 0, lastEvent: 0, lastStep: 0 });
   /**
    * The ruler as it is at this very moment. The pointer can move again before React has drawn
@@ -117,6 +141,24 @@ function StageCanvasImpl(props: StageCanvasProps) {
   });
 
   const [painter] = useState(() => new MatPainter(simRef.current.game.mat.vector));
+  /**
+   * The mat painter of the tilted view, made when that view is first drawn. A painter keeps one
+   * copy of the mat picture, in the size it was last asked for: with a painter for each view, a
+   * switch between the two never makes a copy again. (A screen that never shows the tilted view
+   * never makes this one.)
+   */
+  const reliefPainterRef = useRef<MatPainter | null>(null);
+  /** the mat picture once it has loaded: a painter that is made later gets it at once */
+  const matImageRef = useRef<HTMLImageElement | null>(null);
+  const reliefPainter = useCallback((): MatPainter => {
+    let made = reliefPainterRef.current;
+    if (!made) {
+      made = new MatPainter(simRef.current.game.mat.vector);
+      if (matImageRef.current) made.setImage(matImageRef.current);
+      reliefPainterRef.current = made;
+    }
+    return made;
+  }, [simRef]);
 
   // ---- the mat picture (until it has loaded, the drawn version of the mat is shown)
   const imageUrl = simRef.current.game.mat.imageUrl;
@@ -124,7 +166,9 @@ function StageCanvasImpl(props: StageCanvasProps) {
     const image = new Image();
     image.decoding = 'async';
     image.onload = () => {
+      matImageRef.current = image;
       painter.setImage(image);
+      reliefPainterRef.current?.setImage(image);
       dirtyRef.current = true;
     };
     image.src = imageUrl;
@@ -161,6 +205,28 @@ function StageCanvasImpl(props: StageCanvasProps) {
     };
   }, [simRef, margin]);
 
+  // ---- which of the two views
+  /**
+   * The tilted view while the stage is shown in it; null while the stage is seen from above, as
+   * it always was. The painter and the pointer both ask here, so that a click always means what
+   * is seen at that moment. (When the tilted view is shown is decided in ./stage-view.ts.)
+   */
+  const reliefNow = useCallback((): ReliefView | null => {
+    const p = propsRef.current;
+    const top = viewRef.current;
+    if (!top || !showsRelief(p.options, rulerRef.current !== null, p.painters !== undefined)) {
+      // (nothing of a match that is over is kept for a view that is not shown)
+      reliefRef.current = null;
+      return null;
+    }
+    const sim = simRef.current;
+    const kept = reliefRef.current;
+    if (kept && kept.top === top && kept.sim === sim) return kept.view;
+    const view = fitRelief(top, sim.game.mat.height, sim);
+    reliefRef.current = { top, sim, view };
+    return view;
+  }, [simRef]);
+
   // ---- draw
   useEffect(
     () =>
@@ -172,7 +238,7 @@ function StageCanvasImpl(props: StageCanvasProps) {
         if (!canvas || !view || !ctx) return;
         dirtyRef.current = false;
         const p = propsRef.current;
-        drawStage(ctx, {
+        const scene: StageScene = {
           sim: simRef.current,
           view,
           options: p.options,
@@ -184,19 +250,27 @@ function StageCanvasImpl(props: StageCanvasProps) {
           ruler: rulerRef.current,
           painters: p.painters,
           text: textRef.current,
-        });
+        };
+        const relief = reliefNow();
+        if (relief) drawStageRelief(ctx, scene, relief, reliefPainter());
+        else drawStage(ctx, scene);
       }),
-    [painter, simRef, subscribeFrame, trail],
+    [painter, reliefNow, reliefPainter, simRef, subscribeFrame, trail],
   );
 
   // ---- placing the robot
-  const matPoint = useCallback((clientX: number, clientY: number): Vec2 | null => {
-    const canvas = canvasRef.current;
-    const view = viewRef.current;
-    if (!canvas || !view) return null;
-    const rect = canvas.getBoundingClientRect();
-    return viewToMat(view, clientX - rect.left, clientY - rect.top);
-  }, []);
+  /** The point of the mat under the pointer. In the tilted view: the point of the FLOOR under it. */
+  const matPoint = useCallback(
+    (clientX: number, clientY: number): Vec2 | null => {
+      const canvas = canvasRef.current;
+      const view = viewRef.current;
+      if (!canvas || !view) return null;
+      const rect = canvas.getBoundingClientRect();
+      const relief = reliefNow();
+      return relief ? reliefToMat(relief, clientX - rect.left, clientY - rect.top) : viewToMat(view, clientX - rect.left, clientY - rect.top);
+    },
+    [reliefNow],
+  );
 
   /** The size of one screen pixel on the mat (mm), at the size the mat is shown now. */
   const mmPerPixel = useCallback((): number => {
@@ -204,17 +278,38 @@ function StageCanvasImpl(props: StageCanvasProps) {
     return view ? 1 / view.scale : 0;
   }, []);
 
-  /** The pose under the pointer that can be grabbed: the red outline first, then the robot itself. */
+  /**
+   * Is `point` (a point of the mat, as matPoint gives it) on a robot that stands at `pose`?
+   * Seen from above: inside the outline of the robot. In the tilted view the robot is drawn as
+   * high as it is, so its picture stands above its place on the floor: the pointer is on the robot
+   * when it is anywhere on that picture - its top, its sides - although the point of the floor
+   * under the pointer may then lie behind the robot (reliefRobotHit in ./relief.ts).
+   */
+  const hitsRobot = useCallback(
+    (pose: Pose, point: Vec2, tolerance = 0): boolean => {
+      const config = simRef.current.robotConfig;
+      const relief = reliefNow();
+      if (!relief) return robotHit(config, pose, point, tolerance);
+      // (back to the pixel the point was read from: the picture of the robot is asked about that pixel)
+      const pixel = project(relief, point.x, point.y);
+      return reliefRobotHit(config, pose, relief, pixel.x, pixel.y, tolerance);
+    },
+    [reliefNow, simRef],
+  );
+
+  /**
+   * The pose under the pointer that can be grabbed: the red outline first, then the robot itself.
+   * (The red outline is the robot as it would stand there: it is taken hold of as the robot is.)
+   */
   const grabbable = useCallback(
     (point: Vec2): Pose | null => {
       const p = propsRef.current;
       if (!p.placing) return null;
-      const sim = simRef.current;
-      if (p.ghost && robotHit(sim.robotConfig, p.ghost, point, GRAB_TOLERANCE)) return p.ghost;
-      const pose = sim.world.robot.pose;
-      return robotHit(sim.robotConfig, pose, point, GRAB_TOLERANCE) ? pose : null;
+      if (p.ghost && hitsRobot(p.ghost, point, GRAB_TOLERANCE)) return p.ghost;
+      const pose = simRef.current.world.robot.pose;
+      return hitsRobot(pose, point, GRAB_TOLERANCE) ? pose : null;
     },
-    [simRef],
+    [hitsRobot, simRef],
   );
 
   // Touch screens: a finger that lands on the robot is kept for dragging it (the page must not
@@ -247,9 +342,8 @@ function StageCanvasImpl(props: StageCanvasProps) {
 
   /** The pose of the robot when `point` is on the robot, else null: a first ruler point set there snaps to its turning centre. */
   const robotUnder = (point: Vec2): Pose | null => {
-    const sim = simRef.current;
-    const pose = sim.world.robot.pose;
-    return robotHit(sim.robotConfig, pose, point) ? { ...pose } : null;
+    const pose = simRef.current.world.robot.pose;
+    return hitsRobot(pose, point) ? { ...pose } : null;
   };
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -294,7 +388,49 @@ function StageCanvasImpl(props: StageCanvasProps) {
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
     canvas.style.cursor = 'grabbing';
-    dragRef.current = { pointerId: event.pointerId, dx: point.x - pose.x, dy: point.y - pose.y, heading: pose.heading };
+    // How far the point under the pointer is from the place of the robot is kept, and while the
+    // pointer moves the robot keeps that distance: it does not jump at the first move. In the
+    // tilted view this matters most - a pointer on the top of the robot is over a point of the
+    // floor some 50 mm behind the place where the robot stands.
+    dragRef.current = {
+      pointerId: event.pointerId,
+      dx: point.x - pose.x,
+      dy: point.y - pose.y,
+      heading: pose.heading,
+      tilted: reliefNow() !== null,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      x: pose.x,
+      y: pose.y,
+    };
+  };
+
+  /**
+   * The view can change while the robot is held: the view button pressed with a second finger or
+   * with the keyboard, the ruler switched on. The same pixel then means another point of the
+   * floor, and with the old distance the robot would jump although the pointer did not move. So
+   * the distance is taken again in the view that is shown now, at the pixel where the pointer was
+   * last seen, from the place the robot was last put: it stays where it is, and follows the
+   * pointer from there. (While the view stays the same nothing is changed here.)
+   */
+  const sameView = (drag: NonNullable<typeof dragRef.current>): void => {
+    const tilted = reliefNow() !== null;
+    if (tilted === drag.tilted) return;
+    const point = matPoint(drag.clientX, drag.clientY);
+    if (!point) return;
+    drag.dx = point.x - drag.x;
+    drag.dy = point.y - drag.y;
+    drag.tilted = tilted;
+  };
+
+  /** The place of the held robot for a pointer over `point` - kept, with the pixel, for sameView. */
+  const dragTo = (drag: NonNullable<typeof dragRef.current>, point: Vec2, clientX: number, clientY: number): Pose => {
+    sameView(drag);
+    drag.clientX = clientX;
+    drag.clientY = clientY;
+    drag.x = point.x - drag.dx;
+    drag.y = point.y - drag.dy;
+    return { x: drag.x, y: drag.y, heading: drag.heading };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -302,7 +438,7 @@ function StageCanvasImpl(props: StageCanvasProps) {
     if (!point) return;
     const drag = dragRef.current;
     if (drag && drag.pointerId === event.pointerId) {
-      propsRef.current.onPlace({ x: point.x - drag.dx, y: point.y - drag.dy, heading: drag.heading }, 'move');
+      propsRef.current.onPlace(dragTo(drag, point, event.clientX, event.clientY), 'move');
       return;
     }
     const ruler = rulerRef.current;
@@ -359,7 +495,7 @@ function StageCanvasImpl(props: StageCanvasProps) {
     dragRef.current = null;
     event.currentTarget.style.cursor = 'grab';
     const point = matPoint(event.clientX, event.clientY);
-    if (point) propsRef.current.onPlace({ x: point.x - drag.dx, y: point.y - drag.dy, heading: drag.heading }, 'end');
+    if (point) propsRef.current.onPlace(dragTo(drag, point, event.clientX, event.clientY), 'end');
   };
 
   // the wheel listener must be able to stop the page from scrolling, which React's onWheel cannot
@@ -367,16 +503,11 @@ function StageCanvasImpl(props: StageCanvasProps) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
-      const view = viewRef.current;
-      if (!view) return;
-      const rect = canvas.getBoundingClientRect();
-      const point = viewToMat(view, event.clientX - rect.left, event.clientY - rect.top);
+      const point = matPoint(event.clientX, event.clientY);
+      if (!point) return;
       const p = propsRef.current;
       if (!p.placing) return;
-      const sim = simRef.current;
-      const onRobot =
-        robotHit(sim.robotConfig, sim.world.robot.pose, point, GRAB_TOLERANCE) ||
-        (p.ghost !== null && robotHit(sim.robotConfig, p.ghost, point, GRAB_TOLERANCE));
+      const onRobot = hitsRobot(simRef.current.world.robot.pose, point, GRAB_TOLERANCE) || (p.ghost !== null && hitsRobot(p.ghost, point, GRAB_TOLERANCE));
       if (!onRobot) return;
       event.preventDefault();
       // with Shift held some browsers report the wheel as sideways scrolling
@@ -396,7 +527,7 @@ function StageCanvasImpl(props: StageCanvasProps) {
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [simRef]);
+  }, [hitsRobot, matPoint, simRef]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLCanvasElement>) => {
     const p = propsRef.current;
@@ -422,13 +553,25 @@ function StageCanvasImpl(props: StageCanvasProps) {
     }
   };
 
+  // what the canvas is, for a screen reader: it names the view that is shown (the question reliefNow asks)
+  const tilted = showsRelief(props.options, props.ruler !== null, props.painters !== undefined);
+  const canvasName = props.ruler
+    ? text.matRuler
+    : props.placing
+      ? tilted
+        ? text.matReliefPlacing
+        : text.matPlacing
+      : tilted
+        ? text.matReliefWatching
+        : text.matWatching;
+
   return (
     <div ref={wrapRef} className="relative h-full w-full overflow-hidden rounded-card bg-ink-600 shadow-inner">
       <canvas
         ref={canvasRef}
         tabIndex={0}
         role="img"
-        aria-label={props.ruler ? text.matRuler : props.placing ? text.matPlacing : text.matWatching}
+        aria-label={canvasName}
         // (the frame around the stage clips whatever is drawn outside the canvas, so the focus ring is drawn inside its edge)
         className="absolute inset-0 h-full w-full rounded-card focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-brand-400"
         onPointerDown={onPointerDown}

@@ -148,6 +148,17 @@ export interface AppText {
   path: string;
   rulerHint: string;
   rulerButton: string;
+  /**
+   * The button on the mat that changes the view of the stage. It says the view a click brings:
+   * "3D view" while the field is seen from above, "From above" while it is tilted - with what
+   * that view shows as its hint.
+   */
+  reliefView: string;
+  reliefViewHint: string;
+  topView: string;
+  topViewHint: string;
+  /** said once, when the ruler is switched on while the stage is in the 3D view: why the field is seen from above now */
+  rulerFromAbove: string;
   /** buttons A and B under the mat during a match */
   cyberPiButtons: string;
   cyberPiButtonsHint: string;
@@ -508,6 +519,9 @@ export interface StageText {
   matPlacing: string;
   /** ... and otherwise */
   matWatching: string;
+  /** the same two while the stage is shown in the tilted 3D view (while the ruler is on, the field is always seen from above) */
+  matReliefPlacing: string;
+  matReliefWatching: string;
 }
 
 // =============================================================================================
