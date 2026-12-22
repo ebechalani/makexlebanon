@@ -1,0 +1,1247 @@
+/**
+ * What the tilted 3D view paints, and in which order (./relief-list.ts): the list of one moment.
+ *
+ *   - the layers come in their order, every item has a key that is unique in its list and stays
+ *     the same from one picture to the next;
+ *   - the solids come in the painting order of relief.ts;
+ *   - the look that was settled: one item for all shadows (short ones for tall walls, none for a
+ *     kerb), see-through panes above 100 mm, the far outer wall solid, the robot with its wheels,
+ *     its lid and its arm, the outline of the claw last, the dashed mark under a lifted thing, the
+ *     Team Box as glass, the flame on the fire;
+ *   - the names of the zones are not placed by the list: it carries what the painter needs, and
+ *     zoneNamePlaces places them once the width of a text is known.
+ *
+ * No canvas is needed for any of it. The worlds are the games' own, the robot is driven by small
+ * scripts through the engine - no example program is opened.
+ *
+ * Run with:  npx tsx --test src/simulator/ui/relief-list.test.ts
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { TABLE_MARGIN, createEngineSimulation } from '../core/engine';
+import { obbCorners, type Vec2 } from '../core/geometry';
+import type { RobotIO } from '../core/io';
+import { liftAngleForHeight } from '../core/robot';
+import { drive, forever, scripted, sleep, turn, waitUntil, type Script } from '../core/test-helpers';
+import type { Body, FixedWall, Game, Pose, Simulation } from '../core/types';
+import { fireChiefGame } from '../fire-chief/game';
+import { SQUARE_MIDDLES } from '../fire-fighter/field';
+import { cubeId, fireFighterGame, flapId } from '../fire-fighter/game';
+import { fireRescueJuniorGame } from '../fire-rescue-junior/game';
+import { juniorScenarioFromIndex } from '../fire-rescue-junior/scenario';
+import { fireRescueGame } from '../fire-rescue/game';
+import { PROP_CARD, PROP_TEAM_BOX, lockerRoomGame } from '../locker-room/game';
+import { logistiqueGame } from '../logistique-intelligente/game';
+import { robotEnFeteGame } from '../robot-en-fete/game';
+import { warehouseSortGame } from '../warehouse-sort/game';
+import { parseHex, rgbCss, shade } from './format';
+import {
+  CHASSIS_CORNER,
+  CHASSIS_CORNER_STEPS,
+  FLAME_EDGE,
+  KERB_HEIGHT,
+  SEE_THROUGH_FROM,
+  TALL_WALL_SHADOW,
+  fitRelief,
+  flameHeight,
+  paintingOrder,
+  project,
+  reliefToMat,
+  roundedBox,
+  shadowHull,
+  sideFaces,
+  solidsOf,
+  type ReliefView,
+  type Solid,
+} from './relief';
+import { RELIEF_LAYERS, bodyInk, reliefList, zoneNamePlaces, type FlatItem, type ReliefItem, type ReliefList, type ZoneNamesItem } from './relief-list';
+import { FIRE_KIND, MatPainter, STAGE_MARGIN, TABLE_COLOR, beamOf, drawBody, fitView, liftFraction, placeZoneLabels, propBox, type StageOptions, type StageScene, type StageSim } from './render';
+import { Trail } from './trail';
+
+// =============================================================================================
+// Matches on the eight fields
+// =============================================================================================
+
+/** (how far in front of the middle of the axle the claw grips: RobotConfig.gripper.gripForward of every robot here) */
+const GRIP_FORWARD = 142;
+/** A robot that stands south of a thing at (x, y) and faces it, the thing `ahead` mm in front of the open claw. */
+const southOf = (x: number, y: number, ahead: number): Pose => ({ x, y: y + GRIP_FORWARD + ahead, heading: 0 });
+
+function* claw(io: RobotIO, closed: boolean): Generator<void, void, void> {
+  const g = io.config.gripper;
+  io.setServo(g.clawServo, closed ? g.clawClosedAngle : g.clawOpenAngle);
+  yield* waitUntil(() => io.servoDone(g.clawServo));
+}
+
+function* lift(io: RobotIO, height: number): Generator<void, void, void> {
+  const g = io.config.gripper;
+  io.setServo(g.liftServo, liftAngleForHeight(g, height));
+  yield* waitUntil(() => io.servoDone(g.liftServo));
+}
+
+/**
+ * Take the thing that stands `ahead` mm in front of the open claw, `z` mm above the mat (a bucket
+ * on a tower: 50), lift it as high as the arm goes, back off by `back` mm and turn by `degrees`.
+ */
+const take = (ahead: number, z: number, back: number, degrees: number): Script =>
+  function* (io) {
+    yield* claw(io, false);
+    if (z > 0) yield* lift(io, z + 3);
+    yield* drive(io, ahead, 40);
+    yield* claw(io, true);
+    yield* lift(io, io.config.gripper.liftUpHeight);
+    yield* drive(io, -back);
+    yield* turn(io, degrees);
+  };
+
+interface Field {
+  game: Game<unknown>;
+  /** left out: the first setup of the game */
+  scenario?: unknown;
+  /** the strip of table that the screen of this game shows around the mat, mm */
+  margin: number;
+  /** where the robot stands when the played match begins (left out: the game's start pose) */
+  from?: Pose;
+  /** what is played */
+  play: Script;
+  /** what the play ends with: 'holding' = the claw is up and holds this body; 'fan' = the fan blows */
+  ends: { holding: string } | 'fan';
+}
+
+/** The eight games of the general screen, each with a short match in which the claw takes a thing and lifts it (Fire Chief has a fan instead). */
+const FIELDS: Field[] = [
+  // Fire Rescue Senior: the red bucket taken off tower W1
+  { game: fireRescueGame as Game<unknown>, margin: STAGE_MARGIN, from: southOf(420.85, 426.5, 60), play: take(60, 50, 70, 115), ends: { holding: 'bucket:red' } },
+  // Fire Rescue Junior, with one of its own draws of the buckets: the green person taken from the mat, from the west
+  {
+    game: fireRescueJuniorGame as Game<unknown>,
+    scenario: juniorScenarioFromIndex(17),
+    margin: STAGE_MARGIN,
+    from: { x: 1050.1 - GRIP_FORWARD - 40, y: 1134.7, heading: Math.PI / 2 },
+    play: take(40, 0, 80, -60),
+    ends: { holding: 'person:green' },
+  },
+  // Fire Chief (no claw: a fan): out of the START cell, then the fan blows
+  {
+    game: fireChiefGame as Game<unknown>,
+    margin: STAGE_MARGIN,
+    play: function* (io) {
+      yield* drive(io, 330);
+      io.setDcMotor('M1', 100);
+      yield* sleep(30);
+    },
+    ends: 'fan',
+  },
+  // Fire Fighter: the yellow cube
+  { game: fireFighterGame as Game<unknown>, margin: TABLE_MARGIN, from: southOf(633.713, 827.638, 30), play: take(30, 0, 60, 90), ends: { holding: 'cube:yellow' } },
+  // Locker Room: the token of zone A, the Team Box on the robot
+  { game: lockerRoomGame as Game<unknown>, margin: TABLE_MARGIN, from: southOf(130.835, 776.325, 40), play: take(40, 0, 50, 70), ends: { holding: 'token:A' } },
+  // Warehouse Sort: the cube of W3, from the east
+  { game: warehouseSortGame as Game<unknown>, margin: TABLE_MARGIN, from: { x: 125.61 + GRIP_FORWARD + 40, y: 1105.335, heading: -Math.PI / 2 }, play: take(40, 0, 90, 50), ends: { holding: 'cube:W3' } },
+  // Logistique intelligente: a stack of two cubes taken by its bottom cube (cube 10 rides on cube 5, over the fingers)
+  { game: logistiqueGame as Game<unknown>, margin: TABLE_MARGIN, play: take(1123.5 - 652 - GRIP_FORWARD, 0, 120, 35), ends: { holding: 'cube:5' } },
+  // Robot en fête (Tri d'entrepôt): a cube, turned away with it
+  { game: robotEnFeteGame as Game<unknown>, margin: TABLE_MARGIN, from: southOf(1125.555, 134.315, 40), play: take(40, 0, 100, -130), ends: { holding: 'cube:W2' } },
+];
+const field = (game: unknown): Field => FIELDS.find((f) => f.game === game) as Field;
+const FIRE_CHIEF = field(fireChiefGame);
+const LOCKER_ROOM = field(lockerRoomGame);
+const FIRE_RESCUE = field(fireRescueGame);
+
+interface Match {
+  sim: Simulation<unknown>;
+  trail: Trail;
+  /** let the match run until `reached`; `each` is called after every tick */
+  until(reached: () => boolean, each?: (tick: number) => void): void;
+}
+
+/** A new match on a field, not started yet: it plays `play` (left out: nothing) from `from` (left out: the game's start pose). */
+function matchOn(f: Field, play?: Script, from?: Pose): Match & { played(): boolean } {
+  let done = false;
+  const program = scripted(function* (io) {
+    if (play) yield* play(io);
+    done = true;
+    yield* forever();
+  });
+  const sim = createEngineSimulation({ game: f.game, scenario: f.scenario ?? f.game.defaultScenario(), program: {}, startPose: from }, program.factory);
+  const trail = new Trail();
+  trail.add(sim.world.robot.pose.x, sim.world.robot.pose.y);
+  return {
+    sim,
+    trail,
+    played: () => done,
+    until(reached, each) {
+      if (sim.status === 'ready') sim.start();
+      for (let tick = 0; tick < 5000 && !reached(); tick++) {
+        sim.step(1);
+        sim.drainEvents();
+        trail.add(sim.world.robot.pose.x, sim.world.robot.pose.y);
+        each?.(tick);
+      }
+      assert.ok(reached(), `${f.game.id}: the match came to where it is looked at`);
+      assert.equal(sim.status, 'running', `${f.game.id}: the match is still on`);
+    },
+  };
+}
+
+/** The match of a field, played to its end: the claw is up and holds its thing (Fire Chief: the fan blows). */
+function playedMatch(f: Field, each?: (match: Match, tick: number) => void): Match {
+  const match = matchOn(f, f.play, f.from);
+  match.until(match.played, each ? (tick) => each(match, tick) : undefined);
+  const robot = match.sim.world.robot;
+  if (f.ends === 'fan') {
+    assert.equal(robot.fanOn, true);
+  } else {
+    assert.equal(robot.gripper.holding, f.ends.holding);
+    assert.equal(robot.gripper.height, match.sim.robotConfig.gripper.liftUpHeight);
+  }
+  return match;
+}
+
+// =============================================================================================
+// One list
+// =============================================================================================
+
+const ALL_ON: StageOptions = { overlays: true, sensors: true, trail: true };
+const ALL_OFF: StageOptions = { overlays: false, sensors: false, trail: false };
+
+interface Picture {
+  /** the side of the (square) stage in CSS pixels, and device pixels per CSS pixel */
+  size?: number;
+  dpr?: number;
+  /** what is switched on under the mat (left out: everything) */
+  options?: StageOptions;
+  placing?: boolean;
+  ghost?: Pose;
+  trail?: Trail;
+}
+
+interface Listed extends ReliefList {
+  view: ReliefView;
+  scene: StageScene;
+  keys: string[];
+  /** the item with this key (it must be there) */
+  item(key: string): ReliefItem;
+  has(key: string): boolean;
+  /** where the item with this key is in the list (-1: not there) */
+  at(key: string): number;
+  /** the solids of the moment, by key */
+  solid(key: string): Solid;
+}
+
+/** The list of one moment of `sim`, as the screen of its game would paint it. */
+function listOf(sim: StageSim, margin: number, picture: Picture = {}): Listed {
+  const mat = sim.game.mat;
+  const top = fitView(picture.size ?? 500, picture.size ?? 500, mat.width, mat.height, picture.dpr ?? 1, margin);
+  const view = fitRelief(top, mat.height, sim);
+  const scene: StageScene = {
+    sim,
+    view: top,
+    options: picture.options ?? ALL_ON,
+    mat: new MatPainter(mat.vector),
+    trail: picture.trail ?? new Trail(),
+    overlays: sim.game.overlays((sim as Partial<Simulation<unknown>>).scenario ?? sim.game.defaultScenario()),
+    placing: picture.placing ?? false,
+    ghost: picture.ghost ?? null,
+    ruler: null,
+  };
+  const list = reliefList(scene, view);
+  const keys = list.items.map((item) => item.key);
+  const solids = new Map(solidsOf(sim, view).map((s) => [s.key, s]));
+  return {
+    ...list,
+    view,
+    scene,
+    keys,
+    has: (key) => keys.includes(key),
+    at: (key) => keys.indexOf(key),
+    item(key) {
+      const found = list.items.find((item) => item.key === key);
+      assert.ok(found, `the list has no item '${key}'`);
+      return found;
+    },
+    solid(key) {
+      const found = solids.get(key);
+      assert.ok(found, `no solid '${key}'`);
+      return found;
+    },
+  };
+}
+
+/** The same field at the same moment, with something of its world changed (the simulation itself is left alone). */
+function changed(sim: Simulation<unknown>, change: { pose?: Partial<Pose>; bodies?: Body[]; walls?: FixedWall[]; readSensors?: StageSim['readSensors'] }): StageSim & { scenario: unknown } {
+  const robot = change.pose ? { ...sim.world.robot, pose: { ...sim.world.robot.pose, ...change.pose } } : sim.world.robot;
+  return {
+    world: { ...sim.world, robot, bodies: change.bodies ?? sim.world.bodies, ...(change.walls ? { walls: change.walls } : {}) },
+    robotConfig: sim.robotConfig,
+    game: sim.game,
+    status: sim.status,
+    readSensors: change.readSensors ?? (() => sim.readSensors()),
+    scenario: sim.scenario,
+  };
+}
+
+const poly = (item: ReliefItem): Extract<ReliefItem, { kind: 'poly' }> => {
+  assert.equal(item.kind, 'poly', item.key);
+  return item as Extract<ReliefItem, { kind: 'poly' }>;
+};
+const flat = (item: ReliefItem): FlatItem => {
+  assert.equal(item.kind, 'flat', item.key);
+  return item as FlatItem;
+};
+const text = (item: ReliefItem): Extract<ReliefItem, { kind: 'text' }> => {
+  assert.equal(item.kind, 'text', item.key);
+  return item as Extract<ReliefItem, { kind: 'text' }>;
+};
+const raised = (view: ReliefView, pts: Vec2[], z: number): Vec2[] => pts.map((p) => project(view, p.x, p.y, z));
+const css = (hex: string, amount: number): string => rgbCss(shade(parseHex(hex), amount));
+
+/** Is this key an item of that solid? (`body:cube:5/top` belongs to `body:cube:5`.) */
+const belongsTo = (key: string, solidKey: string): boolean => key.startsWith(`${solidKey}/`);
+
+// =============================================================================================
+// Layers and keys
+// =============================================================================================
+
+test('the layers of the list, from the bottom up', () => {
+  assert.deepEqual(RELIEF_LAYERS, ['table', 'mat', 'zones', 'start', 'path', 'shadows', 'beam', 'marks', 'solids', 'sensors', 'outlines', 'names', 'ghost']);
+});
+
+/** The pictures every field is looked at in: before the match with everything on and a refused start pose, and plain. */
+function pictures(f: Field): Array<[name: string, list: Listed]> {
+  const fresh = matchOn(f).sim;
+  const ghost: Pose = { x: f.game.mat.width * 0.8, y: f.game.mat.height * 0.45, heading: 0.6 };
+  const played = playedMatch(f);
+  return [
+    ['fresh, everything on, a refused start pose', listOf(fresh, f.margin, { placing: true, ghost })],
+    ['fresh, everything off', listOf(fresh, f.margin, { options: ALL_OFF })],
+    ['played, everything on', listOf(played.sim, f.margin, { trail: played.trail })],
+    ['played, a small sharp stage', listOf(played.sim, f.margin, { size: 320, dpr: 2, trail: played.trail })],
+    ['played, everything off', listOf(played.sim, f.margin, { options: ALL_OFF })],
+  ];
+}
+
+test('in every game the items come layer by layer, and every key is there once', () => {
+  let lists = 0;
+  const layersSeen = new Set<string>();
+  for (const f of FIELDS) {
+    for (const [name, list] of pictures(f)) {
+      const where = `${f.game.id}, ${name}`;
+      lists++;
+      assert.ok(list.items.length >= 20, where);
+      // the table first: it wipes the canvas
+      assert.deepEqual(list.items[0], { kind: 'table', key: 'table', layer: 'table', fill: TABLE_COLOR }, where);
+      let layer = 0;
+      for (const item of list.items) {
+        const at = RELIEF_LAYERS.indexOf(item.layer);
+        assert.ok(at >= 0, `${where}: ${item.key} is in layer '${item.layer}'`);
+        assert.ok(at >= layer, `${where}: ${item.key} (${item.layer}) comes after an item of '${RELIEF_LAYERS[layer]}'`);
+        layer = at;
+        layersSeen.add(item.layer);
+        assert.ok(item.key.length > 0, where);
+      }
+      assert.equal(new Set(list.keys).size, list.keys.length, `${where}: ${list.keys.filter((key, i) => list.keys.indexOf(key) !== i).join(', ')} twice`);
+      // every number in the list is a number: nothing was worked out from something that is missing
+      JSON.stringify(list.items, (_, value: unknown) => {
+        if (typeof value === 'number') assert.ok(Number.isFinite(value), where);
+        return value;
+      });
+    }
+  }
+  assert.equal(lists, 40);
+  assert.deepEqual([...layersSeen].sort(), [...RELIEF_LAYERS].sort(), 'every layer came up');
+});
+
+test('what is switched on decides what is in the list: zones, path, sensors, the start zone, the ghost', () => {
+  for (const f of FIELDS) {
+    const fresh = matchOn(f).sim;
+    const mat = f.game.mat;
+    const ghost: Pose = { x: mat.width * 0.8, y: mat.height * 0.45, heading: 0.6 };
+    const on = listOf(fresh, f.margin, { placing: true, ghost });
+    const off = listOf(fresh, f.margin, { options: ALL_OFF });
+    const where = f.game.id;
+
+    // the ground: always
+    for (const list of [on, off]) {
+      const { view } = list;
+      assert.deepEqual(list.keys.slice(0, 4), ['table', 'mat/shadow', 'mat/paper', 'mat'], where);
+      const corners = [{ x: 0, y: 0 }, { x: mat.width, y: 0 }, { x: mat.width, y: mat.height }, { x: 0, y: mat.height }];
+      assert.deepEqual(list.item('mat/paper'), { kind: 'poly', key: 'mat/paper', layer: 'mat', pts: raised(view, corners, 0), fill: '#ffffff' });
+      // the mat lies on the table: a dark rectangle shows 3 mm to its right and 5 mm below it
+      assert.deepEqual(poly(list.item('mat/shadow')).pts, raised(view, corners.map((p) => ({ x: p.x + 3, y: p.y + 5 })), 0), where);
+      assert.deepEqual(list.item('mat'), { kind: 'flat', key: 'mat', layer: 'mat', painter: 'mat', z: 0 });
+    }
+
+    // with everything on, before the match, with a start pose that was refused
+    assert.deepEqual(on.item('zones'), { kind: 'flat', key: 'zones', layer: 'zones', painter: 'zones', z: 0 });
+    assert.deepEqual(on.item('start-zone'), { kind: 'flat', key: 'start-zone', layer: 'start', painter: 'startZone', z: 0, illegal: true });
+    assert.deepEqual(on.item('trail'), { kind: 'flat', key: 'trail', layer: 'path', painter: 'trail', z: 0 });
+    assert.deepEqual(on.item('ghost'), { kind: 'flat', key: 'ghost', layer: 'ghost', painter: 'ghost', z: 0, pose: ghost });
+    assert.equal(on.keys[on.keys.length - 1], 'ghost', `${where}: the ghost last`);
+    assert.equal(on.keys[on.keys.length - 2], 'zone-names', where);
+    assert.ok(on.has('beam') && on.has('probes'), where);
+    // without a ghost the start zone is not red
+    assert.deepEqual(listOf(fresh, f.margin, { placing: true }).item('start-zone'), { kind: 'flat', key: 'start-zone', layer: 'start', painter: 'startZone', z: 0, illegal: false }, where);
+
+    // with everything off, during a match
+    for (const key of ['zones', 'start-zone', 'trail', 'ghost', 'zone-names', 'beam', 'probes', 'colour-sight', 'ultrasonic-label']) assert.ok(!off.has(key), `${where}: ${key}`);
+    // (what is under the mat changes nothing of the solids, their shadows and the outlines)
+    const always = (list: Listed): ReliefItem[] => list.items.filter((item) => ['table', 'mat', 'shadows', 'marks', 'solids', 'outlines'].includes(item.layer));
+    assert.deepEqual(always(on), always(off), where);
+  }
+});
+
+test('the sensors are read once for a list, and not at all while Sensors is off', () => {
+  for (const f of [FIRE_RESCUE, FIRE_CHIEF, LOCKER_ROOM]) {
+    const sim = playedMatch(f).sim;
+    let reads = 0;
+    const counting = changed(sim, {
+      readSensors: () => {
+        reads++;
+        return sim.readSensors();
+      },
+    });
+    const on = listOf(counting, f.margin);
+    assert.equal(reads, 1, f.game.id);
+    const sensors = sim.readSensors();
+    const beam = beamOf(sim, sensors);
+    const top = sim.robotConfig.chassisHeight;
+    // the cone lies on the floor, under the solids; the dots of the line sensor at the height of the robot's top, over them
+    assert.deepEqual(on.item('beam'), { kind: 'flat', key: 'beam', layer: 'beam', painter: 'beam', z: 0, beam });
+    assert.deepEqual(on.item('probes'), { kind: 'flat', key: 'probes', layer: 'sensors', painter: 'probes', z: top, sensors });
+    assert.ok(on.at('beam') > on.at('shadows') && on.at('beam') < on.at('robot:chassis/top'), f.game.id);
+    assert.ok(on.at('probes') > on.at('robot:chassis/top'), f.game.id);
+    // the reach of a colour sensor: only a robot that has one fixed to its front (Fire Chief)
+    assert.equal(on.has('colour-sight'), f === FIRE_CHIEF, f.game.id);
+    if (f === FIRE_CHIEF) assert.deepEqual(on.item('colour-sight'), { kind: 'flat', key: 'colour-sight', layer: 'sensors', painter: 'colourSight', z: top, sensors });
+    // the distance: only while the sensor sees something; upright, beside the END of the beam on the floor
+    assert.equal(on.has('ultrasonic-label'), beam.sees, f.game.id);
+    if (beam.sees) {
+      const end = beam.origin.y + beam.range * Math.sin(beam.centre);
+      assert.deepEqual(on.item('ultrasonic-label'), { kind: 'upright', key: 'ultrasonic-label', layer: 'sensors', painter: 'ultrasonicLabel', anchorY: end, z: 0, sensors, beam });
+    }
+
+    reads = 0;
+    listOf(counting, f.margin, { options: ALL_OFF });
+    listOf(counting, f.margin, { options: { overlays: true, sensors: false, trail: true } });
+    assert.equal(reads, 0, f.game.id);
+  }
+  // both cases of the distance: Fire Chief looks at a wall; a sensor that sees nothing has its cone, and no number
+  const chief = playedMatch(FIRE_CHIEF).sim;
+  assert.ok(listOf(chief, FIRE_CHIEF.margin).has('ultrasonic-label'));
+  const nothing = { ...chief.readSensors(), ultrasonicCm: chief.robotConfig.ultrasonic.maxRangeCm };
+  const blind = listOf(changed(chief, { readSensors: () => nothing }), FIRE_CHIEF.margin);
+  assert.ok(blind.has('beam') && !blind.has('ultrasonic-label'));
+  assert.equal((flat(blind.item('beam')) as { beam?: { sees: boolean } }).beam?.sees, false);
+});
+
+test('a key names its thing: the same list twice, the things given in another order, a robot that turns', () => {
+  for (const f of FIELDS) {
+    const sim = playedMatch(f).sim;
+    const list = listOf(sim, f.margin);
+    // the same moment: the same list
+    assert.deepEqual(listOf(sim, f.margin).items, list.items, f.game.id);
+
+    // the world lists its things the other way round: every item is what it was (only ties of the order may fall the other way)
+    const reversed = listOf(changed(sim, { bodies: [...sim.world.bodies].reverse(), walls: [...(sim.world.walls ?? [])].reverse() }), f.margin);
+    assert.deepEqual([...reversed.keys].sort(), [...list.keys].sort(), f.game.id);
+    for (const item of list.items) {
+      if (item.kind === 'shadows' || item.kind === 'zoneNames') continue;
+      assert.deepEqual(reversed.item(item.key), item, `${f.game.id}: ${item.key}`);
+    }
+
+    // the robot turns on the spot: faces turn into sight and out of it, everything else keeps its key
+    const whatIs = new Map<string, string>();
+    const kindOf = (item: ReliefItem): string => `${item.kind}/${item.layer}/${item.kind === 'flat' ? item.painter : ''}`;
+    const fixed = (keys: string[]): string[] => keys.filter((key) => !key.startsWith('robot:') && !key.startsWith('prop:') && !key.startsWith(`body:${sim.world.robot.gripper.holding}`)).sort();
+    for (let degrees = 0; degrees < 360; degrees += 7) {
+      // (what the claw holds and what rides on it would turn with the robot: here it turns alone, which is enough for the keys)
+      const turned = listOf(changed(sim, { pose: { heading: (degrees * Math.PI) / 180 } }), f.margin);
+      assert.equal(new Set(turned.keys).size, turned.keys.length, `${f.game.id} at ${degrees} degrees`);
+      for (const item of turned.items) {
+        const was = whatIs.get(item.key);
+        if (was !== undefined) assert.equal(kindOf(item), was, `${f.game.id}: ${item.key} at ${degrees} degrees`);
+        whatIs.set(item.key, kindOf(item));
+      }
+      // what does not belong to the robot has the keys it had
+      assert.deepEqual(fixed(turned.keys), fixed(list.keys), `${f.game.id} at ${degrees} degrees`);
+      // and of the robot: its top, its lid, the tops of its fingers and their outlines are in every picture
+      const robotKeys = ['robot:chassis/lid', 'robot:chassis/top'];
+      if (sim.robotConfig.gripper.enabled) robotKeys.push('robot:arm', 'robot:finger-left/top', 'robot:finger-right/top', 'robot:finger-left/outline', 'robot:finger-right/outline');
+      for (const key of robotKeys) assert.ok(turned.has(key), `${f.game.id} at ${degrees} degrees: ${key}`);
+    }
+  }
+});
+
+test('over a whole match every key stays with its thing, and the solids come in the painting order', () => {
+  let moments = 0;
+  for (const f of FIELDS) {
+    const whatIs = new Map<string, string>();
+    const look = (match: Match, tick: number): void => {
+      if (tick % 8 !== 0) return;
+      moments++;
+      const { sim } = match;
+      const list = listOf(sim, f.margin, { trail: match.trail });
+      const where = `${f.game.id}, tick ${tick}`;
+      assert.equal(new Set(list.keys).size, list.keys.length, where);
+      for (const item of list.items) {
+        const kind = `${item.kind}/${item.layer}/${item.kind === 'flat' ? item.painter : ''}`;
+        const was = whatIs.get(item.key);
+        if (was !== undefined) assert.equal(kind, was, `${where}: ${item.key}`);
+        whatIs.set(item.key, kind);
+      }
+
+      // the solids: each one's items together, one solid after the other, in the order of relief.ts
+      const solids = solidsOf(sim, list.view);
+      const { order, cuts } = paintingOrder(solids);
+      assert.equal(list.solids, solids.length, where);
+      assert.equal(list.cuts, cuts, where);
+      const owner = (key: string): string | undefined => {
+        // (the arm and the wheels are painted with the chassis)
+        if (key === 'robot:arm' || key.startsWith('robot:wheel-') || key.startsWith('robot:hub-')) return 'robot:chassis';
+        return solids.find((s) => belongsTo(key, s.key))?.key;
+      };
+      const seen: string[] = [];
+      for (const item of list.items) {
+        if (item.layer !== 'solids') continue;
+        const solid = owner(item.key);
+        assert.ok(solid, `${where}: ${item.key} belongs to no solid`);
+        if (seen[seen.length - 1] !== solid) seen.push(solid);
+      }
+      assert.deepEqual(seen, order.map((s) => s.key), where);
+      // every solid has a top; nothing but solids is in that layer
+      for (const s of solids) assert.ok(list.has(`${s.key}/top`), `${where}: ${s.key}/top`);
+    };
+    playedMatch(f, look);
+  }
+  assert.ok(moments > 200, `${moments} moments`);
+});
+
+// =============================================================================================
+// Shadows
+// =============================================================================================
+
+test('all shadows are one item: one hull for each wall, game element and part of the robot - short for a tall wall, none for a kerb or for what the referee holds', () => {
+  for (const f of FIELDS) {
+    for (const [name, list] of pictures(f)) {
+      const where = `${f.game.id}, ${name}`;
+      const shadows = list.items.filter((item) => item.kind === 'shadows');
+      assert.equal(shadows.length, 1, where);
+      const item = shadows[0];
+      assert.ok(item.kind === 'shadows');
+      assert.deepEqual({ key: item.key, layer: item.layer, fill: item.fill }, { key: 'shadows', layer: 'shadows', fill: 'rgba(15, 23, 42, 0.22)' }, where);
+      // on the floor: after the mat, the zones and the path, before every solid
+      assert.ok(list.at('shadows') > list.at('mat') && list.items.slice(list.at('shadows') + 1).every((later) => !['table', 'mat', 'zones', 'start', 'path'].includes(later.layer)), where);
+
+      const expected: Vec2[][] = [];
+      for (const s of solidsOf(list.scene.sim, list.view)) {
+        const what = s.what;
+        if (what.type === 'prop') continue;
+        if (what.type === 'wall') {
+          if (what.look === 'kerb') continue;
+          expected.push(shadowHull(s.draw, 0, what.look === 'low' ? what.wall.h : TALL_WALL_SHADOW));
+        } else {
+          expected.push(shadowHull(s.draw, s.z0, s.z1));
+        }
+      }
+      assert.deepEqual(item.hulls, expected, where);
+    }
+  }
+
+  // Fire Chief: 17 walls of 150 mm, one of them a kerb; the fire; the robot (no claw)
+  const chief = listOf(matchOn(FIRE_CHIEF).sim, FIRE_CHIEF.margin);
+  const hulls = (chief.item('shadows') as Extract<ReliefItem, { kind: 'shadows' }>).hulls;
+  assert.equal(hulls.length, 16 + 1 + 1);
+  // a wall of 150 mm would throw its shadow 45 mm to the right; the short one ends after 18 mm
+  const pane = chief.solid('wall:wall:C1-C2');
+  const reach = (hull: Vec2[], s: Solid): number => Math.max(...hull.map((p) => p.x)) - Math.max(...s.draw.map((p) => p.x));
+  const paneHull = hulls[solidsOf(chief.scene.sim, chief.view).filter((s) => !(s.what.type === 'wall' && s.what.look === 'kerb')).findIndex((s) => s.key === pane.key)];
+  assert.ok(Math.abs(reach(paneHull, pane) - 0.3 * TALL_WALL_SHADOW) < 1e-9, `the shadow of a pane reaches ${reach(paneHull, pane)} mm`);
+
+  // Locker Room: the Team Box on the robot casts none - five game elements, the gate, the chassis, two fingers
+  const locker = listOf(matchOn(LOCKER_ROOM).sim, LOCKER_ROOM.margin);
+  assert.equal(locker.solids, 10);
+  assert.equal((locker.item('shadows') as Extract<ReliefItem, { kind: 'shadows' }>).hulls.length, 9);
+});
+
+// =============================================================================================
+// Walls
+// =============================================================================================
+
+test('walls above 100 mm are see-through panes with a solid top edge; the far outer wall is solid, the near one a kerb of 20 mm', () => {
+  const sim = matchOn(FIRE_CHIEF).sim;
+  for (const size of [320, 500, 900]) {
+    const list = listOf(sim, FIRE_CHIEF.margin, { size });
+    const { view } = list;
+    const counted = { pane: 0, far: 0, kerb: 0 };
+    for (const wall of sim.world.walls ?? []) {
+      const s = list.solid(`wall:${wall.id}`);
+      assert.ok(s.what.type === 'wall');
+      const look = s.what.look;
+      assert.ok(look !== 'low' && wall.h > SEE_THROUGH_FROM);
+      counted[look]++;
+      const mine = list.items.filter((item) => belongsTo(item.key, s.key));
+      const seen = sideFaces(s.draw, 0, s.z1, view);
+      const faces = mine.filter((item) => item.key.includes('/face')).map(poly);
+      assert.deepEqual(faces.map((face) => face.key), seen.map((face) => `${s.key}/face${face.edge}`), s.key);
+      assert.deepEqual(faces.map((face) => face.pts), seen.map((face) => face.quad), s.key);
+      const top = poly(list.item(`${s.key}/top`));
+      // the top edge: solid, in the colour of the wall, at the height the wall is drawn with
+      assert.deepEqual(top, { kind: 'poly', key: `${s.key}/top`, layer: 'solids', pts: raised(view, s.draw, s.z1), fill: wall.fill, stroke: css(wall.fill, -0.55), width: 1 }, s.key);
+      assert.equal(mine[mine.length - 1], top, `${s.key}: its top last`);
+      if (look === 'pane') {
+        // a dark line where it stands, then the pane: one can see the floor and the robot behind it
+        assert.deepEqual(mine[0], { kind: 'poly', key: `${s.key}/foot`, layer: 'solids', pts: raised(view, s.draw, 0), fill: css(wall.fill, -0.55) }, s.key);
+        assert.ok(faces.length >= 1 && faces.every((face) => face.alpha === 0.42), s.key);
+        assert.equal(mine.length, faces.length + 2, s.key);
+        assert.equal(s.z1, 150);
+      } else {
+        // solid: no foot line, faces that hide what is behind them
+        assert.ok(!list.has(`${s.key}/foot`), s.key);
+        assert.ok(faces.length >= 1 && faces.every((face) => face.alpha === undefined), s.key);
+        assert.equal(mine.length, faces.length + 1, s.key);
+        assert.equal(s.z1, look === 'kerb' ? KERB_HEIGHT : 150);
+      }
+    }
+    assert.deepEqual(counted, { pane: 15, far: 1, kerb: 1 }, `at ${size}px`);
+    // the kerb: its face is 20 mm high on the mat, 10 mm on the screen
+    const kerb = poly(list.item('wall:wall:bottom/face2'));
+    assert.ok(Math.abs(kerb.pts[0].y - kerb.pts[3].y - KERB_HEIGHT * view.rise * view.scale) < 1e-9);
+    // ... and all of it is drawn within the last 60 mm of the mat: it hides nothing of the cells in front of it
+    assert.ok(Math.min(...poly(list.item('wall:wall:bottom/top')).pts.map((p) => p.y)) > project(view, 0, sim.game.mat.height - 60, 0).y);
+  }
+});
+
+test('a wall of exactly 100 mm is a solid box; one millimetre more makes it a pane', () => {
+  const sim = matchOn(FIRE_RESCUE).sim;
+  const wall = (id: string, x: number, h: number): FixedWall => ({ id, label: id, x, y: 300, angle: 0, w: 200, l: 20, h, fill: '#c9a26b' });
+  const list = listOf(changed(sim, { walls: [wall('low', 300, 100), wall('tall', 700, 101)] }), FIRE_RESCUE.margin);
+  assert.ok(!list.has('wall:low/foot') && list.has('wall:tall/foot'));
+  assert.equal(poly(list.item('wall:low/face2')).alpha, undefined);
+  assert.equal(poly(list.item('wall:tall/face2')).alpha, 0.42);
+  // the low one throws the shadow of its height, the tall one that of 60 mm
+  const hulls = (list.item('shadows') as Extract<ReliefItem, { kind: 'shadows' }>).hulls;
+  assert.deepEqual(hulls[0], shadowHull(list.solid('wall:low').draw, 0, 100));
+  assert.deepEqual(hulls[1], shadowHull(list.solid('wall:tall').draw, 0, 60));
+  // the faces of a wall get darker the further they look to the right (the light comes from the left)
+  const turned = listOf(changed(sim, { walls: [{ ...wall('turned', 500, 60), angle: 0.6 }] }), FIRE_RESCUE.margin);
+  const faces = sideFaces(turned.solid('wall:turned').draw, 0, 60, turned.view);
+  assert.equal(faces.length, 2);
+  for (const face of faces) {
+    const item = poly(turned.item(`wall:turned/face${face.edge}`));
+    assert.deepEqual({ fill: item.fill, stroke: item.stroke, width: item.width }, { fill: css('#c9a26b', -0.2 - 0.16 * face.nx), stroke: css('#c9a26b', -0.5), width: 1.1 });
+  }
+  const [left, right] = [...faces].sort((a, b) => a.nx - b.nx);
+  const brightness = (edge: number): number => {
+    const numbers = (poly(turned.item(`wall:turned/face${edge}`)).fill as string).match(/\d+/g) as string[];
+    return Number(numbers[0]) + Number(numbers[1]) + Number(numbers[2]);
+  };
+  assert.ok(brightness(left.edge) > brightness(right.edge));
+});
+
+// =============================================================================================
+// Game elements
+// =============================================================================================
+
+test('a game element: its side faces, a lid, its top as the view from above draws it, and its name upright on top', () => {
+  let bodies = 0;
+  let labels = 0;
+  for (const f of FIELDS) {
+    const sim = playedMatch(f).sim;
+    for (const size of [320, 800]) {
+      const list = listOf(sim, f.margin, { size });
+      const { view } = list;
+      for (const body of sim.world.bodies) {
+        bodies++;
+        const s = list.solid(`body:${body.id}`);
+        const mine = list.items.filter((item) => belongsTo(item.key, s.key));
+        const seen = sideFaces(s.draw, s.z0, s.z1, view);
+        const faces = mine.filter((item) => item.key.includes('/face')).map(poly);
+        assert.deepEqual(faces.map((face) => face.pts), seen.map((face) => face.quad), s.key);
+        for (const [i, face] of seen.entries()) {
+          assert.deepEqual({ key: faces[i].key, fill: faces[i].fill, stroke: faces[i].stroke, width: faces[i].width, alpha: faces[i].alpha }, { key: `${s.key}/face${face.edge}`, fill: css(body.fill, -0.2 - 0.16 * face.nx), stroke: css(body.fill, -0.5), width: 1.1, alpha: undefined }, s.key);
+        }
+        // after the faces: a plain lid (the top of the view from above has round corners), then that top, laid flat at the height of the body's top
+        const rest = mine.slice(faces.length);
+        assert.deepEqual(rest[0], { kind: 'poly', key: `${s.key}/lid`, layer: 'solids', pts: raised(view, obbCorners(body), body.z + body.h), fill: css(body.fill, -0.45) }, s.key);
+        const top = flat(rest[1]);
+        assert.ok(top.painter === 'bodyTop');
+        assert.deepEqual({ key: top.key, z: top.z, minEdge: top.minEdge }, { key: `${s.key}/top`, z: body.z + body.h, minEdge: body.kind === FIRE_KIND ? 1.25 / view.scale : 0 }, s.key);
+        // (the body itself, without its name: the name is written upright by the next item)
+        assert.deepEqual(top.body, { ...body, label: '' }, s.key);
+        const middle = project(view, body.x, body.y, body.z + body.h);
+        const after = rest.slice(2);
+        if (body.kind === FIRE_KIND) {
+          assert.deepEqual(after.shift(), { kind: 'flame', key: `${s.key}/flame`, layer: 'solids', x: middle.x, y: middle.y, height: flameHeight(view.scale), edge: FLAME_EDGE }, s.key);
+        }
+        if (body.label) {
+          labels++;
+          const item = text(after.shift() as ReliefItem);
+          const tower = body.platform && body.kind !== 'cube';
+          const fontSize = Math.min(body.w, body.l) * (tower ? 0.34 : 0.44) * view.scale;
+          assert.deepEqual(item, { kind: 'text', key: `${s.key}/label`, layer: 'solids', text: body.label, x: middle.x, y: middle.y + fontSize * 0.06, size: fontSize, ink: bodyInk(body) }, s.key);
+        }
+        assert.deepEqual(after, [], `${s.key}: nothing else`);
+      }
+    }
+  }
+  assert.ok(bodies > 100 && labels > 80, `${bodies} game elements, ${labels} with a name`);
+});
+
+/** A stand-in for the canvas that only notes what drawBody writes: the text, its colour and its font. */
+function writingOf(body: Body): { text: string; ink: string; font: string } | null {
+  const state: Record<string, unknown> = {};
+  let written: { text: string; ink: string; font: string } | null = null;
+  const ctx = new Proxy(state, {
+    get(target, key: string) {
+      if (key in target) return target[key];
+      return (...args: unknown[]) => {
+        if (key === 'fillText') written = { text: String(args[0]), ink: String(target.fillStyle), font: String(target.font) };
+        return undefined;
+      };
+    },
+    set(target, key: string, value) {
+      target[key] = value;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  drawBody(ctx, body, 0);
+  return written;
+}
+
+test('the name on a game element has the colour and the size the view from above gives it (bodyInk follows drawBody)', () => {
+  const kinds = new Set<string>();
+  const inks = new Set<string>();
+  for (const f of FIELDS) {
+    const sim = playedMatch(f).sim;
+    const list = listOf(sim, f.margin);
+    for (const body of sim.world.bodies) {
+      const written = writingOf(body);
+      if (!body.label) {
+        assert.equal(written, null, body.id);
+        assert.ok(!list.has(`body:${body.id}/label`), body.id);
+        continue;
+      }
+      assert.ok(written, body.id);
+      const item = text(list.item(`body:${body.id}/label`));
+      assert.equal(written.text, item.text, body.id);
+      assert.equal(written.ink, bodyInk(body), `${f.game.id}: the ink of ${body.id}`);
+      assert.equal(item.ink, written.ink, body.id);
+      // (drawBody writes in millimetres on the mat, the list in pixels)
+      const millimetres = Number((/^700 ([\d.]+)px /.exec(written.font) as RegExpExecArray)[1]);
+      assert.ok(Math.abs(item.size - millimetres * list.view.scale) < 1e-9, body.id);
+      kinds.add(`${body.kind}${body.platform ? ' (others stand on it)' : ''}`);
+      inks.add(written.ink);
+    }
+  }
+  // (every way drawBody chooses the colour came up: towers, people, cubes, cubes that carry others, buckets)
+  assert.deepEqual([...kinds].sort(), ['bucket', 'cube', 'cube (others stand on it)', 'person', 'rescue-tower (others stand on it)', 'water-tower (others stand on it)']);
+  assert.ok(inks.size >= 5, [...inks].join(' '));
+  // The fields' own things do not tell every rule apart (a white letter reads on all their dark cubes
+  // anyway). So: every kind, carrying others or not, taken by the claw or not, in a light and in a dark colour
+  const one = playedMatch(FIRE_RESCUE).sim.world.bodies[0];
+  let made = 0;
+  for (const kind of ['cube', 'person', 'bucket', 'water-tower', 'thing']) {
+    for (const platform of [false, true]) {
+      for (const grippable of [false, true]) {
+        for (const fill of ['#fde047', '#f8fafc', '#1e293b', '#b91c1c']) {
+          const body: Body = { ...one, kind, platform, grippable, label: 'X', fill };
+          made++;
+          assert.equal(bodyInk(body), (writingOf(body) as { ink: string }).ink, JSON.stringify({ kind, platform, grippable, fill }));
+        }
+      }
+    }
+  }
+  assert.equal(made, 80);
+  // (and the rules do differ there: a light cube has a white number, a light cube that carries others a dark one)
+  const light: Body = { ...one, kind: 'cube', platform: false, grippable: true, label: 'X', fill: '#fde047' };
+  assert.equal(bodyInk(light), '#ffffff');
+  assert.notEqual(bodyInk({ ...light, platform: true }), '#ffffff');
+  assert.notEqual(bodyInk({ ...light, kind: 'thing', grippable: false }), bodyInk({ ...light, kind: 'thing', grippable: false, fill: '#1e293b' }));
+});
+
+test('the fire of Fire Chief: its flame stands on its top, as tall as the sign of the view from above', () => {
+  const sim = matchOn(FIRE_CHIEF).sim;
+  const fire = sim.world.bodies.find((body) => body.kind === FIRE_KIND);
+  assert.ok(fire);
+  for (const size of [320, 500, 900]) {
+    const list = listOf(sim, FIRE_CHIEF.margin, { size });
+    const flames = list.items.filter((item) => item.kind === 'flame');
+    assert.equal(flames.length, 1);
+    const flame = flames[0];
+    assert.ok(flame.kind === 'flame');
+    const foot = project(list.view, fire.x, fire.y, fire.z + fire.h);
+    assert.deepEqual({ x: flame.x, y: flame.y, edge: flame.edge }, { x: foot.x, y: foot.y, edge: 3 });
+    // 90 mm on the mat, and never less than 24 pixels (a small stage)
+    assert.equal(flame.height, Math.max(90 * list.view.scale, 24), `${size}px`);
+    assert.ok(size === 320 ? flame.height === 24 : flame.height > 28, `${size}px: ${flame.height}`);
+    // on the fire's own top, and all of it on the canvas (the guard of fitRelief)
+    assert.equal(list.at(flame.key), list.at(`body:${fire.id}/top`) + 1);
+    assert.ok(flame.y - flame.height - flame.edge / 2 >= 0, `${size}px`);
+  }
+  // no other game has a fire
+  for (const f of FIELDS) {
+    if (f !== FIRE_CHIEF) assert.ok(listOf(matchOn(f).sim, f.margin).items.every((item) => item.kind !== 'flame'), f.game.id);
+  }
+});
+
+// =============================================================================================
+// The robot
+// =============================================================================================
+
+/** The list of a field with the robot standing in the middle of the mat, facing `heading`. */
+const facing = (f: Field, heading: number, picture?: Picture): Listed => {
+  const sim = matchOn(f).sim;
+  return listOf(changed(sim, { pose: { x: sim.game.mat.width / 2, y: sim.game.mat.height / 2, heading } }), f.margin, picture);
+};
+
+test('the robot: the faces of its round footprint, a plain lid, and its top as the view from above draws it', () => {
+  for (const f of [FIRE_RESCUE, FIRE_CHIEF, LOCKER_ROOM]) {
+    for (const heading of [0, 0.8, Math.PI / 2, 2.4, Math.PI, -1.9]) {
+      const list = facing(f, heading);
+      const { view } = list;
+      const config = list.scene.sim.robotConfig;
+      const pose = list.scene.sim.world.robot.pose;
+      const where = `${f.game.id}, heading ${heading}`;
+      const rounded = roundedBox(pose, config.chassisRear, config.chassisFront, config.chassisWidth / 2, CHASSIS_CORNER, CHASSIS_CORNER_STEPS);
+      const seen = sideFaces(rounded, 0, config.chassisHeight, view);
+      const faces = list.items.filter((item) => item.key.startsWith('robot:chassis/face')).map(poly);
+      assert.deepEqual(faces.map((face) => face.key), seen.map((face) => `robot:chassis/face${face.edge}`), where);
+      assert.deepEqual(faces.map((face) => face.pts), seen.map((face) => face.quad), where);
+      // the blue of the base plate, darker towards the right
+      for (const [i, face] of seen.entries()) assert.equal(faces[i].fill, css('#38bdf8', -0.2 - 0.16 * face.nx), where);
+      // the lid: the round footprint at the height of the top, in the blue of the plate - under the plate itself
+      const lid = poly(list.item('robot:chassis/lid'));
+      assert.deepEqual(lid, { kind: 'poly', key: 'robot:chassis/lid', layer: 'solids', pts: raised(view, rounded, config.chassisHeight), fill: '#38bdf8' }, where);
+      assert.equal(lid.pts.length, 16);
+      assert.deepEqual(list.item('robot:chassis/top'), { kind: 'flat', key: 'robot:chassis/top', layer: 'solids', painter: 'robotTop', z: config.chassisHeight }, where);
+      assert.equal(list.at('robot:chassis/top'), list.at('robot:chassis/lid') + 1, where);
+      assert.ok(list.at('robot:chassis/lid') > list.at(faces[faces.length - 1].key), where);
+    }
+  }
+});
+
+test('a dark wheel with a hub on each long side of the robot that faces the viewer', () => {
+  const wheelKeys = (list: Listed): string[] => list.keys.filter((key) => key.startsWith('robot:wheel-') || key.startsWith('robot:hub-'));
+  // facing east: the right side looks at the viewer; facing west: the left side; facing up or down the mat: no long side is seen
+  assert.deepEqual(wheelKeys(facing(FIRE_RESCUE, Math.PI / 2)), ['robot:wheel-right', 'robot:hub-right']);
+  assert.deepEqual(wheelKeys(facing(FIRE_RESCUE, -Math.PI / 2)), ['robot:wheel-left', 'robot:hub-left']);
+  assert.deepEqual(wheelKeys(facing(FIRE_RESCUE, 0)), []);
+  assert.deepEqual(wheelKeys(facing(FIRE_RESCUE, Math.PI)), []);
+  // (a side seen nearly edge-on shows no wheel yet)
+  assert.deepEqual(wheelKeys(facing(FIRE_RESCUE, 0.04)), []);
+  assert.deepEqual(wheelKeys(facing(FIRE_RESCUE, 0.3)), ['robot:wheel-right', 'robot:hub-right']);
+  assert.deepEqual(wheelKeys(facing(FIRE_RESCUE, Math.PI + 0.3)), ['robot:wheel-left', 'robot:hub-left']);
+
+  for (const f of [FIRE_RESCUE, FIRE_CHIEF]) {
+    for (const [heading, side, name] of [[Math.PI / 2, 1, 'right'], [1.1, 1, 'right'], [-Math.PI / 2, -1, 'left'], [-2.2, -1, 'left']] as const) {
+      const list = facing(f, heading);
+      const { view } = list;
+      const config = list.scene.sim.robotConfig;
+      const pose = list.scene.sim.world.robot.pose;
+      const r = config.wheelDiameter / 2;
+      const wheel = poly(list.item(`robot:wheel-${name}`));
+      const hub = poly(list.item(`robot:hub-${name}`));
+      assert.deepEqual({ fill: wheel.fill, stroke: wheel.stroke, width: wheel.width, points: wheel.pts.length }, { fill: '#1f2937', stroke: '#0b1220', width: 1, points: 14 });
+      assert.deepEqual({ fill: hub.fill, stroke: hub.stroke, points: hub.pts.length }, { fill: '#6b7280', stroke: undefined, points: 14 });
+      // its middle: beside the axle, just outside the side of the chassis, half a wheel above the floor
+      const out = config.chassisWidth / 2 + 0.5;
+      const axle = project(view, pose.x + side * out * Math.cos(heading), pose.y + side * out * Math.sin(heading), r);
+      const middle = (pts: Vec2[]): Vec2 => ({ x: pts.reduce((sum, p) => sum + p.x, 0) / pts.length, y: pts.reduce((sum, p) => sum + p.y, 0) / pts.length });
+      for (const disc of [wheel, hub]) {
+        assert.ok(Math.abs(middle(disc.pts).x - axle.x) < 1e-9 && Math.abs(middle(disc.pts).y - axle.y) < 1e-9, `${f.game.id}, ${name}`);
+      }
+      // it stands on the floor and is as tall as the wheel; the hub is 0.38 of it
+      const tall = (pts: Vec2[]): number => Math.max(...pts.map((p) => p.y)) - Math.min(...pts.map((p) => p.y));
+      assert.ok(Math.max(...wheel.pts.map((p) => p.y)) <= project(view, pose.x, pose.y + side * out * Math.sin(heading), 0).y + 2 * r * view.scale, name);
+      wheel.pts.forEach((p, k) => {
+        assert.ok(Math.abs(hub.pts[k].x - (axle.x + 0.38 * (p.x - axle.x))) < 1e-9 && Math.abs(hub.pts[k].y - (axle.y + 0.38 * (p.y - axle.y))) < 1e-9, name);
+      });
+      assert.ok(tall(wheel.pts) > 1.9 * r * view.rise * view.scale && tall(wheel.pts) <= 2 * r * view.rise * view.scale + 2 * r * view.scale, name);
+      if (Math.abs(Math.abs(heading) - Math.PI / 2) < 1e-9) {
+        // seen face-on: as wide as the wheel, half as tall (the tilt)
+        const wide = Math.max(...wheel.pts.map((p) => p.x)) - Math.min(...wheel.pts.map((p) => p.x));
+        assert.ok(Math.abs(wide - 2 * r * view.scale) < 1e-9, name);
+        assert.ok(tall(wheel.pts) <= 2 * r * view.rise * view.scale + 1e-9, name);
+      }
+      // painted on the side faces, under the lid
+      const lastFace = Math.max(...list.keys.map((key, i) => (key.startsWith('robot:chassis/face') ? i : -1)));
+      assert.ok(list.at(wheel.key) > lastFace && list.at(hub.key) === list.at(wheel.key) + 1 && list.at(hub.key) < list.at('robot:chassis/lid'), name);
+    }
+  }
+});
+
+test('the arm of the claw is painted with the chassis: before it when the claw points away from the viewer, after it when it points at the viewer', () => {
+  for (const f of FIELDS) {
+    const sim = playedMatch(f).sim;
+    const config = sim.robotConfig;
+    const g = config.gripper;
+    for (const heading of [0, 1, -1.2, Math.PI, 2.5, -2]) {
+      const list = listOf(changed(sim, { pose: { heading } }), f.margin);
+      const where = `${f.game.id}, heading ${heading}`;
+      if (!g.enabled) {
+        assert.ok(!list.has('robot:arm'), where);
+        continue;
+      }
+      // as high as the top of the fingers, in the colour of the fingers (lighter the higher the arm is)
+      const lifted = liftFraction(config, sim.world.robot.gripper.height);
+      const fill = rgbCss(shade({ r: 51, g: 65, b: 85 }, lifted * 0.45));
+      assert.deepEqual(list.item('robot:arm'), { kind: 'flat', key: 'robot:arm', layer: 'solids', painter: 'arm', z: sim.world.robot.gripper.height + g.fingerHeight, fill }, where);
+      const firstOfChassis = list.keys.findIndex((key) => key.startsWith('robot:chassis/'));
+      if (Math.cos(heading) > 0) assert.equal(list.at('robot:arm'), firstOfChassis - 1, `${where}: just before the chassis`);
+      else assert.equal(list.at('robot:arm'), list.at('robot:chassis/top') + 1, `${where}: just after the chassis`);
+    }
+  }
+  // the arm down: the dark colour of the view from above
+  const down = listOf(matchOn(FIRE_RESCUE).sim, FIRE_RESCUE.margin);
+  assert.equal((flat(down.item('robot:arm')) as { fill?: string }).fill, 'rgb(51, 65, 85)');
+});
+
+test('the fingers: their faces and tops in the colour of the arm; their outline is the last mark of the solids, whenever the robot has a claw', () => {
+  for (const f of FIELDS) {
+    for (const [name, list] of pictures(f)) {
+      const where = `${f.game.id}, ${name}`;
+      const sim = list.scene.sim;
+      const g = sim.robotConfig.gripper;
+      const outlines = list.items.filter((item) => item.layer === 'outlines').map((item) => item.key);
+      if (!g.enabled) {
+        assert.deepEqual(outlines, [], where);
+        assert.ok(list.keys.every((key) => !key.startsWith('robot:finger')), where);
+        continue;
+      }
+      const holding = sim.world.robot.gripper.holding;
+      const fingers = ['robot:finger-left/outline-light', 'robot:finger-left/outline', 'robot:finger-right/outline-light', 'robot:finger-right/outline'];
+      // the outline of what the claw holds first, the fingers last
+      assert.deepEqual(outlines, holding === null ? fingers : ['held-outline', ...fingers], where);
+      // after everything of the solids and of the sensors; only the names of the zones and the ghost come later
+      const first = list.at(outlines[0]);
+      assert.ok(list.items.slice(0, first).every((item) => RELIEF_LAYERS.indexOf(item.layer) < RELIEF_LAYERS.indexOf('outlines')), where);
+      assert.ok(list.items.slice(first + outlines.length).every((item) => item.layer === 'names' || item.layer === 'ghost'), where);
+
+      const lifted = liftFraction(sim.robotConfig, sim.world.robot.gripper.height);
+      const arm = shade({ r: 51, g: 65, b: 85 }, lifted * 0.45);
+      for (const side of ['left', 'right']) {
+        const s = list.solid(`robot:finger-${side}`);
+        const top = raised(list.view, s.draw, s.z1);
+        // a light line under a dark one: it shows on the blue of the robot and on a dark mat
+        assert.deepEqual(list.item(`${s.key}/outline-light`), { kind: 'poly', key: `${s.key}/outline-light`, layer: 'outlines', pts: top, stroke: '#ffffff', width: 2.4, alpha: 0.75 }, where);
+        assert.deepEqual(list.item(`${s.key}/outline`), { kind: 'poly', key: `${s.key}/outline`, layer: 'outlines', pts: top, stroke: '#0f172a', width: 1, alpha: 0.9 }, where);
+        // the finger itself, among the solids
+        assert.deepEqual(list.item(`${s.key}/top`), { kind: 'poly', key: `${s.key}/top`, layer: 'solids', pts: top, fill: rgbCss(arm), stroke: lifted > 0.5 ? '#0f172a' : '#e2e8f0', width: 1 }, where);
+        for (const face of sideFaces(s.draw, s.z0, s.z1, list.view)) {
+          assert.equal(poly(list.item(`${s.key}/face${face.edge}`)).fill, rgbCss(shade(arm, -0.2 - 0.16 * face.nx)), where);
+        }
+      }
+      if (holding !== null) {
+        const held = list.solid(`body:${holding}`);
+        assert.deepEqual(list.item('held-outline'), { kind: 'poly', key: 'held-outline', layer: 'outlines', pts: raised(list.view, held.draw, held.z1), stroke: '#ffffff', width: 1.5, alpha: 0.55 }, where);
+      }
+    }
+  }
+  // with the robot facing up the mat the lowered claw is behind the body: the outline is there all the same
+  const up = facing(FIRE_RESCUE, 0);
+  assert.ok(up.at('robot:finger-left/top') < up.at('robot:chassis/top'), 'the fingers are painted before the chassis');
+  assert.ok(up.at('robot:finger-left/outline') > up.at('robot:chassis/top'));
+});
+
+test('a thing the claw holds above the floor has a dashed mark on the floor straight under it', () => {
+  const marks = (list: Listed): string[] => list.items.filter((item) => item.layer === 'marks').map((item) => item.key);
+  let lifted = 0;
+  for (const f of FIELDS) {
+    // before the match the claw holds nothing: no mark
+    assert.deepEqual(marks(listOf(matchOn(f).sim, f.margin)), [], f.game.id);
+    const sim = playedMatch(f).sim;
+    const list = listOf(sim, f.margin);
+    const holding = sim.world.robot.gripper.holding;
+    if (holding === null) {
+      assert.deepEqual(marks(list), [], f.game.id);
+      continue;
+    }
+    lifted++;
+    const body = sim.world.bodies.find((b) => b.id === holding) as Body;
+    assert.ok(body.z > 60, `${f.game.id}: ${holding} is ${body.z} mm above the floor`);
+    assert.deepEqual(marks(list), ['drop-mark/fill', 'drop-mark/light', 'drop-mark/dark'], f.game.id);
+    // its footprint, on the floor: a light fill, a white line, and a dark dashed line on it
+    const foot = raised(list.view, obbCorners(body), 0);
+    assert.deepEqual(list.item('drop-mark/fill'), { kind: 'poly', key: 'drop-mark/fill', layer: 'marks', pts: foot, fill: 'rgba(15, 23, 42, 0.28)' });
+    assert.deepEqual(list.item('drop-mark/light'), { kind: 'poly', key: 'drop-mark/light', layer: 'marks', pts: foot, stroke: 'rgba(255, 255, 255, 0.9)', width: 2.2 });
+    assert.deepEqual(list.item('drop-mark/dark'), { kind: 'poly', key: 'drop-mark/dark', layer: 'marks', pts: foot, stroke: 'rgba(15, 23, 42, 0.8)', width: 1.1, dash: [4, 3] });
+    // under every solid, over the shadows; the thing itself is drawn higher up the screen by half its height above the floor
+    assert.ok(list.at('drop-mark/fill') > list.at('shadows') && list.at('drop-mark/dark') < list.items.findIndex((item) => item.layer === 'solids'), f.game.id);
+    const lid = poly(list.item(`body:${holding}/lid`));
+    assert.ok(Math.abs(foot[0].y - lid.pts[0].y - (body.z + body.h) * list.view.rise * list.view.scale) < 1e-9, f.game.id);
+    assert.equal(foot[0].x, lid.pts[0].x);
+
+    // held, but (nearly) on the floor - the claw has closed and not lifted yet: no mark; from 1 mm up: the mark
+    const at = (z: number): Listed => listOf(changed(sim, { bodies: sim.world.bodies.map((b) => (b.id === holding ? { ...b, z } : b)) }), f.margin);
+    assert.deepEqual(marks(at(0)), [], f.game.id);
+    assert.deepEqual(marks(at(1)), [], f.game.id);
+    assert.deepEqual(marks(at(1.5)), ['drop-mark/fill', 'drop-mark/light', 'drop-mark/dark'], f.game.id);
+  }
+  assert.equal(lifted, 7);
+});
+
+test('the air of the fan is in the list while the fan blows, at the height of the top of the robot', () => {
+  const before = matchOn(FIRE_CHIEF).sim;
+  assert.ok(!listOf(before, FIRE_CHIEF.margin).has('fan-air'));
+  const blowing = playedMatch(FIRE_CHIEF).sim;
+  for (const options of [ALL_ON, ALL_OFF]) {
+    // (whatever is switched on under the mat: as in the view from above)
+    const list = listOf(blowing, FIRE_CHIEF.margin, { options });
+    assert.deepEqual(list.item('fan-air'), { kind: 'flat', key: 'fan-air', layer: 'sensors', painter: 'fanAir', z: blowing.robotConfig.chassisHeight });
+    assert.equal(list.at('fan-air'), Math.max(...list.items.map((item, i) => (item.layer === 'solids' ? i : -1))) + 1, 'right after the solids');
+  }
+  // a robot without a fan never has it
+  for (const f of FIELDS) {
+    if (f !== FIRE_CHIEF) assert.ok(!listOf(playedMatch(f).sim, f.margin).has('fan-air'), f.game.id);
+  }
+});
+
+// =============================================================================================
+// What the referee holds
+// =============================================================================================
+
+test('the Team Box on the robot is glass: light faces with firm edges, its name on top, and no shadow', () => {
+  for (const sim of [matchOn(LOCKER_ROOM).sim, playedMatch(LOCKER_ROOM).sim]) {
+    const list = listOf(sim, LOCKER_ROOM.margin);
+    const { view } = list;
+    const prop = (sim.world.props ?? []).find((p) => p.id === PROP_TEAM_BOX);
+    assert.ok(prop && prop.frame === 'robot' && prop.z === sim.robotConfig.chassisHeight);
+    const s = list.solid(`prop:${PROP_TEAM_BOX}`);
+    const seen = sideFaces(s.draw, s.z0, s.z1, view);
+    const edge = css(prop.fill, -0.45);
+    const expected: ReliefItem[] = [];
+    for (const face of seen) {
+      // each face at 40 %, so that the screen and the lights of the robot show through; then its outline, not see-through
+      expected.push({ kind: 'poly', key: `${s.key}/face${face.edge}`, layer: 'solids', pts: face.quad, fill: css(prop.fill, -0.2 - 0.16 * face.nx), alpha: 0.4 });
+      expected.push({ kind: 'poly', key: `${s.key}/edge${face.edge}`, layer: 'solids', pts: face.quad, stroke: edge, width: 1.4 });
+    }
+    const top = raised(view, s.draw, s.z1);
+    expected.push({ kind: 'poly', key: `${s.key}/top`, layer: 'solids', pts: top, fill: prop.fill, alpha: 0.4 });
+    expected.push({ kind: 'poly', key: `${s.key}/top-edge`, layer: 'solids', pts: top, stroke: edge, width: 1.4 });
+    // its name: the referee's own word, upright in the middle of its top, 11 pixels high
+    const box = propBox(prop, sim.world.robot.pose);
+    const middle = project(view, box.x, box.y, prop.z + prop.h);
+    expected.push({ kind: 'text', key: `${s.key}/label`, layer: 'solids', text: prop.label, x: middle.x, y: middle.y, size: 11, ink: '#0f172a', halo: 'rgba(255, 255, 255, 0.85)', haloWidth: 3 });
+    assert.deepEqual(list.items.filter((item) => belongsTo(item.key, s.key)), expected);
+    assert.ok(seen.length >= 1 && prop.label.length > 0);
+    // on the robot: painted after its top
+    assert.ok(list.at(`${s.key}/face${seen[0].edge}`) > list.at('robot:chassis/top'));
+  }
+});
+
+test('the card the referee holds in front of the robot is solid, drawn thicker than it is, with its name over its top edge', () => {
+  // straight into the Scan Station, and stop there: the referee shows the card
+  const match = matchOn(LOCKER_ROOM, (io) => drive(io, 982));
+  match.until(match.played);
+  const props = (): string[] => (match.sim.world.props ?? []).map((prop) => prop.id);
+  match.until(() => props().includes(PROP_CARD));
+  assert.deepEqual(props(), [PROP_TEAM_BOX, PROP_CARD]);
+  const { sim } = match;
+  const card = (sim.world.props ?? []).find((p) => p.id === PROP_CARD);
+  assert.ok(card && card.frame === 'robot' && card.z === 0 && Math.min(card.w, card.l) === 2);
+
+  for (const size of [320, 800]) {
+    const list = listOf(sim, LOCKER_ROOM.margin, { size });
+    const { view } = list;
+    const s = list.solid(`prop:${PROP_CARD}`);
+    assert.ok(s.what.type === 'prop' && s.what.thin);
+    const mine = list.items.filter((item) => belongsTo(item.key, s.key));
+    const seen = sideFaces(s.draw, s.z0, s.z1, view);
+    // solid faces in its colour (no glass: nothing is behind it that must be seen)
+    assert.deepEqual(mine.slice(0, seen.length), seen.map((face): ReliefItem => ({ kind: 'poly', key: `${s.key}/face${face.edge}`, layer: 'solids', pts: face.quad, fill: css(card.fill, -0.2 - 0.16 * face.nx), stroke: css(card.fill, -0.5), width: 1.1 })));
+    assert.deepEqual(mine[seen.length], { kind: 'poly', key: `${s.key}/top`, layer: 'solids', pts: raised(view, s.draw, card.h), fill: card.fill, stroke: css(card.fill, -0.45), width: 1.25 });
+    // 5 pixels thick on the screen, whatever the size of the stage
+    const thick = Math.min(...[0, 1].map((i) => Math.hypot(s.draw[i + 1].x - s.draw[i].x, s.draw[i + 1].y - s.draw[i].y)));
+    assert.ok(Math.abs(thick * view.scale - 5) < 1e-9, `${size}px: ${thick * view.scale} pixels`);
+    // its name: the colour the referee shows, in the words of the view from above, one line above the middle of its top edge
+    const middle = project(view, s.what.box.x, s.what.box.y, card.h);
+    assert.deepEqual(mine[seen.length + 1], { kind: 'text', key: `${s.key}/label`, layer: 'solids', text: `${card.label} card`, x: middle.x, y: middle.y - 11, size: 11, ink: '#0f172a', halo: 'rgba(255, 255, 255, 0.92)', haloWidth: 3 });
+    assert.equal(mine.length, seen.length + 2);
+    assert.ok(card.label.length > 0);
+    // the Team Box is still glass beside it, and neither casts a shadow
+    assert.equal(poly(list.item(`prop:${PROP_TEAM_BOX}/top`)).alpha, 0.4);
+    assert.equal((list.item('shadows') as Extract<ReliefItem, { kind: 'shadows' }>).hulls.length, list.solids - 2);
+    // the names of the zones keep clear of the words on the Team Box only
+    assert.deepEqual((list.item('zone-names') as ZoneNamesItem).avoid.map((label) => label.text), ['Team Box']);
+  }
+});
+
+test('a letter flap of Fire Fighter is a solid box on its tower; its letter is as high as on the mat', () => {
+  const f = field(fireFighterGame);
+  const match = matchOn(f);
+  const flaps = (): Array<{ id: string; label: string }> => (match.sim.world.props ?? []).map((prop) => ({ id: prop.id, label: prop.label }));
+  // before a cube stands in a tower no flap shows a letter: boxes without a name
+  const before = listOf(match.sim, f.margin);
+  assert.equal(flaps().length, 5);
+  assert.ok(flaps().every((flap) => flap.label === '' && !before.has(`prop:${flap.id}/label`) && before.has(`prop:${flap.id}/top`)));
+
+  // a cube put down right in the middle of tower M: its flap shows the letter
+  const cube = match.sim.world.bodies.find((body) => body.id === cubeId('red-left-upper'));
+  assert.ok(cube);
+  Object.assign(cube, { x: SQUARE_MIDDLES.M.x, y: SQUARE_MIDDLES.M.y });
+  match.until(() => flaps().find((flap) => flap.id === flapId('M'))?.label === 'M');
+  const prop = (match.sim.world.props ?? []).find((p) => p.id === flapId('M'));
+  assert.ok(prop && prop.frame === 'mat' && prop.labelMm !== undefined);
+  for (const size of [320, 800]) {
+    const list = listOf(match.sim, f.margin, { size });
+    const s = list.solid(`prop:${prop.id}`);
+    // solid: it stands on the mat's tower, not on the robot
+    assert.equal(poly(list.item(`${s.key}/top`)).alpha, undefined);
+    assert.equal(poly(list.item(`${s.key}/top`)).width, 1.25);
+    assert.ok(!list.has(`${s.key}/top-edge`));
+    const middle = project(list.view, prop.x, prop.y, prop.z + prop.h);
+    assert.deepEqual(list.item(`${s.key}/label`), { kind: 'text', key: `${s.key}/label`, layer: 'solids', text: 'M', x: middle.x, y: middle.y, size: prop.labelMm * list.view.scale, ink: '#0f172a', halo: 'rgba(255, 255, 255, 0.85)', haloWidth: 3 });
+    // (nothing rides on the robot here: the names of the zones have nothing to keep clear of)
+    assert.deepEqual((list.item('zone-names') as ZoneNamesItem).avoid, []);
+  }
+});
+
+test('every word in the list is a word of the field: the names of its things, and nothing else', () => {
+  for (const f of FIELDS) {
+    for (const [name, list] of pictures(f)) {
+      const sim = list.scene.sim;
+      const words = new Set<string>([...sim.world.bodies.map((body) => body.label), ...(sim.world.props ?? []).map((prop) => prop.label)]);
+      for (const item of list.items) {
+        if (item.kind === 'text') assert.ok(item.text.length > 0 && words.has(item.text), `${f.game.id}, ${name}: '${item.text}'`);
+        if (item.kind === 'zoneNames') assert.deepEqual(item.zones.map((zone) => zone.label), list.scene.overlays.map((zone) => zone.label), f.game.id);
+      }
+    }
+  }
+});
+
+// =============================================================================================
+// The names of the zones
+// =============================================================================================
+
+/** The width of a text as the stand-in canvas of the other tests measures it: 5 pixels a letter. */
+const textWidth = (label: string): number => label.length * 5;
+
+test('the names of the zones are not placed by the list: it carries the areas as they are seen, the stage and the letters', () => {
+  for (const f of FIELDS) {
+    const sim = matchOn(f).sim;
+    for (const [size, dpr] of [[320, 2], [500, 1], [900, 1]]) {
+      const list = listOf(sim, f.margin, { size, dpr });
+      const { view } = list;
+      const overlays = list.scene.overlays;
+      assert.ok(overlays.length >= 3, f.game.id);
+      const names = list.items.filter((item) => item.kind === 'zoneNames');
+      assert.equal(names.length, 1, f.game.id);
+      const item = names[0] as ZoneNamesItem;
+      // after every solid and every outline: a name is never under a thing
+      assert.ok(list.items.slice(list.at('zone-names') + 1).every((later) => later.layer === 'ghost'), f.game.id);
+      assert.deepEqual(
+        { key: item.key, layer: item.layer, origin: item.origin, fontSize: item.fontSize, gap: item.gap, ink: item.ink, halo: item.halo, haloWidth: item.haloWidth },
+        { key: 'zone-names', layer: 'names', origin: { x: view.originX, y: view.originY }, fontSize: 10, gap: 5, ink: '#0f172a', halo: 'rgba(255, 255, 255, 0.92)', haloWidth: 3 },
+        f.game.id,
+      );
+      // the canvas, less 3 pixels all round for the halo of the letters - counted from the corner of the mat
+      assert.deepEqual(item.stage, { x: 3 - view.originX, y: 3 - view.originY, w: size - 6, h: size - 6 }, f.game.id);
+      // each area: where its corners are seen (pixels from the corner of the mat) - as wide as from above, less deep
+      assert.equal(item.zones.length, overlays.length);
+      overlays.forEach((zone, i) => {
+        const { rect } = zone;
+        const a = project(view, rect.x, rect.y);
+        const b = project(view, rect.x + rect.w, rect.y + rect.h);
+        const seen = item.zones[i].rect;
+        assert.equal(item.zones[i].label, zone.label);
+        for (const [actual, expected] of [[seen.x, a.x - view.originX], [seen.y, a.y - view.originY], [seen.w, b.x - a.x], [seen.h, b.y - a.y]]) {
+          assert.ok(Math.abs(actual - expected) < 1e-9, `${f.game.id}: ${zone.label}`);
+        }
+        assert.ok(Math.abs(seen.w - rect.w * view.scale) < 1e-9 && Math.abs(seen.h - rect.h * view.scale * view.depth) < 1e-9, f.game.id);
+      });
+    }
+    // with Zones off there are no names
+    assert.ok(!listOf(sim, f.margin, { options: { overlays: false, sensors: true, trail: true } }).has('zone-names'), f.game.id);
+  }
+});
+
+test('zoneNamePlaces: every name below its area first, on the stage, and where placeZoneLabels puts it', () => {
+  let below = 0;
+  let names = 0;
+  for (const f of FIELDS) {
+    const sim = matchOn(f).sim;
+    for (const size of [320, 500, 900]) {
+      const list = listOf(sim, f.margin, { size });
+      const item = list.item('zone-names') as ZoneNamesItem;
+      const placed = zoneNamePlaces({ ...item, avoid: [] }, textWidth);
+      const places = placeZoneLabels(item.zones, textWidth, 10, 5, item.stage, 'below');
+      assert.deepEqual(placed, item.zones.map((zone, i) => ({ label: zone.label, x: item.origin.x + places[i].x, y: item.origin.y + places[i].y })), `${f.game.id} at ${size}px`);
+      placed.forEach((name, i) => {
+        names++;
+        if (places[i].below) below++;
+        // all of it on the canvas (where the stage is wide enough for it)
+        const half = textWidth(name.label) / 2;
+        if (2 * half <= size - 6) assert.ok(name.x - half >= 3 - 1e-9 && name.x + half <= size - 3 + 1e-9, `${f.game.id} at ${size}px: ${name.label}`);
+      });
+    }
+  }
+  // most names find their place below their area
+  assert.ok(names > 250 && below > names * 0.6, `${below} of ${names} names are below their areas`);
+});
+
+test('a zone name that would lie across the words on the Team Box is left out of that picture - and only that name', () => {
+  const sim = matchOn(LOCKER_ROOM).sim;
+  const start = listOf(sim, LOCKER_ROOM.margin);
+  const item = start.item('zone-names') as ZoneNamesItem;
+  // the list tells the painter where the words on the box are: their middle from the corner of the mat, their height
+  const label = text(start.item(`prop:${PROP_TEAM_BOX}/label`));
+  assert.deepEqual(item.avoid, [{ text: 'Team Box', x: label.x - start.view.originX, y: label.y - start.view.originY, size: 11 }]);
+  const all = zoneNamePlaces({ ...item, avoid: [] }, textWidth);
+  assert.equal(all.length, 13);
+
+  // by hand: a label right on the third name
+  const places = placeZoneLabels(item.zones, textWidth, 10, 5, item.stage, 'below');
+  const box = places[2].box;
+  assert.ok(box);
+  const on = zoneNamePlaces({ ...item, avoid: [{ text: 'Team Box', x: box.x + box.w / 2, y: box.y + box.h / 2, size: 11 }] }, textWidth);
+  assert.deepEqual(on, all.filter((_, i) => i !== 2));
+  // a label that only comes near it (one pixel clear of its letters) leaves it in
+  const wide = (textWidth('Team Box') * 11) / 10;
+  const beside = zoneNamePlaces({ ...item, avoid: [{ text: 'Team Box', x: box.x + box.w + wide / 2 + 1, y: box.y + box.h / 2, size: 11 }] }, textWidth);
+  assert.deepEqual(beside, all);
+  const above = zoneNamePlaces({ ...item, avoid: [{ text: 'Team Box', x: box.x + box.w / 2, y: box.y - 5.5 - 1, size: 11 }] }, textWidth);
+  assert.deepEqual(above, all);
+
+  // on the field: the robot stands so that the words on its box are exactly on a name - that name is gone, the others stay
+  const prop = (sim.world.props ?? []).find((p) => p.id === PROP_TEAM_BOX);
+  assert.ok(prop);
+  let skipped = 0;
+  for (const [i, place] of places.entries()) {
+    const target = place.box as { x: number; y: number; w: number; h: number };
+    const from = reliefToMat(start.view, label.x, label.y, prop.z + prop.h);
+    const to = reliefToMat(start.view, item.origin.x + target.x + target.w / 2, item.origin.y + target.y + target.h / 2, prop.z + prop.h);
+    const pose = sim.world.robot.pose;
+    const moved = listOf(changed(sim, { pose: { x: pose.x + to.x - from.x, y: pose.y + to.y - from.y } }), LOCKER_ROOM.margin);
+    const names = zoneNamePlaces(moved.item('zone-names') as ZoneNamesItem, textWidth);
+    assert.ok(!names.some((name) => name.label === all[i].label && name.x === all[i].x && name.y === all[i].y), `the name '${all[i].label}' is left out`);
+    // every name that is written is where it always is: no other name moves because one is left out
+    for (const name of names) assert.ok(all.some((other) => other.label === name.label && other.x === name.x && other.y === name.y), name.label);
+    assert.ok(names.length >= all.length - 3 && names.length < all.length, `${names.length} names`);
+    skipped += all.length - names.length;
+  }
+  assert.ok(skipped >= 13);
+  // where the robot stands when the match begins, every name is written
+  assert.equal(zoneNamePlaces(item, textWidth).length, 13);
+});
+
+// =============================================================================================
+// No canvas
+// =============================================================================================
+
+test('relief-list.ts decides and does not draw: no canvas, no document, no clock and no chance in it', () => {
+  const source = readFileSync(fileURLToPath(new URL('./relief-list.ts', import.meta.url)), 'utf8');
+  // (the code only: the comments may speak of the canvas)
+  const code = source.replace(/\/\*[^]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+  assert.ok(code.length > 5000);
+  for (const word of [/\bctx\b/, /CanvasRenderingContext2D/, /\bdocument\b/, /\bwindow\b/, /getContext/, /measureText/, /Math\.random/, /Date\b/, /performance\b/]) {
+    assert.ok(!word.test(code), `relief-list.ts has ${word}`);
+  }
+  // of render.ts it takes numbers and arithmetic only: no painter
+  const taken = /import \{([^}]*)\} from '\.\/render';/.exec(code);
+  assert.ok(taken);
+  const names = taken[1].split(',').map((name) => name.trim().replace(/^type /, '')).filter((name) => name.length > 0);
+  assert.deepEqual(names.sort(), ['Beam', 'CUBE_KIND', 'FIRE_KIND', 'StageScene', 'TABLE_COLOR', 'beamOf', 'colourSight', 'liftFraction', 'placeZoneLabels']);
+});
