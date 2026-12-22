@@ -1,0 +1,149 @@
+{
+  "contract": "simulator-check",
+  "about": [
+    "The question that the server of www.makexlebanon.com (the site) asks the registration portal (make-x2026.vercel.app) about a student's code, and every answer of the portal.",
+    "Both repositories are to hold this file, byte for byte: the site in src/simulator/members/simulator-check-contract.json, the portal next to its simulator check. Each side pins the SHA-256 of its copy (with its line ends written as LF) in a test: a change of this file is a deliberate change, made in both copies and in both pins together.",
+    "The site's test answers each case from this file with a pretend portal and runs its real question (askPortal), expecting siteReads. The portal's test sends each case to its real check and expects portalSays.",
+    "Every code and every secret in this file is made up for the tests."
+  ],
+  "request": {
+    "method": "POST",
+    "url": "https://make-x2026.vercel.app/api/registration/simulator/check",
+    "headers": {
+      "Authorization": "Bearer <SIMULATOR_CHECK_SECRET>",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "code": "<the 8 characters of the code>",
+      "game": "<the name of the game>"
+    },
+    "bodyKeys": ["code", "game"],
+    "codeCharacters": "23456789ABCDEFGHJKMNPQRSTUVWXYZ",
+    "codeLength": 8,
+    "gamePattern": "^[a-z0-9-]{2,40}$"
+  },
+  "secret": {
+    "rule": "Tabs, spaces and line breaks (CR and LF) at both ends are taken off first, and nothing else (the four characters that fetch takes off both ends of a header value), and the site sends the secret without them. What is left must be made of the printable characters of ASCII only, from the space to \"~\" (no other character is sure to travel in the Authorization header unchanged; a no-break space, a byte order mark, a vertical tab or a form feed at an end is not taken off, so it makes the secret weak), have at least 32 characters and at least 12 different ones, and not hold \"makex\" in any letter case (as toLowerCase() makes it). A weaker value counts as missing: the site sends nothing, the portal refuses every question.",
+    "strong": [
+      "test-only-secret-0123456789-abcdefghjkmnpq",
+      "abcdefghijklabcdefghijklabcdefgh",
+      "abcdefghijkl abcdefghijkl abcdefgh",
+      "  abcdefghijklabcdefghijklabcdefgh\n",
+      "\tabcdefghijklabcdefghijklabcdefgh\r\n"
+    ],
+    "weak": [
+      "",
+      "abcdefghijklabcdefghijklabcdefg",
+      "  abcdefghijklabcdefghijklabcdefg \n",
+      "abcdefghijkabcdefghijkabcdefghijkabcdefghijk",
+      "test-only-MakeX-0123456789-abcdefghjkmnpq",
+      "test-only-ma\u212aex-0123456789-abcdefghjkmnpq",
+      "abcdefghijklabcdefghijklabcdefg\ud83d\ude00",
+      "abcdefghijklabcdefghijklabcdefgh\u0645",
+      "abcdefghijklabcdefghijklabcdefg\u00e9",
+      "abcdefghijkl\tabcdefghijklabcdefgh",
+      "abcdefghijklabcdefghijklabcdefgh\u00a0",
+      "\ufeffabcdefghijklabcdefghijklabcdefgh",
+      "abcdefghijklabcdefghijklabcdefgh\u000b",
+      "\fabcdefghijklabcdefghijklabcdefgh",
+      "abcdefghijklabcdefghijklabcdefgh\u3000",
+      "\u2028abcdefghijklabcdefghijklabcdefgh"
+    ]
+  },
+  "cases": [
+    {
+      "name": "ok",
+      "situation": "the code of a student, or the class code, of an approved school or club whose codes are not stopped",
+      "code": "7K2M9QXD",
+      "game": "fire-chief",
+      "siteSends": true,
+      "portalSays": { "status": 200, "body": { "verdict": "ok" } },
+      "siteReads": "ok"
+    },
+    {
+      "name": "unknown",
+      "situation": "no student and no school or club has this code (never made, replaced or removed)",
+      "code": "7K2M9QXD",
+      "game": "fire-rescue",
+      "siteSends": true,
+      "portalSays": { "status": 200, "body": { "verdict": "unknown" } },
+      "siteReads": "unknown"
+    },
+    {
+      "name": "paused",
+      "situation": "the code is known, but its school or club is not approved (waiting, refused or suspended), or its codes are stopped for the simulator fee",
+      "code": "7K2M9QXD",
+      "game": "drone",
+      "siteSends": true,
+      "portalSays": { "status": 200, "body": { "verdict": "paused" } },
+      "siteReads": "paused"
+    },
+    {
+      "name": "secret refused",
+      "situation": "the question carries another secret than the portal's (or none), or the portal has no strong secret",
+      "code": "7K2M9QXD",
+      "game": "fire-chief",
+      "secret": "another",
+      "siteSends": true,
+      "portalSays": { "status": 401, "body": { "error": "This request was refused." } },
+      "siteReads": "unreachable"
+    },
+    {
+      "name": "not JSON",
+      "situation": "the question does not say Content-Type: application/json",
+      "code": "7K2M9QXD",
+      "game": "fire-chief",
+      "contentType": "text/plain",
+      "siteSends": true,
+      "portalSays": { "status": 415, "body": { "error": "Send the data as JSON." } },
+      "siteReads": "unreachable"
+    },
+    {
+      "name": "code too short",
+      "situation": "7 characters: the site does not send it; the portal refuses it",
+      "code": "7K2M9QX",
+      "game": "fire-chief",
+      "siteSends": false,
+      "portalSays": { "status": 400, "body": { "error": "This request was refused." } },
+      "siteReads": "busy"
+    },
+    {
+      "name": "code with a character of no code",
+      "situation": "the letter O is not one of the 31 characters: the site does not send it; the portal refuses it",
+      "code": "7K2M9QXO",
+      "game": "fire-chief",
+      "siteSends": false,
+      "portalSays": { "status": 400, "body": { "error": "This request was refused." } },
+      "siteReads": "busy"
+    },
+    {
+      "name": "game of the wrong shape",
+      "situation": "capital letters in the name of the game: the site does not send it; the portal refuses it",
+      "code": "7K2M9QXD",
+      "game": "Fire-Chief",
+      "siteSends": false,
+      "portalSays": { "status": 400, "body": { "error": "This request was refused." } },
+      "siteReads": "busy"
+    },
+    {
+      "name": "not set up",
+      "situation": "the portal's database is not set up for the codes",
+      "code": "7K2M9QXD",
+      "game": "fire-chief",
+      "portalStore": "not set up",
+      "siteSends": true,
+      "portalSays": { "status": 503, "body": { "error": "Registration is not set up yet." } },
+      "siteReads": "unreachable"
+    },
+    {
+      "name": "error",
+      "situation": "the portal's database fails",
+      "code": "7K2M9QXD",
+      "game": "fire-chief",
+      "portalStore": "failing",
+      "siteSends": true,
+      "portalSays": { "status": 500, "body": { "error": "Something went wrong. Please try again." } },
+      "siteReads": "unreachable"
+    }
+  ]
+}

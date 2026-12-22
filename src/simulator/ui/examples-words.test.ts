@@ -432,7 +432,7 @@ describe('a short "wait" is waited out', () => {
 
   test('"wait", then "no": the code is refused as usual', async () => {
     const server = setup([() => wait(2), no]);
-    assert.deepEqual(await server.ask(), { kind: 'rejected' });
+    assert.deepEqual(await server.ask(), { kind: 'rejected', wrong: true });
     assert.equal(server.asked(), 2);
   });
 

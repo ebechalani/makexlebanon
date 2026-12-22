@@ -7,7 +7,10 @@
  * "two games behind one address" asks about both.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { before, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { readCards } from '../fire-cadet/cards';
 import { ALL_GAMES, DRONE, FIRE_CADET, FIRE_CHIEF, FIRE_FIGHTER, FIRE_RESCUE, LOCKER_ROOM, LOGISTIQUE_INTELLIGENTE, ROBOT_EN_FETE, WAREHOUSE_SORT } from '../members/all-examples';
@@ -21,6 +24,7 @@ import {
   acceptedRecently,
   answerIsAbout,
   codeAnswerUse,
+  dropsSavedCode,
   followSavedCode,
   deviceDay,
   hiddenCode,
@@ -47,6 +51,7 @@ import {
   type CodeAsked,
   type ExamplesSource,
   type SavedCodeChange,
+  type UnlockOutcome,
 } from './member-unlock';
 import { loadJson, removeKey, saveJson, storageKey } from './storage';
 
@@ -162,7 +167,7 @@ describe('reading the server\'s answer', () => {
   });
 
   test('"no" is a refusal of the code; "wait" is busy', () => {
-    assert.deepEqual(readUnlockAnswer(403, { ok: false, reason: 'invalid-code' }), { kind: 'rejected' });
+    assert.deepEqual(readUnlockAnswer(403, { ok: false, reason: 'invalid-code' }), { kind: 'rejected', wrong: true });
     assert.deepEqual(readUnlockAnswer(400, { ok: false, reason: 'bad-request' }), { kind: 'rejected' });
     assert.deepEqual(readUnlockAnswer(413, { ok: false, reason: 'too-large' }), { kind: 'rejected' });
     assert.deepEqual(readUnlockAnswer(429, { ok: false, reason: 'too-many-attempts' }), { kind: 'busy' });
@@ -317,7 +322,7 @@ describe('asking the server', () => {
   });
 
   test('a wrong code is rejected; too many wrong codes is "busy"', async () => {
-    assert.deepEqual(await requestUnlock(RESCUE, 'FIRE-CCCC-4444', pretendServer(setup).fetch), { kind: 'rejected' });
+    assert.deepEqual(await requestUnlock(RESCUE, 'FIRE-CCCC-4444', pretendServer(setup).fetch), { kind: 'rejected', wrong: true });
     const busy = (async () => Response.json({ ok: false, reason: 'too-many-attempts' }, { status: 429 })) as unknown as typeof fetch;
     assert.deepEqual(await requestUnlock(RESCUE, CODE, busy), { kind: 'busy' });
   });
@@ -622,7 +627,7 @@ describe('two games behind one address', () => {
       `{"game":"warehouse-sort","code":"${ADVANCED_CODE}"}`,
     ]);
     // a wrong code is a wrong code here too
-    assert.deepEqual(await requestUnlock(FETE, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected' });
+    assert.deepEqual(await requestUnlock(FETE, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected', wrong: true });
     // an answer about another game - Warehouse Sort above all - or one without a name is no answer for this page
     for (const named of [{ game: 'fire-rescue' }, { game: 'fire-chief' }, { game: 'warehouse-sort' }, { game: 'locker-room' }, { game: 'fire-cadet' }, { game: 'fire-fighter' }, {}]) {
       const other = (async () => Response.json({ ...answer(false, [], []), ...named })) as unknown as typeof fetch;
@@ -684,7 +689,7 @@ describe('two games behind one address', () => {
       `{"game":"robot-en-fete","code":"${ADVANCED_CODE}"}`,
     ]);
     // a wrong code is a wrong code here too
-    assert.deepEqual(await requestUnlock(LOGI, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected' });
+    assert.deepEqual(await requestUnlock(LOGI, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected', wrong: true });
     // an answer about another game - the other French page above all - or one without a name is no answer for this page
     for (const named of [{ game: 'fire-rescue' }, { game: 'fire-chief' }, { game: 'warehouse-sort' }, { game: 'locker-room' }, { game: 'fire-cadet' }, { game: 'fire-fighter' }, { game: 'robot-en-fete' }, {}]) {
       const other = (async () => Response.json({ ...answer(false, [], []), ...named })) as unknown as typeof fetch;
@@ -749,7 +754,7 @@ describe('two games behind one address', () => {
     );
     assert.equal(server.sent.length, 3 * 5);
     // a wrong code is a wrong code here too
-    assert.deepEqual(await requestUnlock(DRONE_SOURCE, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected' });
+    assert.deepEqual(await requestUnlock(DRONE_SOURCE, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected', wrong: true });
     // an answer about another game, or one without a name, is no answer for this page
     for (const named of [...others.map((game) => ({ game: game.game })), {}]) {
       const other = (async () => Response.json({ ...answer(false, [], []), ...named })) as unknown as typeof fetch;
@@ -783,8 +788,8 @@ describe('two games behind one address', () => {
 
   test('a wrong code is rejected in both games; a server that does not know the game says nothing about the code', async () => {
     const server = pretendServer(setup);
-    assert.deepEqual(await requestUnlock(CHIEF, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected' });
-    assert.deepEqual(await requestUnlock(RESCUE, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected' });
+    assert.deepEqual(await requestUnlock(CHIEF, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected', wrong: true });
+    assert.deepEqual(await requestUnlock(RESCUE, 'FIRE-CCCC-4444', server.fetch), { kind: 'rejected', wrong: true });
     // a server that has the examples of Fire Rescue alone, asked about Fire Chief: "nothing is known",
     // with a right code, a wrong one and none - never "your code is wrong", and never the examples of the other game
     const rescueOnly = pretendServer({ ...setup, games: [FIRE_RESCUE] });
@@ -819,7 +824,7 @@ describe('two games behind one address', () => {
     // ... also when a short wait is waited out
     assert.deepEqual(await requestUnlockPatiently(CHIEF, CODE, before), { kind: 'unreachable' });
     // a wrong code is still a wrong code: that answer is the same in every game
-    assert.deepEqual(await requestUnlock(CHIEF, 'FIRE-CCCC-4444', before), { kind: 'rejected' });
+    assert.deepEqual(await requestUnlock(CHIEF, 'FIRE-CCCC-4444', before), { kind: 'rejected', wrong: true });
     // the page of Fire Rescue goes on working with that server, exactly as it did: its answer names no game, and is about Fire Rescue
     const counts: string[] = [];
     for (const code of [null, CODE, ADVANCED_CODE]) {
@@ -956,6 +961,50 @@ describe('several tabs of one browser and the one saved code', () => {
     assert.deepEqual(codeAnswerUse('saved', MEMBER, ADVANCED), { kind: 'drop', change: { kind: 'code', code: ADVANCED } });
   });
 
+  test('the saved code is taken out of the browser\'s memory only when the server looked at it and does not accept it - not a paused one, not one that could not be checked, never a typed one', () => {
+    const outcomes: Array<[UnlockOutcome, boolean]> = [
+      [{ kind: 'rejected', wrong: true }, true],
+      [{ kind: 'rejected', paused: true }, false],
+      [{ kind: 'rejected' }, false],
+      [{ kind: 'busy' }, false],
+      [{ kind: 'busy', waitSeconds: 5 }, false],
+      [{ kind: 'unreachable' }, false],
+      [{ kind: 'examples', member: true, lock: true, levels: [], cards: [], examples: [] }, false],
+    ];
+    for (const [outcome, drops] of outcomes) {
+      assert.equal(dropsSavedCode('saved', outcome), drops, JSON.stringify(outcome));
+      assert.equal(dropsSavedCode('typed', outcome), false, `typed: ${JSON.stringify(outcome)}`);
+    }
+    // as read from the server's answers: "invalid-code" on a 403 and nothing else
+    assert.equal(dropsSavedCode('saved', readUnlockAnswer(403, { ok: false, reason: 'invalid-code' })), true);
+    for (const [status, reason] of [
+      [403, 'code-paused'],
+      [400, 'bad-request'],
+      [413, 'too-large'],
+      [429, 'too-many-attempts'],
+      [403, 'too-many-attempts'],
+      [400, 'unknown-game'],
+      [405, 'method-not-allowed'],
+      [500, 'invalid-code'],
+      [200, 'invalid-code'],
+      [302, 'invalid-code'],
+    ] as const) {
+      assert.equal(dropsSavedCode('saved', readUnlockAnswer(status, { ok: false, reason })), false, `${status} ${reason}`);
+    }
+  });
+
+  test('the screen takes a saved code that is not accepted any more out of the browser\'s memory, in the branch of a refusal, after the answer was found to count', () => {
+    const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+    const source = readFileSync(path.join(REPO_ROOT, 'src/simulator/ui/useMemberExamples.ts'), 'utf8');
+    const counts = source.indexOf("const use = codeAnswerUse(about, code, codeInMemory());\n        if (use.kind === 'drop') {");
+    const refused = source.indexOf("} else if (outcome.kind === 'rejected') {", counts);
+    const drop = source.indexOf('          if (dropsSavedCode(about, outcome)) {\n            removeKey(SAVED_CODE_KEY);\n            setSaved(null);\n          }\n', refused);
+    const next = source.indexOf('} else {', refused);
+    assert.ok(counts > 0 && refused > counts, 'the answer is checked against the memory first (codeAnswerUse)');
+    assert.ok(drop > refused && drop < next, 'in the branch of a refusal: the key is removed (the other tabs hear of it) and the tab has no saved code');
+    assert.equal(source.split('dropsSavedCode(').length, 2, 'asked in that one place');
+  });
+
   test('a change of the saved code: the tab locks and takes the code in the memory for its saved code at once - before the server has answered', () => {
     assert.equal(followSavedCode({ kind: 'none' }), null);
     // forgotten: locked, and no saved code
@@ -987,15 +1036,19 @@ describe('several tabs of one browser and the one saved code', () => {
      */
     follow: (change: SavedCodeChange) => { savedCode: string | null } | { onlyAsk: string } | null;
     answerUse: (about: CodeAsked, code: string, inMemory: string | null) => CodeAnswerUse;
+    /** whether a refusal takes the saved code out of the browser's memory */
+    dropsSaved: (about: CodeAsked, outcome: UnlockOutcome) => boolean;
   }
-  const TODAY: Rules = { follow: followSavedCode, answerUse: codeAnswerUse };
-  /** Before: every tab wrote every accepted code back, no tab looked into the memory again, and a code that was only followed was nobody's saved code. */
+  const TODAY: Rules = { follow: followSavedCode, answerUse: codeAnswerUse, dropsSaved: dropsSavedCode };
+  /** Before: every tab wrote every accepted code back, no tab looked into the memory again, a code that was only followed was nobody's saved code, and a refused saved code stayed in the memory. */
   const BEFORE: Rules = {
     follow: (change) => (change.kind === 'none' ? null : change.kind === 'forgotten' ? { savedCode: null } : { onlyAsk: change.code }),
     answerUse: () => ({ kind: 'take', save: true }),
+    dropsSaved: () => false,
   };
 
-  type Reply = 'yes' | 'no' | 'not reached';
+  /** "no": the server does not accept the code ("invalid-code"); "paused": it is paused for now */
+  type Reply = 'yes' | 'no' | 'paused' | 'not reached';
   interface Question {
     tab: Tab;
     number: number;
@@ -1101,8 +1154,15 @@ describe('several tabs of one browser and the one saved code', () => {
         this.saved = question.code;
         if (use.save) this.browser.write(this, question.code);
         this.phase = 'unlocked';
+      } else if (reply === 'not reached') {
+        this.phase = 'unreachable';
       } else {
-        this.phase = reply === 'no' ? 'rejected' : 'unreachable';
+        this.phase = 'rejected';
+        const outcome: UnlockOutcome = reply === 'paused' ? { kind: 'rejected', paused: true } : { kind: 'rejected', wrong: true };
+        if (this.browser.rules.dropsSaved(question.about, outcome)) {
+          this.browser.remove(this);
+          this.saved = null;
+        }
       }
     }
     private ask(code: string, about: CodeAsked): void {
@@ -1166,6 +1226,36 @@ describe('several tabs of one browser and the one saved code', () => {
     assert.equal(play(TODAY), 'locked | locked | memory: nothing');
     // (the fault this test is for, played with the rules of before: the code is back in the memory and both tabs are open again)
     assert.equal(play(BEFORE), `open ${ADVANCED} | open ${ADVANCED} | memory: ${ADVANCED}`);
+  });
+
+  test('a saved code that the server does not accept any more is forgotten by the browser: every tab locks, and no visit sends it again - a paused code, and one that could not be checked, stay', () => {
+    const play = (rules: Rules, reply: Reply): { picture: string; sentLater: number } => {
+      const browser = new Browser(rules);
+      // a code saved on an earlier visit: each new tab asks about it
+      browser.memory = JSON.stringify({ code: MEMBER });
+      const [first, second] = [browser.open(), browser.open()];
+      assert.equal(browser.onTheWay.length, 2);
+      browser.answer(first, reply);
+      browser.answer(second, reply);
+      // the next visit
+      const sent = browser.sent;
+      browser.open();
+      return { picture: picture(browser), sentLater: browser.sent - sent };
+    };
+    assert.deepEqual(play(TODAY, 'no'), { picture: 'locked | locked | locked | memory: nothing', sentLater: 0 });
+    for (const reply of ['paused', 'not reached'] as const) {
+      assert.deepEqual(play(TODAY, reply), { picture: `locked | locked | locked | memory: ${MEMBER}`, sentLater: 1 }, reply);
+    }
+    // (with the rules of before, a code that is not accepted any more was sent again at every visit, in every game)
+    assert.deepEqual(play(BEFORE, 'no'), { picture: `locked | locked | locked | memory: ${MEMBER}`, sentLater: 1 });
+  });
+
+  test('a refusal of a TYPED code leaves the saved code alone - in this tab and in the memory', () => {
+    const browser = allOpenWith(ADVANCED, 2, TODAY);
+    browser.tabs[0].type(MEMBER);
+    browser.answer(browser.tabs[0], 'no');
+    assert.equal(picture(browser), `open ${ADVANCED} | open ${ADVANCED} | memory: ${ADVANCED}`);
+    assert.equal(browser.tabs[0].saved, ADVANCED);
   });
 
   test('a tab that follows never writes: forgetting in a tab that only followed locks every tab, and nothing comes back', () => {
@@ -1307,7 +1397,7 @@ describe('from 12 December 2026: running needs a code (the run gate)', () => {
 
   test('a paused code is a refusal that says so; nothing else is called paused', () => {
     assert.deepEqual(readUnlockAnswer(403, { ok: false, reason: 'code-paused' }), { kind: 'rejected', paused: true });
-    assert.deepEqual(readUnlockAnswer(403, { ok: false, reason: 'invalid-code' }), { kind: 'rejected' });
+    assert.deepEqual(readUnlockAnswer(403, { ok: false, reason: 'invalid-code' }), { kind: 'rejected', wrong: true });
     // the reason counts only on a 403, as every other refusal
     assert.deepEqual(readUnlockAnswer(200, { ok: false, reason: 'code-paused' }), { kind: 'unreachable' });
     assert.deepEqual(readUnlockAnswer(500, { ok: false, reason: 'code-paused' }), { kind: 'unreachable' });

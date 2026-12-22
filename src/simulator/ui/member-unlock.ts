@@ -151,15 +151,18 @@ export const UNLOCK_TIMEOUT_MS = 15_000;
  *                 (with an accepted code: every card). `lock`: running a simulator needs an
  *                 accepted code (from 12 December 2026; true only when the answer says exactly that)
  *   rejected      the server says no: the code is not (or no longer) accepted. `paused`: the code
- *                 is known, but paused for now (its school or club is not approved, or suspended)
- *   busy          too many wrong codes came from this network; the server asks to wait
- *                 (`waitSeconds`: for how long, when the server said so)
+ *                 is known, but paused for now (its school or club is not approved, or suspended).
+ *                 `wrong`: the server looked at the code and does not accept it ("invalid-code") -
+ *                 not said when it refused the request without looking at the code
+ *   busy          the server asks to wait a moment: too many wrong codes came from this network,
+ *                 or it has too many codes to check just now (`waitSeconds`: for how long, when
+ *                 the server said so)
  *   unreachable   no answer, an answer that makes no sense, or an answer about another game
  *                 than the one that was asked for - nothing is known
  */
 export type UnlockOutcome =
   | ({ kind: 'examples'; member: boolean; lock: boolean } & ExampleShelf)
-  | { kind: 'rejected'; paused?: true }
+  | { kind: 'rejected'; paused?: true; wrong?: true }
   | { kind: 'busy'; waitSeconds?: number }
   | { kind: 'unreachable' };
 
@@ -186,7 +189,12 @@ export function readUnlockAnswer(status: number, answer: unknown): UnlockOutcome
   }
   if (answer.ok !== false) return { kind: 'unreachable' };
   if (status === 429 || answer.reason === 'too-many-attempts') return { kind: 'busy' };
-  if (status >= 400 && status < 500 && typeof answer.reason === 'string' && REFUSED_CODE.has(answer.reason)) return answer.reason === 'code-paused' ? { kind: 'rejected', paused: true } : { kind: 'rejected' };
+  if (status >= 400 && status < 500 && typeof answer.reason === 'string' && REFUSED_CODE.has(answer.reason)) {
+    if (answer.reason === 'code-paused') return { kind: 'rejected', paused: true };
+    // (the server looked at the code and does not accept it: see dropsSavedCode)
+    if (answer.reason === 'invalid-code') return { kind: 'rejected', wrong: true };
+    return { kind: 'rejected' };
+  }
   return { kind: 'unreachable' };
 }
 
@@ -425,6 +433,23 @@ export function codeAnswerUse(about: CodeAsked, code: string, inMemory: string |
   if (about === 'typed') return { kind: 'take', save: true };
   const change = savedCodeNow(inMemory, code);
   return change.kind === 'none' ? { kind: 'take', save: false } : { kind: 'drop', change };
+}
+
+/**
+ * True when an answer (one that counts: see codeAnswerUse) takes the code saved on this device
+ * out of the browser's memory: the server looked at the SAVED code and does not accept it
+ * (`wrong`) - a class code that was replaced by a new one, the code of a student who was
+ * removed, or an old member code.
+ *
+ * Otherwise that code would be sent again at the start of every visit, in every game - and a
+ * student's code that the portal no longer knows counts each time as a wrong code for the whole
+ * network it comes from: the browsers of one class could put their school into the slow lane of
+ * the courtesy limit. A code that is paused stays (it works again once its school or club is
+ * approved), and so does one that could not be checked; a code that was typed is not in the
+ * memory before a "yes" anyway.
+ */
+export function dropsSavedCode(about: CodeAsked, outcome: UnlockOutcome): boolean {
+  return about === 'saved' && outcome.kind === 'rejected' && outcome.wrong === true;
 }
 
 // =============================================================================================

@@ -20,7 +20,8 @@
  *   415        { "ok": false, "reason": "bad-request" }               a request with a text that does not say "Content-Type: application/json"
  *   405        { "ok": false, "reason": "method-not-allowed" }        anything but POST
  *   413        { "ok": false, "reason": "too-large" }
- *   429        { "ok": false, "reason": "too-many-attempts" }         too many wrong codes just now: wait a moment (Retry-After) and try again
+ *   429        { "ok": false, "reason": "too-many-attempts" }         too many wrong codes just now (or too many codes at once on this copy
+ *                                                                      of the server): wait a moment (Retry-After) and try again
  *
  * "game" is "fire-rescue", "fire-chief", "warehouse-sort", "locker-room", "fire-cadet", "fire-fighter", "robot-en-fete", "logistique-intelligente" or "drone". A request without "game" - `{}` or
  * `{ "code": "..." }` - is about Fire Rescue: that is how its page asked while it was the only
@@ -35,8 +36,8 @@
  * card.
  *
  * The codes are the same for every game: a member code opens the members' examples of every
- * game, an advanced code every example of every game. Wrong codes are counted per address, not
- * per game.
+ * game, an advanced code every example of every game. Wrong codes are counted per address (an
+ * IPv6 address by its /64), not per game.
  *
  * Everything that decides is in src/simulator/members/unlock.ts, where it is tested; this file
  * only reads the request and sends the answer. No database, no cookies; every answer is marked
@@ -54,8 +55,8 @@
  */
 import { advancedSimulatorCodes, examplesForAdvancedCodesOnly, examplesOpenToEveryone, simulatorCodes } from '@content/simulator-codes';
 import { ALL_GAMES } from '@/simulator/members/all-examples';
-import { askPortal, runLockFrom, runLockSwitchedOff } from '@/simulator/members/portal-check';
-import { AttemptLimiter, handleUnlockRequest, MAX_BODY_BYTES, mistakesInSetup, type UnlockResponse, type UnlockSetup } from '@/simulator/members/unlock';
+import { askPortal, PORTAL_PLACES, RecentOk, runLockFrom, runLockSwitchedOff } from '@/simulator/members/portal-check';
+import { addressToCount, AttemptLimiter, FingerprintCap, handleUnlockRequest, MAX_BODY_BYTES, mistakesInSetup, PortalShare, RecentRefusals, type UnlockResponse, type UnlockSetup } from '@/simulator/members/unlock';
 
 /** It hashes with "node:crypto", so it runs on the Node.js runtime ... */
 export const runtime = 'nodejs';
@@ -73,7 +74,28 @@ export const maxDuration = 15;
 const limiter = new AttemptLimiter();
 
 /**
- * Where the request came from, or null when that is not known.
+ * The students' codes the portal said "ok" to in the last five minutes (see RecentOk): let in
+ * again without asking the portal, and before the courtesy limit. In the memory of this copy of
+ * the server only, like the limiter.
+ */
+const recentOk = new RecentOk();
+
+/**
+ * The codes refused in the last minute without counting - a paused code, an old member code (see
+ * RecentRefusals): the same "no" again, without a fingerprint to work out and without a question to
+ * the portal. In the memory of this copy of the server only, like the limiter.
+ */
+const recentRefusals = new RecentRefusals();
+
+/** How many fingerprints this copy of the server works out at once, and how many codes wait for a place (see FingerprintCap): one cap for the whole address, like the limiter. */
+const fingerprints = new FingerprintCap();
+
+/** How many questions of one network may be on their way to the portal at once, of the places askPortal has (see PortalShare): one share for the whole address, like the limiter. */
+const portalShare = new PortalShare(PORTAL_PLACES);
+
+/**
+ * Where the request came from, as the courtesy limit counts it (addressToCount: an IPv6 address
+ * by its /64), or null when that is not known.
  *
  * Vercel writes the visitor's address into "x-forwarded-for" itself and overwrites whatever a
  * visitor sent under that name, so there it can be trusted. (Next.js on a server of its own
@@ -89,8 +111,8 @@ const limiter = new AttemptLimiter();
 function clientAddress(request: Request): string | null {
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
   const address = forwarded || request.headers.get('x-real-ip')?.trim() || '';
-  // (an address is short: whatever else was sent under that name is not kept at full length)
-  return address === '' ? null : address.slice(0, 64);
+  // (whatever else was sent under that name is not kept at full length: see addressToCount)
+  return address === '' ? null : addressToCount(address);
 }
 
 /** The text of the request, or null when it is larger than allowed (reading stops right there). */
@@ -132,6 +154,10 @@ const SETUP: UnlockSetup = {
   runLockFrom: runLockFrom(),
   runLockOff: runLockSwitchedOff,
   askPortal: (code, game) => askPortal(code, game),
+  recentOk,
+  recentRefusals,
+  fingerprints,
+  portalShare,
 };
 
 /**
