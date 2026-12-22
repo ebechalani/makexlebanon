@@ -6,8 +6,9 @@
  *     height it frees, and nothing that stands on the field cut off at the top of the canvas;
  *   - the way to the screen and back, and the transforms that lay a drawing flat or keep it upright;
  *   - the solids: exactly the boxes of the engine;
- *   - the painting order: the facts it rests on, checked on tables; the ring that no order can
- *     solve; and the whole rule on moments made by the real engine, dot by dot;
+ *   - the painting order: the facts it rests on, checked on tables; what decides between two
+ *     things in one room, step by step; the rings that no order can solve, and what is painted
+ *     first then; and the whole rule on moments made by the real engine, dot by dot;
  *   - side faces, shadows, and the pointer on the robot;
  *   - the README: the numbers its section on this view gives are the numbers of relief.ts, and
  *     the view it says a first visit shows is the one the screen starts with.
@@ -913,6 +914,59 @@ test('paintedFirst(a, b) is the opposite of paintedFirst(b, a): on 20,000 seeded
   // a solid and itself: no order
   const one = prismOf('one', 1, boxAt(0, 0, 50, 50), 0, 70);
   assert.equal(paintedFirst(one, one), 0);
+
+  // Two things no thicker than half a millimetre at one height (two sheets on the mat, one lying
+  // across the other): by the heights alone each of them is "under" the other. That is no order:
+  // they share their room, and the convention decides - one answer and its opposite.
+  for (const thick of [0.2, 0.4, LEVEL]) {
+    const sheet = (key: string, x: number, y: number, z0 = 0): Prism => prismOf(key, 1, boxAt(x, y, 50, 50), z0, z0 + thick);
+    const first = sheet('first', 0, 0);
+    const others: Array<[Prism, -1 | 1, string]> = [
+      [sheet('second', 10, 5), -1, 'the other lies further south'],
+      [sheet('second', -10, -5), 1, 'the other lies further north'],
+      [sheet('second', 20, 0), -1, 'in one row: the key'],
+      [sheet('a', 20, 0), 1, 'in one row: the key'],
+      [sheet('second', 10, -5, 0.3), -1, 'the other begins 0.3 mm higher: the lower base first'],
+    ];
+    for (const [second, answer, why] of others) {
+      assert.equal(paintedFirst(first, second), answer, `${thick} mm thick, ${why}`);
+      assert.equal(paintedFirst(second, first), -answer, `${thick} mm thick, ${why}: the other way round`);
+    }
+  }
+  // ... and on 4,000 seeded pairs of thin and thick things at heights that nearly meet
+  let thinPairs = 0;
+  for (let k = 0; k < 4000; k++) {
+    const thing = (key: string): Prism => {
+      const z0 = pick([0, 0, 0.3, 0.5, 20]);
+      return prismOf(key, pick([1, 1, 2]), boxAt(random() * 80, random() * 80, 50, pick([50, 8]), pick([0, 90, random() * 360])), z0, z0 + pick([0.1, 0.2, 0.4, 0.5, 0.6, 20]));
+    };
+    const a = thing('a');
+    const b = thing('b');
+    assert.equal(paintedFirst(a, b) + paintedFirst(b, a), 0, `thin pair ${k}: ${JSON.stringify({ a, b })}`);
+    if (a.z1 <= b.z0 + LEVEL && b.z1 <= a.z0 + LEVEL && overlapDepth(a.pts, b.pts) > 0) thinPairs++;
+  }
+  assert.ok(thinPairs > 300, `${thinPairs} pairs where each is no higher than the base of the other`);
+});
+
+test('in the same room the convention decides, one step after the other: the rank, the lower base, the row further north, the key', () => {
+  // Each pair shares its room (the footprints 40 mm into each other, the heights too), and in each
+  // pair every LATER step of the convention would give the opposite answer.
+  const room = (key: string, rank: number, y: number, z0: number): Prism => prismOf(key, rank, boxAt(0, y, 50, 50), z0, z0 + 70);
+  const table: Array<[first: Prism, second: Prism, why: string]> = [
+    [room('z-wall', 0, 10, 30), room('a-cube', 1, 0, 0), 'a wall before a game element - though it begins higher, stands further south and its key comes later'],
+    [room('z-low', 1, 10, 0), room('a-high', 1, 0, 30), 'one rank: the lower base first - though it stands further south and its key comes later'],
+    [room('z-north', 1, 0, 30), room('a-south', 1, 10, 30), 'one rank, one base: the one further north first - though its key comes later'],
+    [room('a', 1, 0, 30), room('b', 1, 0, 30), 'one rank, one base, one row: the key'],
+  ];
+  for (const [first, second, why] of table) {
+    assert.ok(overlapDepth(first.pts, second.pts) > TOUCH && first.z1 > second.z0 + LEVEL && second.z1 > first.z0 + LEVEL, `${why}: they share their room`);
+    assert.equal(paintedFirst(first, second), -1, why);
+    assert.equal(paintedFirst(second, first), 1, `${why} (the other way round)`);
+    // the order of the whole list says the same, whichever comes first in the list
+    assert.deepEqual(paintingOrder([second, first]), { order: [first, second], cuts: 0 }, why);
+    assert.deepEqual(paintingOrder([first, second]), { order: [first, second], cuts: 0 }, why);
+  }
+  // (the bases of game elements differ like this only in a test: the engine never puts two bodies in one room)
 });
 
 test('footprints pressed into each other by up to 1.5 mm still count as side by side; deeper, the convention decides', () => {
@@ -937,6 +991,29 @@ test('footprints pressed into each other by up to 1.5 mm still count as side by 
   assert.equal(paintedFirst(lid(90 - LEVEL), chassis), 1);
   // (deeper than that it is the same room: the game element before the robot)
   assert.equal(paintedFirst(chassis, lid(89)), 1);
+
+  // ---- at an angle: a corner pressed into a corner. The MIDDLE column the two share decides,
+  // not their first or their last one (there the second box is a single point, and that point is
+  // its most southern one in that column while the rest of it lies north).
+  // (side 1: as written here; side -1: the same two boxes seen in a mirror, west and east swapped)
+  for (const side of [1, -1]) {
+    const mirrored = (pts: Vec2[]): Vec2[] => (side === 1 ? pts : pts.map((p) => ({ x: -p.x, y: p.y })).reverse());
+    const turnedBox = boxAt(0, 0, 70, 70, 60);
+    const eastCorner = turnedBox.reduce((best, p) => (p.x > best.x ? p : best));
+    const shape = boxAt(0, 0, 50, 50, 20);
+    const westCorner = shape.reduce((best, p) => (p.x < best.x ? p : best));
+    const turned = prismOf('turned', 1, mirrored(turnedBox), 0, 70);
+    // the west corner of the second box: 0.8 mm west and 0.4 mm north of the east corner of the first
+    const pressedIn = prismOf('pressed', 1, mirrored(shape.map((p) => ({ x: p.x - westCorner.x + eastCorner.x - 0.8, y: p.y - westCorner.y + eastCorner.y - 0.4 }))), 0, 70);
+    const deep = overlapDepth(turned.pts, pressedIn.pts);
+    assert.ok(deep > 0.3 && deep < 1, `pressed in by ${deep} mm`);
+    close(Math.min(turned.x1, pressedIn.x1) - Math.max(turned.x0, pressedIn.x0), 0.8, 1e-9, 'the columns they share');
+    assert.equal(paintedFirst(turned, pressedIn), 1, `side ${side}: the pressed-in box is the one behind, it is painted first`);
+    assert.equal(paintedFirst(pressedIn, turned), -1, `side ${side}`);
+    // and that is what the lines of sight say: where one meets both, the turned box is the nearer one at nearly every dot
+    const nearer = whoIsNearer(turned, pressedIn, 0.05);
+    assert.ok(nearer.a > 5000 && nearer.a > 50 * nearer.b, `side ${side}: ${JSON.stringify(nearer)}`);
+  }
 });
 
 test('overlapDepth and chordAt: how deep two footprints reach into each other, and the rows a footprint takes up in a column', () => {
@@ -993,6 +1070,52 @@ test('a ring: a raised finger over a cube, beside a tower support - one cut, and
   assert.deepEqual(paintingOrder([finger, cube]), { order: [cube, finger], cuts: 0 });
 });
 
+test('the same ring with a plate under the support: what is painted no longer holds back the solid over it', () => {
+  const cube = prismOf('cube', 1, boxAt(25, 25, 50, 50), 0, 70);
+  const plate = prismOf('plate', 1, boxAt(3, -12.25, 40, 22.5), 0, 5);
+  const support = prismOf('support', 1, boxAt(3, -12.25, 40, 22.5), 5, 100);
+  const finger = prismOf('finger', 2, boxAt(32.5, -16.65, 8, 50, 150), 75, 95);
+  assert.equal(paintedFirst(plate, support), -1, 'the plate is under the support');
+  assert.equal(paintedFirst(support, cube), -1);
+  assert.equal(paintedFirst(cube, finger), -1);
+  assert.equal(paintedFirst(finger, support), -1);
+  // The plate waits for nothing and is painted. Then the ring: at the cut the finger (first in the
+  // fixed order, it is the furthest north) still has the cube under it, but the support has nothing
+  // unpainted under it any more - its plate is done. So the support is taken, as without the plate.
+  for (const list of [[cube, plate, support, finger], [finger, support, plate, cube], [support, finger, cube, plate]]) {
+    const { order, cuts } = paintingOrder(list);
+    assert.equal(cuts, 1);
+    assert.deepEqual(order.map((s) => s.key), ['plate', 'support', 'cube', 'finger']);
+  }
+});
+
+test('a ring of four: at a cut only what stands UNDER a solid holds it back - not a lower thing beside it', () => {
+  // a board on the mat; a long bar lying on it, at an angle; a block on the mat north of the board,
+  // beside the bar; and a small box that floats north of the block, beside the bar, just as high
+  // as the bar's top (nothing is under it)
+  const board = prismOf('board', 1, boxAt(40, 120, 120, 40), 0, 40);
+  const bar = prismOf('bar', 1, boxAt(50, 50, 10, Math.hypot(60, 160), (Math.atan2(60, -160) * 180) / Math.PI), 40, 80);
+  const floating = prismOf('floating', 1, boxAt(0, 20, 40, 40), 80, 120);
+  const block = prismOf('block', 1, boxAt(0, 70, 40, 40), 0, 120);
+  assert.equal(paintedFirst(board, bar), -1, 'the board is under the bar');
+  assert.equal(paintedFirst(bar, floating), -1, 'the bar is north of the floating box in the columns they share');
+  assert.equal(paintedFirst(bar, block), -1, 'the bar is north of the block');
+  assert.equal(paintedFirst(floating, block), -1, 'the floating box is north of the block');
+  assert.equal(paintedFirst(block, board), -1, 'the block is north of the board');
+  assert.equal(paintedFirst(board, floating), 0, 'no column in common');
+  // the bar ends where the floating box begins, but it is BESIDE it, not under it
+  assert.ok(bar.z1 <= floating.z0 + LEVEL && overlapDepth(bar.pts, floating.pts) < 0);
+  // board, bar, block, board: a ring, and nothing waits for nothing. First cut: the floating box is
+  // the furthest north and has nothing under it. Second cut: the bar still has the board under it,
+  // the block has nothing. Then the board is free, and the bar after it.
+  for (const list of [[board, bar, floating, block], [block, floating, bar, board], [bar, block, board, floating]]) {
+    const { order, cuts } = paintingOrder(list);
+    assert.deepEqual(order.map((s) => s.key), ['floating', 'block', 'board', 'bar']);
+    assert.equal(cuts, 2);
+    assert.ok(order.indexOf(bar) > order.indexOf(board), 'never before what is under it');
+  }
+});
+
 test('a cube pushed against the chassis between the open fingers: no ring at any of 360 headings (25,920 moments)', () => {
   const config = fieldOf(fireRescueGame as Game<unknown>).robotConfig;
   const g = config.gripper;
@@ -1028,7 +1151,7 @@ test('a cube pushed against the chassis between the open fingers: no ring at any
   assert.equal(rings, 0);
 });
 
-test('paintingOrder: every solid once; among those that wait for nothing, walls first, then the one further north', () => {
+test('paintingOrder: every solid once; among those that wait for nothing, walls first, then the one further north, then the lower base', () => {
   const wall = prismOf('wall', 0, boxAt(500, 900, 300, 3), 0, 150);
   const north = prismOf('north', 1, boxAt(100, 100, 50, 50), 0, 70);
   const south = prismOf('south', 1, boxAt(300, 400, 50, 50), 0, 70);
@@ -1037,6 +1160,12 @@ test('paintingOrder: every solid once; among those that wait for nothing, walls 
   for (const list of [[south, robot, wall, north], [north, south, robot, wall], [robot, north, wall, south]]) {
     assert.deepEqual(paintingOrder(list), { order: [wall, robot, north, south], cuts: 0 });
   }
+  // in one row: the one with the lower base first, whichever comes first in the list
+  const low = prismOf('low', 1, boxAt(0, 100, 50, 50), 0, 50);
+  const high = prismOf('high', 1, boxAt(200, 100, 50, 50), 60, 110);
+  assert.equal(paintedFirst(low, high), 0, 'no column in common');
+  assert.deepEqual(paintingOrder([high, low]), { order: [low, high], cuts: 0 });
+  assert.deepEqual(paintingOrder([low, high]), { order: [low, high], cuts: 0 });
   // equal in everything: the order of the list
   const twin = (key: string): Prism => prismOf(key, 1, boxAt(key === 'left' ? 0 : 200, 0, 50, 50), 0, 70);
   assert.deepEqual(paintingOrder([twin('left'), twin('right')]).order.map((s) => s.key), ['left', 'right']);

@@ -113,7 +113,12 @@ function StageCanvasImpl(props: StageCanvasProps) {
   const reliefRef = useRef<{ top: StageView; sim: Simulation<unknown>; view: ReliefView } | null>(null);
   /** true when the picture must be redrawn although the simulation did not change */
   const dirtyRef = useRef(true);
-  const dragRef = useRef<{ pointerId: number; dx: number; dy: number; heading: number } | null>(null);
+  /**
+   * The robot while it is held: how far the point under the pointer is from its place (dx, dy),
+   * and - for a change of view during the drag, see sameView - the view that distance was taken
+   * in, where the pointer was last seen (screen pixels) and the place last asked for.
+   */
+  const dragRef = useRef<{ pointerId: number; dx: number; dy: number; heading: number; tilted: boolean; clientX: number; clientY: number; x: number; y: number } | null>(null);
   const wheelRef = useRef({ travelled: 0, lastEvent: 0, lastStep: 0 });
   /**
    * The ruler as it is at this very moment. The pointer can move again before React has drawn
@@ -387,7 +392,45 @@ function StageCanvasImpl(props: StageCanvasProps) {
     // pointer moves the robot keeps that distance: it does not jump at the first move. In the
     // tilted view this matters most - a pointer on the top of the robot is over a point of the
     // floor some 50 mm behind the place where the robot stands.
-    dragRef.current = { pointerId: event.pointerId, dx: point.x - pose.x, dy: point.y - pose.y, heading: pose.heading };
+    dragRef.current = {
+      pointerId: event.pointerId,
+      dx: point.x - pose.x,
+      dy: point.y - pose.y,
+      heading: pose.heading,
+      tilted: reliefNow() !== null,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      x: pose.x,
+      y: pose.y,
+    };
+  };
+
+  /**
+   * The view can change while the robot is held: the view button pressed with a second finger or
+   * with the keyboard, the ruler switched on. The same pixel then means another point of the
+   * floor, and with the old distance the robot would jump although the pointer did not move. So
+   * the distance is taken again in the view that is shown now, at the pixel where the pointer was
+   * last seen, from the place the robot was last put: it stays where it is, and follows the
+   * pointer from there. (While the view stays the same nothing is changed here.)
+   */
+  const sameView = (drag: NonNullable<typeof dragRef.current>): void => {
+    const tilted = reliefNow() !== null;
+    if (tilted === drag.tilted) return;
+    const point = matPoint(drag.clientX, drag.clientY);
+    if (!point) return;
+    drag.dx = point.x - drag.x;
+    drag.dy = point.y - drag.y;
+    drag.tilted = tilted;
+  };
+
+  /** The place of the held robot for a pointer over `point` - kept, with the pixel, for sameView. */
+  const dragTo = (drag: NonNullable<typeof dragRef.current>, point: Vec2, clientX: number, clientY: number): Pose => {
+    sameView(drag);
+    drag.clientX = clientX;
+    drag.clientY = clientY;
+    drag.x = point.x - drag.dx;
+    drag.y = point.y - drag.dy;
+    return { x: drag.x, y: drag.y, heading: drag.heading };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -395,7 +438,7 @@ function StageCanvasImpl(props: StageCanvasProps) {
     if (!point) return;
     const drag = dragRef.current;
     if (drag && drag.pointerId === event.pointerId) {
-      propsRef.current.onPlace({ x: point.x - drag.dx, y: point.y - drag.dy, heading: drag.heading }, 'move');
+      propsRef.current.onPlace(dragTo(drag, point, event.clientX, event.clientY), 'move');
       return;
     }
     const ruler = rulerRef.current;
@@ -452,7 +495,7 @@ function StageCanvasImpl(props: StageCanvasProps) {
     dragRef.current = null;
     event.currentTarget.style.cursor = 'grab';
     const point = matPoint(event.clientX, event.clientY);
-    if (point) propsRef.current.onPlace({ x: point.x - drag.dx, y: point.y - drag.dy, heading: drag.heading }, 'end');
+    if (point) propsRef.current.onPlace(dragTo(drag, point, event.clientX, event.clientY), 'end');
   };
 
   // the wheel listener must be able to stop the page from scrolling, which React's onWheel cannot

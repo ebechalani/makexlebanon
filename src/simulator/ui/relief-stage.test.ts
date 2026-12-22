@@ -14,13 +14,15 @@
  *     the face it turns to the viewer, its foot - takes hold of it, the first move does not shift
  *     it, the robot follows the point of the floor under the pointer, and the wheel turns the robot
  *     whose picture is under it; seen from above, every one of these is the arithmetic it always was;
+ *   - the view changes while the robot is held (the view button, the ruler): the robot does not
+ *     jump, and follows the pointer in the view that is shown from then on;
  *   - the name of the canvas for a screen reader, in both languages;
  *   - the button of the view on the mat: its two words and hints in both languages, its place and
- *     look beside the "Enlarge" button, that it is gone while the ruler is on; the row under the
- *     mat is what it was;
+ *     look beside the "Enlarge" button, that it is gone while the ruler is on and still there on
+ *     the enlarged stage; the row under the mat is what it was;
  *   - the choice is saved with the other choices of the stage and read back; an older record and
  *     a damaged one give the view of a first visit;
- *   - the sentence that is said once when the ruler takes the 3D view away.
+ *   - the sentence that is said once when the ruler takes the 3D view away, as a quiet message.
  *
  * The view of a first visit is one constant, DEFAULT_VIEW.relief in SimulatorApp.tsx. Whatever
  * depends on it here is worked out from that constant: when the owner changes the line, these
@@ -29,6 +31,9 @@
  *
  * A stand-in document has no layout and no real canvas: that the picture follows the finger in a
  * live page is held here by numbers only.
+ *
+ * Without jsdom these tests skip themselves - and the first test of the file fails, so that a
+ * missing stand-in document is never a quiet green.
  *
  * Run with:  npm run test:sim
  */
@@ -136,18 +141,24 @@ interface Stand {
 }
 let stand: Stand | null | undefined;
 
+type Jsdom = new (html: string, options?: object) => { window: Win };
+/** jsdom, or null where it cannot be loaded. (package.json does not name it: it comes with another package of the project.) */
+function jsdomOrNull(): Jsdom | null {
+  try {
+    return (createRequire(import.meta.url)('jsdom') as { JSDOM: Jsdom }).JSDOM;
+  } catch {
+    return null;
+  }
+}
+
 /** Node with a stand-in document whose canvases write down what is drawn into them; null without jsdom (the test is then skipped). */
 async function standIn(t: TestContext): Promise<Stand | null> {
   if (stand === undefined) {
-    let JSDOM: new (html: string, options?: object) => { window: Win };
-    try {
-      ({ JSDOM } = createRequire(import.meta.url)('jsdom') as { JSDOM: typeof JSDOM });
-    } catch {
-      stand = null;
-    }
-    if (stand === undefined) {
-      const win = new JSDOM!('<!DOCTYPE html><div id="root"></div>', { pretendToBeVisual: true, url: 'http://localhost/' }).window;
-      for (const name of ['window', 'document', 'navigator', 'Node', 'Element', 'HTMLElement', 'HTMLCanvasElement', 'HTMLImageElement', 'Event', 'MouseEvent', 'KeyboardEvent', 'localStorage', 'SVGElement', 'DOMParser', 'XMLSerializer', 'getComputedStyle', 'MutationObserver']) {
+    const JSDOM = jsdomOrNull();
+    if (!JSDOM) stand = null;
+    else {
+      const win = new JSDOM('<!DOCTYPE html><div id="root"></div>', { pretendToBeVisual: true, url: 'http://localhost/' }).window;
+      for (const name of ['window', 'document', 'navigator', 'Node', 'Element', 'HTMLElement', 'HTMLCanvasElement', 'HTMLImageElement', 'Event', 'MouseEvent', 'KeyboardEvent', 'FocusEvent', 'localStorage', 'SVGElement', 'DOMParser', 'XMLSerializer', 'getComputedStyle', 'MutationObserver']) {
         const value = name === 'window' ? win : (win as unknown as Record<string, unknown>)[name];
         if (value !== undefined) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
       }
@@ -187,6 +198,12 @@ async function standIn(t: TestContext): Promise<Stand | null> {
   if (!stand) t.skip('jsdom is not installed');
   return stand;
 }
+
+// The tests below skip themselves where there is no stand-in document. This one never does: without
+// jsdom nothing here would look at the stage or at the screen, and all would still be green.
+test('the stand-in document is there: jsdom can be loaded, so no test of this file is skipped', () => {
+  assert.ok(jsdomOrNull() !== null, 'jsdom could not be loaded: every other test of this file skips itself, and nothing guards the stage and the screen of the 3D view. It comes with the packages of the project (npm ci).');
+});
 
 /** A size of the stage: its box in the window (CSS pixels) and the pixel density of the screen. */
 interface StageSize {
@@ -866,6 +883,95 @@ test('the pointer seen from above is the arithmetic it always was: with the view
   assert.ok(differ > 0, 'some of these pixels are on the robot in one view and beside it in the other: the two views are told apart');
 });
 
+test('the view changes while the robot is held: it does not jump, it follows the pointer in the view that is shown from then on, and it is let go where it was dragged to', async (t) => {
+  const dom = await standIn(t);
+  if (!dom) return;
+  const optionsOf = (relief: boolean): StageOptions => ({ overlays: false, sensors: true, trail: true, relief });
+  let jumpsWithout = 0;
+  for (const field of FIELDS) {
+    for (const size of SIZES) {
+      for (const from of [true, false]) {
+        const what = `${field.name}, ${size.width} x ${size.height}, ${from ? 'from 3D to the view from above' : 'from above to 3D'}`;
+        const sim = simOf(field.game);
+        const pose = { ...sim.world.robot.pose };
+        const top = topViewOf(field, size);
+        const tilted = fitRelief(top, field.game.mat.height, sim);
+        /** the point of the floor that a pixel means in one of the two views, as the stage reads it */
+        const floor = (relief: boolean, pixel: Vec2): Vec2 => {
+          const read = asRead(size, pixel);
+          return relief ? reliefToMat(tilted, read.x, read.y) : viewToMat(top, read.x, read.y);
+        };
+        /** how far the floor under the pointer goes in a view when the pointer goes from one pixel to another */
+        const went = (relief: boolean, a: Vec2, b: Vec2): Vec2 => ({ x: floor(relief, b).x - floor(relief, a).x, y: floor(relief, b).y - floor(relief, a).y });
+        const stage = await mount(dom, sim, size, { options: optionsOf(from), margin: field.margin });
+        stage.frame(true);
+        // a pixel on the picture of the robot: the middle of its top in the tilted view, its middle seen from above
+        const grip = from ? project(tilted, pose.x, pose.y, sim.robotConfig.chassisHeight) : { x: top.originX + top.scale * pose.x, y: top.originY + top.scale * pose.y };
+        const last = (): Pose => stage.placed[stage.placed.length - 1][0];
+        const at = (place: Vec2, expected: Vec2, why: string): void => {
+          near(place.x, expected.x, `${what}, ${why}: x`);
+          near(place.y, expected.y, `${what}, ${why}: y`);
+        };
+        await stage.mouse('pointerdown', grip);
+        // the pointer goes a little way first: what is kept for the change of view is where it was LAST seen
+        const one = { x: grip.x + 5, y: grip.y - 3 };
+        await stage.mouse('pointermove', one);
+        const before = { x: pose.x + went(from, grip, one).x, y: pose.y + went(from, grip, one).y };
+        at(last(), before, 'dragged in the first view');
+        // (with the distance kept at the press, the same pixel would put the robot somewhere else in the other view)
+        const without = { x: floor(!from, one).x - (floor(from, grip).x - pose.x), y: floor(!from, one).y - (floor(from, grip).y - pose.y) };
+        if (Math.hypot(without.x - before.x, without.y - before.y) > 20) jumpsWithout++;
+
+        // ---- the view is changed while the button is held (the view button by keyboard, or a second finger)
+        await stage.set({ options: optionsOf(!from) });
+        stage.frame(false);
+        assert.equal(stage.placed.length, 1, `${what}: the change of view alone moves nothing`);
+        // the pointer has not moved at all: the robot stays where it is
+        await stage.mouse('pointermove', one);
+        at(last(), before, 'the pointer still, after the change of view');
+        assert.equal(last().heading, pose.heading);
+        // from now on it follows the floor under the pointer in the NEW view
+        const two = { x: one.x - 7, y: one.y + 4 };
+        await stage.mouse('pointermove', two);
+        const second = { x: before.x + went(!from, one, two).x, y: before.y + went(!from, one, two).y };
+        at(last(), second, 'dragged in the second view');
+
+        // ---- and back, and the pointer is let go a little further on without a move in between
+        await stage.set({ options: optionsOf(from) });
+        const three = { x: two.x + 2, y: two.y + 6 };
+        await stage.mouse('pointerup', three);
+        at(last(), { x: second.x + went(from, two, three).x, y: second.y + went(from, two, three).y }, 'let go after a second change of view');
+        assert.deepEqual(stage.placed.map(([, phase]) => phase), ['move', 'move', 'move', 'end'], what);
+        assert.deepEqual([stage.rotated, stage.rulers], [[], []], what);
+        await stage.unmount();
+      }
+
+      // ---- the ruler is switched on while the robot is held in the 3D view (the field is then seen from above), and off again
+      const what = `${field.name}, ${size.width} x ${size.height}, the ruler during a drag`;
+      const sim = simOf(field.game);
+      const pose = { ...sim.world.robot.pose };
+      const tilted = fitRelief(topViewOf(field, size), field.game.mat.height, sim);
+      const stage = await mount(dom, sim, size, { options: optionsOf(true), margin: field.margin });
+      const grip = project(tilted, pose.x, pose.y, sim.robotConfig.chassisHeight);
+      await stage.mouse('pointerdown', grip);
+      await stage.mouse('pointermove', grip);
+      await stage.set({ ruler: EMPTY_RULER });
+      await stage.mouse('pointermove', grip);
+      await stage.set({ ruler: null });
+      await stage.mouse('pointerup', grip);
+      assert.deepEqual(stage.placed.map(([, phase]) => phase), ['move', 'move', 'end'], what);
+      for (const [place] of stage.placed) {
+        near(place.x, pose.x, `${what}: x`);
+        near(place.y, pose.y, `${what}: y`);
+      }
+      assert.deepEqual(stage.rulers, [], `${what}: the press that holds the robot sets no point of the ruler`);
+      await stage.unmount();
+    }
+  }
+  // (what this test is for: on the fields whose mat is moved down in the 3D view, the old distance would shift the robot by more than 20 mm)
+  assert.ok(jumpsWithout >= 12, `${jumpsWithout} of ${FIELDS.length * SIZES.length * 2} drags would jump`);
+});
+
 // =============================================================================================
 // The name of the canvas
 // =============================================================================================
@@ -1342,6 +1448,71 @@ test('the sentence of the ruler: said the first time the ruler takes a 3D view a
     await next.press(rulerOf(next));
     assert.equal(next.notice(), sentence, `${screen.file}: a new visit`);
     await next.unmount();
+    dom.win.localStorage.clear();
+  }
+  t.mock.timers.reset();
+});
+
+test('the enlarged stage keeps the view button, and there it still turns the stage; the sentence of the ruler is a quiet message, on the enlarged stage as in the page', async (t) => {
+  const dom = await standIn(t);
+  if (!dom) return;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // (Fire Chief: its buttons lie on the lower edge of the mat, and its message on the enlarged stage is shown at the top)
+  const cases: Array<[ScreenCase, Field, rulerOn: 'enlarged' | 'page']> = [
+    [SCREENS[0], FIELDS[0], 'enlarged'],
+    [SCREENS[2], FIELDS[1], 'enlarged'],
+    [SCREENS[3], FIELDS[2], 'page'],
+  ];
+  for (const [screen, field, rulerOn] of cases) {
+    const what = `${screen.file}, the ruler on the ${rulerOn === 'page' ? 'stage in the page' : 'enlarged stage'}`;
+    const size = SIZES[2];
+    const words = faces(screen.text);
+    const sentence = screen.text.rulerFromAbove;
+    dom.win.localStorage.setItem(storageKey(screen.id, 'settings'), JSON.stringify({ view: { relief: false } }));
+    Object.assign(box, size);
+    waiting = [];
+    let time = 1000;
+    const page = await alive(dom, screen);
+    const top = topViewOf(field, size);
+    const tilted = fitRelief(top, field.game.mat.height, simOf(field.game));
+    const first = nextFrame((time += 16));
+    assert.ok(paintedFromAbove(first, top) && !paintedTilted(first, tilted), `${what}: seen from above at first`);
+
+    // ---- the stage is enlarged: the view button is still on the mat, with its word and its hint
+    await page.press(page.button(screen.text.enlarge));
+    assert.ok(page.button(screen.text.shrink) && page.button(screen.text.enlarge) === null, `${what}: the stage is enlarged`);
+    assert.equal(page.host.querySelector('[role="dialog"]')?.getAttribute('aria-label'), screen.text.stageEnlarged, what);
+    assert.equal(page.button(words.above[0])?.title, words.above[1], `${what}: the view button on the enlarged stage`);
+    nextFrame((time += 16));
+    // ... and a press on it turns the stage at the next frame, there and back
+    await page.press(page.button(words.above[0]));
+    assert.equal(page.button(words.tilted[0])?.title, words.tilted[1], what);
+    const turned = nextFrame((time += 16));
+    assert.ok(paintedTilted(turned, tilted) && !paintedFromAbove(turned, top), `${what}: the enlarged stage is turned to the 3D view`);
+    assert.deepEqual((page.saved().view as StageOptions).relief, true, `${what}: saved`);
+    await page.press(page.button(words.tilted[0]));
+    const flat = nextFrame((time += 16));
+    assert.ok(paintedFromAbove(flat, top) && !paintedTilted(flat, tilted), `${what}: and back`);
+    await page.press(page.button(words.above[0]));
+    nextFrame((time += 16));
+
+    // ---- the ruler takes the 3D view away: the sentence is a quiet message (a "status"), never an alarm
+    if (rulerOn === 'page') {
+      await page.press(page.button(screen.text.shrink));
+      assert.ok(page.button(screen.text.enlarge) && page.button(words.tilted[0]), `${what}: back in the page, the view button is there as before`);
+    }
+    const said = (role: string): number => [...page.host.querySelectorAll(`[role="${role}"]`)].filter((element) => element.textContent === sentence).length;
+    assert.deepEqual([said('status'), said('alert')], [0, 0], what);
+    await page.press(page.button(screen.text.rulerButton));
+    assert.equal(page.notice(), sentence, what);
+    assert.deepEqual([said('status'), said('alert')], [1, 0], `${what}: said as a quiet message`);
+    assert.ok(page.button(words.tilted[0]) === null && page.button(words.above[0]) === null, `${what}: no view button while the ruler is on`);
+    await dom.act(() => t.mock.timers.tick(7000));
+    assert.deepEqual([said('status'), said('alert')], [0, 0], `${what}: gone after 7 seconds`);
+    // the ruler off: the view button is back, on the enlarged stage too
+    await page.press(page.button(screen.text.rulerButton));
+    assert.ok(page.button(words.tilted[0]), `${what}: the ruler is off, the view button is back`);
+    await page.unmount();
     dom.win.localStorage.clear();
   }
   t.mock.timers.reset();

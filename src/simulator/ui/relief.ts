@@ -477,9 +477,11 @@ export function paintedFirst(a: Prism, b: Prism): -1 | 0 | 1 {
   // (ii) the footprints overlap
   const deep = overlapDepth(a.pts, b.pts);
   if (deep > 0) {
-    // one over the other: the lower one first
-    if (a.z1 <= b.z0 + LEVEL) return -1;
-    if (b.z1 <= a.z0 + LEVEL) return 1;
+    // one over the other: the lower one first. (Two things no thicker than LEVEL at one height
+    // are each "under" the other: that is no order, and they are taken as sharing their room.)
+    const aUnder = a.z1 <= b.z0 + LEVEL;
+    const bUnder = b.z1 <= a.z0 + LEVEL;
+    if (aUnder !== bUnder) return aUnder ? -1 : 1;
     if (deep > TOUCH) {
       // the same room twice (something passes through a flap, two walls cross): a fixed
       // convention - walls, then game elements, then the robot, then what the referee holds (so
@@ -651,8 +653,8 @@ export function shadowHull(pts: Vec2[], z0: number, z1: number): Vec2[] {
 // The pointer
 // =============================================================================================
 
-/** Does the straight line from a to b meet an oriented box grown by `grow` mm on every side? */
-function segmentMeetsBox(a: Vec2, b: Vec2, box: OBB, grow: number): boolean {
+/** Does the straight line from a to b meet an oriented box grown by `grow` on every side? (All in one unit: mm on the mat, or pixels on the screen.) */
+export function segmentMeetsBox(a: Vec2, b: Vec2, box: OBB, grow: number): boolean {
   const frame = { x: box.x, y: box.y, heading: box.angle };
   const from = worldToLocal(frame, a);
   const to = worldToLocal(frame, b);

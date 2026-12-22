@@ -8,6 +8,9 @@
  *     kerb), see-through panes above 100 mm, the far outer wall solid, the robot with its wheels,
  *     its lid and its arm, the outline of the claw last, the dashed mark under a lifted thing, the
  *     Team Box as glass, the flame on the fire;
+ *   - what must stay readable: the distance of the ultrasonic sensor is written last, the letter
+ *     on a thing in the claw is written after an outline that would strike it through, and the
+ *     dots of the line sensor do not lie across a thing in the claw that is in front of the robot;
  *   - the names of the zones are not placed by the list: it carries what the painter needs, and
  *     zoneNamePlaces places them once the width of a text is known.
  *
@@ -57,7 +60,7 @@ import {
   type Solid,
 } from './relief';
 import { RELIEF_LAYERS, bodyInk, reliefList, textPlace, zoneNamePlaces, type FlatItem, type ReliefItem, type ReliefList, type TextItem, type ZoneNamesItem } from './relief-list';
-import { FIRE_KIND, MatPainter, STAGE_MARGIN, TABLE_COLOR, beamOf, drawBody, fitView, liftFraction, placeZoneLabels, propBox, type StageOptions, type StageScene, type StageSim } from './render';
+import { FIRE_KIND, MatPainter, STAGE_MARGIN, TABLE_COLOR, beamOf, drawBody, fitView, liftFraction, placeZoneLabels, propBox, ridersOfHeld, type StageOptions, type StageScene, type StageSim } from './render';
 import { Trail } from './trail';
 
 // =============================================================================================
@@ -283,6 +286,23 @@ function changed(sim: Simulation<unknown>, change: { pose?: Partial<Pose>; bodie
   };
 }
 
+/** The ids of what the claw carries: the thing it holds, and what stands on that (a stack of Logistique). */
+function carriedBy(sim: StageSim): string[] {
+  const holding = sim.world.robot.gripper.holding;
+  return holding === null ? [] : [holding, ...ridersOfHeld(sim.world.bodies, holding).map((body) => body.id)];
+}
+
+/** The same moment with the robot turned on the spot to `heading` - and what its claw carries turned with it, as in a match. */
+function turnedTo(sim: Simulation<unknown>, heading: number): StageSim & { scenario: unknown } {
+  const pose = sim.world.robot.pose;
+  const by = heading - pose.heading;
+  const cos = Math.cos(by);
+  const sin = Math.sin(by);
+  const carried = carriedBy(sim);
+  const bodies = sim.world.bodies.map((b) => (carried.includes(b.id) ? { ...b, x: pose.x + (b.x - pose.x) * cos - (b.y - pose.y) * sin, y: pose.y + (b.x - pose.x) * sin + (b.y - pose.y) * cos, angle: b.angle + by } : b));
+  return changed(sim, { pose: { heading }, bodies });
+}
+
 const poly = (item: ReliefItem): Extract<ReliefItem, { kind: 'poly' }> => {
   assert.equal(item.kind, 'poly', item.key);
   return item as Extract<ReliefItem, { kind: 'poly' }>;
@@ -301,12 +321,18 @@ const css = (hex: string, amount: number): string => rgbCss(shade(parseHex(hex),
 /** Is this key an item of that solid? (`body:cube:5/top` belongs to `body:cube:5`.) */
 const belongsTo = (key: string, solidKey: string): boolean => key.startsWith(`${solidKey}/`);
 
+/**
+ * The letter on a game element. It has one of two keys: '.../label' where it is written with its
+ * thing, '.../label-over' where it is written after the outlines (a thing in the claw).
+ */
+const letterOf = (list: Listed, id: string): TextItem => text(list.item(list.has(`body:${id}/label-over`) ? `body:${id}/label-over` : `body:${id}/label`));
+
 // =============================================================================================
 // Layers and keys
 // =============================================================================================
 
 test('the layers of the list, from the bottom up', () => {
-  assert.deepEqual(RELIEF_LAYERS, ['table', 'mat', 'zones', 'start', 'path', 'shadows', 'beam', 'marks', 'solids', 'sensors', 'outlines', 'names', 'ghost']);
+  assert.deepEqual(RELIEF_LAYERS, ['table', 'mat', 'zones', 'start', 'path', 'shadows', 'beam', 'marks', 'solids', 'sensors', 'outlines', 'names', 'distance', 'ghost']);
 });
 
 /** The pictures every field is looked at in: before the match with everything on and a refused start pose, and plain. */
@@ -379,8 +405,8 @@ test('what is switched on decides what is in the list: zones, path, sensors, the
     assert.deepEqual(on.item('start-zone'), { kind: 'flat', key: 'start-zone', layer: 'start', painter: 'startZone', z: 0, illegal: true });
     assert.deepEqual(on.item('trail'), { kind: 'flat', key: 'trail', layer: 'path', painter: 'trail', z: 0 });
     assert.deepEqual(on.item('ghost'), { kind: 'flat', key: 'ghost', layer: 'ghost', painter: 'ghost', z: 0, pose: ghost });
-    assert.equal(on.keys[on.keys.length - 1], 'ghost', `${where}: the ghost last`);
-    assert.equal(on.keys[on.keys.length - 2], 'zone-names', where);
+    // the last three: the names of the zones, the distance where the sensor sees something, the ghost
+    assert.deepEqual(on.keys.slice(on.at('zone-names')), ['zone-names', ...(on.has('ultrasonic-label') ? ['ultrasonic-label'] : []), 'ghost'], where);
     assert.ok(on.has('beam') && on.has('probes'), where);
     // without a ghost the start zone is not red
     assert.deepEqual(listOf(fresh, f.margin, { placing: true }).item('start-zone'), { kind: 'flat', key: 'start-zone', layer: 'start', painter: 'startZone', z: 0, illegal: false }, where);
@@ -410,9 +436,11 @@ test('the sensors are read once for a list, and not at all while Sensors is off'
     const top = sim.robotConfig.chassisHeight;
     // the cone lies on the floor, under the solids; the dots of the line sensor at the height of the robot's top, over them
     assert.deepEqual(on.item('beam'), { kind: 'flat', key: 'beam', layer: 'beam', painter: 'beam', z: 0, beam });
-    assert.deepEqual(on.item('probes'), { kind: 'flat', key: 'probes', layer: 'sensors', painter: 'probes', z: top, sensors });
+    // (while a thing in the claw is painted after the robot the dots are painted with the robot: the test of the dots below)
+    if (on.has('probes')) assert.deepEqual(on.item('probes'), { kind: 'flat', key: 'probes', layer: 'sensors', painter: 'probes', z: top, sensors });
+    else assert.deepEqual(on.item('robot:chassis/probes'), { kind: 'flat', key: 'robot:chassis/probes', layer: 'solids', painter: 'probes', z: top, sensors });
     assert.ok(on.at('beam') > on.at('shadows') && on.at('beam') < on.at('robot:chassis/top'), f.game.id);
-    assert.ok(on.at('probes') > on.at('robot:chassis/top'), f.game.id);
+    assert.ok(Math.max(on.at('probes'), on.at('robot:chassis/probes')) > on.at('robot:chassis/top'), f.game.id);
     // the reach of a colour sensor: only a robot that has one fixed to its front (Fire Chief)
     assert.equal(on.has('colour-sight'), f === FIRE_CHIEF, f.game.id);
     if (f === FIRE_CHIEF) assert.deepEqual(on.item('colour-sight'), { kind: 'flat', key: 'colour-sight', layer: 'sensors', painter: 'colourSight', z: top, sensors });
@@ -420,13 +448,14 @@ test('the sensors are read once for a list, and not at all while Sensors is off'
     assert.equal(on.has('ultrasonic-label'), beam.sees, f.game.id);
     if (beam.sees) {
       const end = beam.origin.y + beam.range * Math.sin(beam.centre);
-      assert.deepEqual(on.item('ultrasonic-label'), { kind: 'upright', key: 'ultrasonic-label', layer: 'sensors', painter: 'ultrasonicLabel', anchorY: end, z: 0, sensors, beam });
+      assert.deepEqual(on.item('ultrasonic-label'), { kind: 'upright', key: 'ultrasonic-label', layer: 'distance', painter: 'ultrasonicLabel', anchorY: end, z: 0, sensors, beam });
     }
 
     reads = 0;
-    listOf(counting, f.margin, { options: ALL_OFF });
+    const off = listOf(counting, f.margin, { options: ALL_OFF });
     listOf(counting, f.margin, { options: { overlays: true, sensors: false, trail: true } });
     assert.equal(reads, 0, f.game.id);
+    assert.ok(!off.has('probes') && !off.has('robot:chassis/probes'), f.game.id);
   }
   // both cases of the distance: Fire Chief looks at a wall; a sensor that sees nothing has its cone, and no number
   const chief = playedMatch(FIRE_CHIEF).sim;
@@ -455,7 +484,9 @@ test('a key names its thing: the same list twice, the things given in another or
     // the robot turns on the spot: faces turn into sight and out of it, everything else keeps its key
     const whatIs = new Map<string, string>();
     const kindOf = (item: ReliefItem): string => `${item.kind}/${item.layer}/${item.kind === 'flat' ? item.painter : ''}`;
-    const fixed = (keys: string[]): string[] => keys.filter((key) => !key.startsWith('robot:') && !key.startsWith('prop:') && !key.startsWith(`body:${sim.world.robot.gripper.holding}`)).sort();
+    // (the dots of the line sensor and the letters of what the claw carries have two places each, and so two keys: their own tests below)
+    const carried = carriedBy(sim);
+    const fixed = (keys: string[]): string[] => keys.filter((key) => !key.startsWith('robot:') && !key.startsWith('prop:') && key !== 'probes' && !carried.some((id) => belongsTo(key, `body:${id}`))).sort();
     for (let degrees = 0; degrees < 360; degrees += 7) {
       // (what the claw holds and what rides on it would turn with the robot: here it turns alone, which is enough for the keys)
       const turned = listOf(changed(sim, { pose: { heading: (degrees * Math.PI) / 180 } }), f.margin);
@@ -648,6 +679,7 @@ test('a wall of exactly 100 mm is a solid box; one millimetre more makes it a pa
 test('a game element: its side faces, a lid, its top as the view from above draws it, and its name upright on top', () => {
   let bodies = 0;
   let labels = 0;
+  let lettersOver = 0;
   for (const f of FIELDS) {
     const sim = playedMatch(f).sim;
     for (const size of [320, 800]) {
@@ -681,13 +713,20 @@ test('a game element: its side faces, a lid, its top as the view from above draw
           const item = text(after.shift() as ReliefItem);
           const tower = body.platform && body.kind !== 'cube';
           const fontSize = Math.min(body.w, body.l) * (tower ? 0.34 : 0.44) * view.scale;
-          assert.deepEqual(item, { kind: 'text', key: `${s.key}/label`, layer: 'solids', text: body.label, x: middle.x, y: middle.y + fontSize * 0.06, size: fontSize, ink: bodyInk(body) }, s.key);
+          // (the letter of a thing in the claw can be written after the outlines: then it has the other key - the test of the letters below)
+          const over = list.has(`${s.key}/label-over`);
+          if (over) {
+            lettersOver++;
+            assert.ok(carriedBy(sim).includes(body.id), `${s.key}: only the letter of a thing in the claw is written later`);
+          }
+          assert.deepEqual(item, { kind: 'text', key: over ? `${s.key}/label-over` : `${s.key}/label`, layer: over ? 'outlines' : 'solids', text: body.label, x: middle.x, y: middle.y + fontSize * 0.06, size: fontSize, ink: bodyInk(body) }, s.key);
         }
         assert.deepEqual(after, [], `${s.key}: nothing else`);
       }
     }
   }
   assert.ok(bodies > 100 && labels > 80, `${bodies} game elements, ${labels} with a name`);
+  assert.ok(lettersOver > 0 && lettersOver < 20, `${lettersOver} letters are written after the outlines`);
 });
 
 /** A stand-in for the canvas that only notes what drawBody writes: the text, its colour and its font. */
@@ -721,11 +760,11 @@ test('the name on a game element has the colour and the size the view from above
       const written = writingOf(body);
       if (!body.label) {
         assert.equal(written, null, body.id);
-        assert.ok(!list.has(`body:${body.id}/label`), body.id);
+        assert.ok(!list.has(`body:${body.id}/label`) && !list.has(`body:${body.id}/label-over`), body.id);
         continue;
       }
       assert.ok(written, body.id);
-      const item = text(list.item(`body:${body.id}/label`));
+      const item = letterOf(list, body.id);
       assert.equal(written.text, item.text, body.id);
       assert.equal(written.ink, bodyInk(body), `${f.game.id}: the ink of ${body.id}`);
       assert.equal(item.ink, written.ink, body.id);
@@ -905,8 +944,10 @@ test('the fingers: their faces and tops in the colour of the arm; their outline 
       const where = `${f.game.id}, ${name}`;
       const sim = list.scene.sim;
       const g = sim.robotConfig.gripper;
-      const outlines = list.items.filter((item) => item.layer === 'outlines').map((item) => item.key);
+      // (the lines of that layer; a letter can follow them: the test of the letters below)
+      const outlines = list.items.filter((item) => item.layer === 'outlines' && item.kind === 'poly').map((item) => item.key);
       if (!g.enabled) {
+        assert.ok(list.items.every((item) => item.layer !== 'outlines'), where);
         assert.deepEqual(outlines, [], where);
         assert.ok(list.keys.every((key) => !key.startsWith('robot:finger')), where);
         continue;
@@ -915,10 +956,11 @@ test('the fingers: their faces and tops in the colour of the arm; their outline 
       const fingers = ['robot:finger-left/outline-light', 'robot:finger-left/outline', 'robot:finger-right/outline-light', 'robot:finger-right/outline'];
       // the outline of what the claw holds first, the fingers last
       assert.deepEqual(outlines, holding === null ? fingers : ['held-outline', ...fingers], where);
-      // after everything of the solids and of the sensors; only the names of the zones and the ghost come later
+      // after everything of the solids and of the sensors; only a letter they would strike through, the names of the zones, the distance and the ghost come later
       const first = list.at(outlines[0]);
       assert.ok(list.items.slice(0, first).every((item) => RELIEF_LAYERS.indexOf(item.layer) < RELIEF_LAYERS.indexOf('outlines')), where);
-      assert.ok(list.items.slice(first + outlines.length).every((item) => item.layer === 'names' || item.layer === 'ghost'), where);
+      assert.deepEqual(list.keys.slice(first, first + outlines.length), outlines, `${where}: the lines one after the other`);
+      assert.ok(list.items.slice(first + outlines.length).every((item) => item.key.endsWith('/label-over') || item.layer === 'names' || item.layer === 'distance' || item.layer === 'ghost'), where);
 
       const lifted = liftFraction(sim.robotConfig, sim.world.robot.gripper.height);
       const arm = shade({ r: 51, g: 65, b: 85 }, lifted * 0.45);
@@ -981,6 +1023,170 @@ test('a thing the claw holds above the floor has a dashed mark on the floor stra
     assert.deepEqual(marks(at(1.5)), ['drop-mark/fill', 'drop-mark/light', 'drop-mark/dark'], f.game.id);
   }
   assert.equal(lifted, 7);
+});
+
+// =============================================================================================
+// What must stay readable
+// =============================================================================================
+
+const LOGISTIQUE = field(logistiqueGame);
+
+test('the distance of the ultrasonic sensor is the last thing written: after the outlines of the claw and after the names of the zones', () => {
+  let seen = 0;
+  let withNames = 0;
+  let withClaw = 0;
+  for (const f of FIELDS) {
+    const played = playedMatch(f).sim;
+    for (const sim of [matchOn(f).sim, played, turnedTo(played, 0), turnedTo(played, Math.PI / 2), turnedTo(played, Math.PI), turnedTo(played, -Math.PI / 2)]) {
+      for (const options of [ALL_ON, { overlays: false, sensors: true, trail: false }]) {
+        const ghost: Pose = { x: f.game.mat.width * 0.8, y: f.game.mat.height * 0.45, heading: 0.6 };
+        const list = listOf(sim, f.margin, { options, ghost });
+        if (!list.has('ultrasonic-label')) continue;
+        seen++;
+        const at = list.at('ultrasonic-label');
+        assert.equal(list.items[at].layer, 'distance', f.game.id);
+        // nothing is written or drawn across the number: only the ghost comes later (a start pose that was refused, before the match)
+        assert.deepEqual(list.keys.slice(at + 1), ['ghost'], f.game.id);
+        for (const [i, item] of list.items.entries()) {
+          if (item.layer === 'outlines' || item.layer === 'names') assert.ok(i < at, `${f.game.id}: ${item.key} comes before the distance`);
+        }
+        if (list.has('zone-names')) withNames++;
+        if (list.has('robot:finger-left/outline')) withClaw++;
+      }
+    }
+  }
+  assert.ok(seen >= 20 && withNames >= 10 && withClaw >= 10, `${seen} pictures with a distance, ${withNames} with names, ${withClaw} with a claw`);
+});
+
+/** How near a line comes to a point, counted in half sizes of a box round it: under 1 means the line runs through the box. */
+function reach(line: Vec2[], middle: Vec2, halfWide: number, halfHigh: number): number {
+  let nearest = Infinity;
+  line.forEach((a, i) => {
+    const b = line[(i + 1) % line.length];
+    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.05));
+    for (let k = 0; k <= steps; k++) {
+      const x = a.x + ((b.x - a.x) * k) / steps;
+      const y = a.y + ((b.y - a.y) * k) / steps;
+      nearest = Math.min(nearest, Math.max(Math.abs(x - middle.x) / halfWide, Math.abs(y - middle.y) / halfHigh));
+    }
+  });
+  return nearest;
+}
+
+test('the letter on a thing in the claw is written after the outlines where one of them would strike it through - and only there', () => {
+  let over = 0;
+  let inPlace = 0;
+  const overAt = new Map<string, number[]>();
+  for (const f of FIELDS) {
+    const sim = playedMatch(f).sim;
+    const holding = sim.world.robot.gripper.holding;
+    if (holding === null) continue;
+    const carried = carriedBy(sim);
+    const riders = ridersOfHeld(sim.world.bodies, holding);
+    for (let degrees = 0; degrees < 360; degrees += 5) {
+      for (const size of [500, 900]) {
+        const list = listOf(turnedTo(sim, (degrees * Math.PI) / 180), f.margin, { size });
+        const where = `${f.game.id} at ${degrees} degrees, ${size}px`;
+        const lines = list.items.filter((item) => item.layer === 'outlines' && item.kind === 'poly').map(poly);
+        assert.ok(lines.length >= 5, where);
+        const lastLine = Math.max(...lines.map((line) => list.at(line.key)));
+        for (const body of list.scene.sim.world.bodies) {
+          if (!body.label) continue;
+          const key = `body:${body.id}`;
+          const isOver = list.has(`${key}/label-over`);
+          // written once: with its thing, or after the outlines
+          assert.equal(list.has(`${key}/label`), !isOver, `${where}: ${key}`);
+          const letter = letterOf(list, body.id);
+          // (a thing that is not in the claw, and one with another standing on it - its letter is under that one: with its thing)
+          const seen = carried.includes(body.id) && !riders.some((rider) => rider.restingOn === body.id);
+          if (!seen) {
+            assert.ok(!isOver, `${where}: ${key} is not a letter the claw shows`);
+            continue;
+          }
+          const tall = letter.size;
+          const wide = letter.text.length * letter.size;
+          // the ink of a bold letter or digit: more than half its font size wide, 0.7 of it high
+          const throughInk = lines.some((line) => reach(line.pts, letter, wide * 0.26, tall * 0.3) < 1);
+          // the room the letter takes with some air round it: no line near it, no reason to move it
+          const near = lines.some((line) => reach(line.pts, letter, wide * 0.35 + 1.5, tall * 0.4 + 1.5) < 1);
+          if (throughInk) assert.ok(isOver, `${where}: an outline runs through the '${letter.text}' of ${key}, and the letter is written before it`);
+          if (!near) assert.ok(!isOver, `${where}: no outline comes near the '${letter.text}' of ${key}, and yet it is written after them`);
+          if (isOver) {
+            over++;
+            if (size === 500) overAt.set(body.id, [...(overAt.get(body.id) ?? []), degrees]);
+            // right after the last line, before the names of the zones: the same letter, at the same place
+            assert.equal(letter.layer, 'outlines', where);
+            assert.ok(list.at(letter.key) > lastLine && list.at(letter.key) < list.at('zone-names'), where);
+            const top = project(list.view, body.x, body.y, body.z + body.h);
+            assert.deepEqual({ text: letter.text, x: letter.x, ink: letter.ink, halo: letter.halo }, { text: body.label, x: top.x, ink: bodyInk(body), halo: undefined }, where);
+          } else {
+            inPlace++;
+            assert.equal(letter.layer, 'solids', where);
+            assert.equal(list.at(letter.key), list.at(`${key}/top`) + 1, `${where}: right after the top of its thing`);
+          }
+        }
+      }
+    }
+  }
+  // (six fields have a letter on what the claw carries: 72 headings on two stages each)
+  assert.equal(over + inPlace, 6 * 72 * 2);
+  assert.ok(over > 300 && inPlace > 300, `${over} letters after the outlines, ${inPlace} with their things`);
+  // Seen in the pictures: the token of Locker Room and the person of Junior are struck through
+  // side-on, not with the claw pointing up or down the mat; the cube that rides on the held cube
+  // of Logistique side-on too; the cube under it never (its number is under the one on top)
+  for (const id of ['token:A', 'person:green', 'cube:10']) {
+    const at = overAt.get(id) ?? [];
+    assert.ok(at.includes(90) && at.includes(270), `${id}: after the outlines at ${at.join(', ')} degrees`);
+  }
+  for (const id of ['token:A', 'person:green']) assert.ok(!(overAt.get(id) ?? []).some((degrees) => degrees === 0 || degrees === 180), id);
+  assert.equal(overAt.get('cube:5'), undefined);
+});
+
+test('the dots of the line sensor are painted over the solids - but with the robot while a thing in its claw is painted after it', () => {
+  let withRobot = 0;
+  let overAll = 0;
+  for (const f of FIELDS) {
+    const played = playedMatch(f).sim;
+    const carried = carriedBy(played);
+    const top = played.robotConfig.chassisHeight;
+    for (const base of [matchOn(f).sim, played]) {
+      for (let degrees = 0; degrees < 360; degrees += 15) {
+        const sim = turnedTo(base, (degrees * Math.PI) / 180);
+        const list = listOf(sim, f.margin);
+        const where = `${f.game.id} at ${degrees} degrees`;
+        const sensors = sim.readSensors();
+        // a thing in the claw that is painted after the robot is nearer to the viewer: the dots must not lie across it
+        const inFront = (base === played ? carried : []).filter((id) => list.at(`body:${id}/top`) > list.at('robot:chassis/top'));
+        if (inFront.length === 0) {
+          overAll++;
+          assert.ok(!list.has('robot:chassis/probes'), where);
+          assert.deepEqual(list.item('probes'), { kind: 'flat', key: 'probes', layer: 'sensors', painter: 'probes', z: top, sensors }, where);
+          assert.ok(list.items.slice(list.at('probes') + 1).every((item) => item.layer !== 'solids'), `${where}: after every solid`);
+          continue;
+        }
+        withRobot++;
+        assert.ok(!list.has('probes'), where);
+        assert.deepEqual(list.item('robot:chassis/probes'), { kind: 'flat', key: 'robot:chassis/probes', layer: 'solids', painter: 'probes', z: top, sensors }, where);
+        // the last mark of the robot's own picture: on its top (and on the arm, as before), under everything that is painted after it
+        const at = list.at('robot:chassis/probes');
+        assert.equal(at, Math.max(list.at('robot:chassis/top'), list.at('robot:arm')) + 1, where);
+        for (const id of inFront) {
+          const first = list.keys.findIndex((key) => belongsTo(key, `body:${id}`));
+          assert.ok(at < first, `${where}: the dots come before ${id}`);
+        }
+        // (Sensors off: no dots at all)
+        const off = listOf(sim, f.margin, { options: ALL_OFF });
+        assert.ok(!off.has('probes') && !off.has('robot:chassis/probes'), where);
+      }
+    }
+  }
+  assert.ok(withRobot >= 40 && overAll >= 150, `${withRobot} pictures with the dots under what the claw carries, ${overAll} with the dots over everything`);
+  // Seen in the pictures: Logistique, the claw towards the viewer with its stack of two - the dots
+  // were across the cube that rides on top, and across its number
+  const stack = listOf(turnedTo(playedMatch(LOGISTIQUE).sim, Math.PI), LOGISTIQUE.margin);
+  assert.ok(stack.at('robot:chassis/probes') > 0 && stack.at('robot:chassis/probes') < stack.at('body:cube:5/lid') && stack.at('robot:chassis/probes') < stack.at('body:cube:10/lid'));
+  // ... and with the claw away from the viewer the stack is behind the robot: the dots over everything, as the view from above has them
+  assert.ok(listOf(turnedTo(playedMatch(LOGISTIQUE).sim, 0), LOGISTIQUE.margin).has('probes'));
 });
 
 test('the air of the fan is in the list while the fan blows, at the height of the top of the robot', () => {
@@ -1134,8 +1340,8 @@ test('the names of the zones are not placed by the list: it carries the areas as
       const names = list.items.filter((item) => item.kind === 'zoneNames');
       assert.equal(names.length, 1, f.game.id);
       const item = names[0] as ZoneNamesItem;
-      // after every solid and every outline: a name is never under a thing
-      assert.ok(list.items.slice(list.at('zone-names') + 1).every((later) => later.layer === 'ghost'), f.game.id);
+      // after every solid and every outline: a name is never under a thing (only the distance of the ultrasonic sensor and the ghost come later)
+      assert.ok(list.items.slice(list.at('zone-names') + 1).every((later) => later.layer === 'distance' || later.layer === 'ghost'), f.game.id);
       assert.deepEqual(
         { key: item.key, layer: item.layer, origin: item.origin, fontSize: item.fontSize, gap: item.gap, ink: item.ink, halo: item.halo, haloWidth: item.haloWidth },
         { key: 'zone-names', layer: 'names', origin: { x: view.originX, y: view.originY }, fontSize: 10, gap: 5, ink: '#0f172a', halo: 'rgba(255, 255, 255, 0.92)', haloWidth: 3 },
@@ -1206,6 +1412,11 @@ test('a zone name that would lie across the words on the Team Box is left out of
   const wide = (textWidth('Team Box') * 11) / 10;
   const beside = zoneNamePlaces({ ...item, avoid: [{ text: 'Team Box', x: box.x + box.w + wide / 2 + 1, y: box.y + box.h / 2, size: 11 }] }, textWidth);
   assert.deepEqual(beside, all);
+  // ... and one pixel into its letters leaves it out: the words are as wide as they are written (11 pixels high), not as a name of 10 pixels
+  const into = zoneNamePlaces({ ...item, avoid: [{ text: 'Team Box', x: box.x + box.w + wide / 2 - 1, y: box.y + box.h / 2, size: 11 }] }, textWidth);
+  assert.deepEqual(into, all.filter((_, i) => i !== 2));
+  const intoLeft = zoneNamePlaces({ ...item, avoid: [{ text: 'Team Box', x: box.x - wide / 2 + 1, y: box.y + box.h / 2, size: 11 }] }, textWidth);
+  assert.deepEqual(intoLeft, all.filter((_, i) => i !== 2));
   const above = zoneNamePlaces({ ...item, avoid: [{ text: 'Team Box', x: box.x + box.w / 2, y: box.y - 5.5 - 1, size: 11 }] }, textWidth);
   assert.deepEqual(above, all);
 
@@ -1296,5 +1507,5 @@ test('relief-list.ts decides and does not draw: no canvas, no document, no clock
   const taken = /import \{([^}]*)\} from '\.\/render';/.exec(code);
   assert.ok(taken);
   const names = taken[1].split(',').map((name) => name.trim().replace(/^type /, '')).filter((name) => name.length > 0);
-  assert.deepEqual(names.sort(), ['Beam', 'CUBE_KIND', 'FIRE_KIND', 'StageScene', 'TABLE_COLOR', 'beamOf', 'colourSight', 'liftFraction', 'placeZoneLabels']);
+  assert.deepEqual(names.sort(), ['Beam', 'CUBE_KIND', 'FIRE_KIND', 'StageScene', 'TABLE_COLOR', 'beamOf', 'colourSight', 'liftFraction', 'placeZoneLabels', 'ridersOfHeld']);
 });

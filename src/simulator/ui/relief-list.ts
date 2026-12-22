@@ -19,17 +19,23 @@
  *    solids    walls, game elements, the robot, what the referee holds - in the order of
  *              relief.ts, each with its side faces, its top, and what is written on it
  *    sensors   what the view from above paints over the robot: the air of the fan, the colour
- *              sensor's reach and the line sensor's dots at the height of the robot's top, and
- *              the distance beside the end of the beam
- *    outlines  thin outlines over everything: of what the claw holds, then of the two fingers
+ *              sensor's reach and the line sensor's dots, at the height of the robot's top. (The
+ *              dots are painted with the robot instead, in 'solids', while something the claw
+ *              carries is painted after the robot: they must not lie across what is in front.)
+ *    outlines  thin outlines over everything: of what the claw holds, then of the two fingers -
+ *              and after them the letter on a thing in the claw, where the outline of a finger
+ *              would strike it through
  *    names     the names of the zones (placed by the painter: it knows how wide the letters are)
+ *    distance  the distance the ultrasonic sensor reads, beside the end of its beam: over
+ *              everything, as in the view from above (a number that is half covered is read as
+ *              another number)
  *    ghost     the red outline of a start pose that is not allowed, flat on the floor
  * The ruler is not here: while it is on, the stage shows the view from above (stage-view.ts).
  *
  * Every item has a `key`: unique in its list, and the same from one picture to the next for the
  * same thing (it is made of the thing's own id, never of its place in the order).
  */
-import type { Rect, Vec2 } from '../core/geometry';
+import type { OBB, Rect, Vec2 } from '../core/geometry';
 import type { Body, Pose, RGB, SensorSnapshot, ZoneOverlay } from '../core/types';
 import { inkOn, parseHex, rgbCss, shade } from './format';
 import {
@@ -38,22 +44,23 @@ import {
   flameHeight,
   paintingOrder,
   project,
+  segmentMeetsBox,
   shadowHull,
   sideFaces,
   solidsOf,
   type ReliefView,
   type Solid,
 } from './relief';
-import { CUBE_KIND, FIRE_KIND, TABLE_COLOR, beamOf, colourSight, liftFraction, placeZoneLabels, type Beam, type StageScene } from './render';
+import { CUBE_KIND, FIRE_KIND, TABLE_COLOR, beamOf, colourSight, liftFraction, placeZoneLabels, ridersOfHeld, type Beam, type StageScene } from './render';
 
 // =============================================================================================
 // The items
 // =============================================================================================
 
-export type ReliefLayer = 'table' | 'mat' | 'zones' | 'start' | 'path' | 'shadows' | 'beam' | 'marks' | 'solids' | 'sensors' | 'outlines' | 'names' | 'ghost';
+export type ReliefLayer = 'table' | 'mat' | 'zones' | 'start' | 'path' | 'shadows' | 'beam' | 'marks' | 'solids' | 'sensors' | 'outlines' | 'names' | 'distance' | 'ghost';
 
 /** The layers in the order they are painted. */
-export const RELIEF_LAYERS: readonly ReliefLayer[] = ['table', 'mat', 'zones', 'start', 'path', 'shadows', 'beam', 'marks', 'solids', 'sensors', 'outlines', 'names', 'ghost'];
+export const RELIEF_LAYERS: readonly ReliefLayer[] = ['table', 'mat', 'zones', 'start', 'path', 'shadows', 'beam', 'marks', 'solids', 'sensors', 'outlines', 'names', 'distance', 'ghost'];
 
 interface ItemBase {
   key: string;
@@ -183,6 +190,13 @@ const FACE_EDGE = 1.1;
 /** How see-through a tall wall is, and what stands on the robot (the Team Box). */
 const PANE_ALPHA = 0.42;
 const GLASS_ALPHA = 0.4;
+/**
+ * The room a bold capital letter or a digit takes, as parts of the height of its font: how wide
+ * one is, and how high its ink is. (The list has no canvas to measure with. Both are a little
+ * large: a letter taken for bigger than it is does no harm.)
+ */
+const LETTER_WIDE = 0.7;
+const LETTER_HIGH = 0.8;
 /** A wheel is a disc with this many corners; its hub is this part of it. */
 const WHEEL_CORNERS = 14;
 const HUB_PART = 0.38;
@@ -275,6 +289,39 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
   /** the labels of what stands on top of the robot (the words on the Team Box): the names of the zones keep clear of them */
   const riding: TextToAvoid[] = [];
 
+  // What the claw carries: the thing it holds and what stands on that (a stack of Logistique).
+  const holding = robot.gripper.holding;
+  const riders = ridersOfHeld(sim.world.bodies, holding);
+  const carried = new Set<string>(holding === null ? [] : [holding, ...riders.map((b) => b.id)]);
+  /** (a carried thing with another one standing on it: its letter is under that one) */
+  const covered = new Set<string | null>(riders.map((b) => b.restingOn));
+  // ---- thin outlines over everything (painted after the solids: they are made here because the letters need them)
+  const outlines: Array<Extract<ReliefItem, { kind: 'poly' }>> = [];
+  // what the claw holds is never lost behind the fingers ...
+  if (held) outlines.push({ kind: 'poly', key: 'held-outline', layer: 'outlines', pts: top(held), stroke: '#ffffff', width: 1.5, alpha: 0.55 });
+  // ... and the claw is never lost behind the robot: with the robot facing up the mat - its start
+  // heading in nearly every game - the lowered claw is behind the body
+  if (g.enabled) {
+    for (const s of solids) {
+      if (s.what.type !== 'finger') continue;
+      outlines.push({ kind: 'poly', key: `${s.key}/outline-light`, layer: 'outlines', pts: top(s), stroke: '#ffffff', width: 2.4, alpha: 0.75 });
+      outlines.push({ kind: 'poly', key: `${s.key}/outline`, layer: 'outlines', pts: top(s), stroke: INK, width: 1, alpha: 0.9 });
+    }
+  }
+  // An outline that is drawn over everything is drawn over the letter on a thing in the claw
+  // too, and a letter with a line through it reads as another letter. Such a letter is written
+  // after the outlines.
+  const struck = (label: TextItem): boolean => {
+    const box: OBB = { x: label.x, y: label.y, w: label.text.length * label.size * LETTER_WIDE, l: label.size * LETTER_HIGH, angle: 0 };
+    return outlines.some((line) => line.pts.some((p, i) => segmentMeetsBox(p, line.pts[(i + 1) % line.pts.length], box, (line.width ?? 0) / 2)));
+  };
+  const lettersOver: TextItem[] = [];
+  // The dots of the line sensor are painted over the solids, as the view from above paints them
+  // over the robot. But a thing in the claw that is painted after the robot is nearer to the
+  // viewer and higher: the dots would lie across it (and across what stands on it). Then they
+  // are painted with the robot.
+  const dotsWithRobot = sensors !== null && held !== undefined && order.indexOf(held) > order.findIndex((s) => s.what.type === 'chassis');
+
   for (const s of order) {
     const what = s.what;
     if (what.type === 'wall') {
@@ -302,7 +349,9 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
         // the letters of drawBody, at their size on the screen
         const size = Math.min(body.w, body.l);
         const fontSize = (body.platform && body.kind !== CUBE_KIND ? size * 0.34 : size * 0.44) * view.scale;
-        items.push({ kind: 'text', key: `${s.key}/label`, layer: 'solids', text: body.label, x: middle.x, y: middle.y + fontSize * 0.06, size: fontSize, ink: bodyInk(body) });
+        const label: TextItem = { kind: 'text', key: `${s.key}/label`, layer: 'solids', text: body.label, x: middle.x, y: middle.y + fontSize * 0.06, size: fontSize, ink: bodyInk(body) };
+        if (carried.has(body.id) && !covered.has(body.id) && struck(label)) lettersOver.push({ ...label, key: `${s.key}/label-over`, layer: 'outlines' });
+        else items.push(label);
       }
     } else if (what.type === 'chassis') {
       // The arm of the claw is no solid (relief.ts): it is painted with the chassis - before it
@@ -315,6 +364,7 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
       items.push({ kind: 'poly', key: `${s.key}/lid`, layer: 'solids', pts: top(s), fill: CHASSIS_FILL });
       items.push({ kind: 'flat', key: `${s.key}/top`, layer: 'solids', painter: 'robotTop', z: config.chassisHeight });
       if (g.enabled && !away) items.push(arm);
+      if (sensors && dotsWithRobot) items.push({ kind: 'flat', key: `${s.key}/probes`, layer: 'solids', painter: 'probes', z: config.chassisHeight, sensors });
     } else if (what.type === 'finger') {
       faces(s, armRgb);
       items.push({ kind: 'poly', key: `${s.key}/top`, layer: 'solids', pts: top(s), fill: armFill, stroke: lift > 0.5 ? INK : '#e2e8f0', width: 1 });
@@ -361,28 +411,18 @@ export function reliefList(scene: StageScene, view: ReliefView): ReliefList {
   if (fan && fan.enabled && robot.fanOn === true && fan.reachMm > 0) items.push({ kind: 'flat', key: 'fan-air', layer: 'sensors', painter: 'fanAir', z: config.chassisHeight });
   if (sensors && beam) {
     if (colourSight(config, pose, view.scale)) items.push({ kind: 'flat', key: 'colour-sight', layer: 'sensors', painter: 'colourSight', z: config.chassisHeight, sensors });
-    items.push({ kind: 'flat', key: 'probes', layer: 'sensors', painter: 'probes', z: config.chassisHeight, sensors });
-    // the distance is written beside the END of the beam: there the upright text agrees with the floor
-    if (beam.sees) {
-      items.push({ kind: 'upright', key: 'ultrasonic-label', layer: 'sensors', painter: 'ultrasonicLabel', anchorY: beam.origin.y + beam.range * Math.sin(beam.centre), z: 0, sensors, beam });
-    }
+    if (!dotsWithRobot) items.push({ kind: 'flat', key: 'probes', layer: 'sensors', painter: 'probes', z: config.chassisHeight, sensors });
   }
 
-  // ---- thin outlines over everything
-  // what the claw holds is never lost behind the fingers ...
-  if (held) items.push({ kind: 'poly', key: 'held-outline', layer: 'outlines', pts: top(held), stroke: '#ffffff', width: 1.5, alpha: 0.55 });
-  // ... and the claw is never lost behind the robot: with the robot facing up the mat - its start
-  // heading in nearly every game - the lowered claw is behind the body
-  if (g.enabled) {
-    for (const s of solids) {
-      if (s.what.type !== 'finger') continue;
-      items.push({ kind: 'poly', key: `${s.key}/outline-light`, layer: 'outlines', pts: top(s), stroke: '#ffffff', width: 2.4, alpha: 0.75 });
-      items.push({ kind: 'poly', key: `${s.key}/outline`, layer: 'outlines', pts: top(s), stroke: INK, width: 1, alpha: 0.9 });
-    }
-  }
+  // ---- the thin outlines, over everything - and the letters they would strike through
+  items.push(...outlines, ...lettersOver);
 
-  // ---- the names of the zones, and the ghost
+  // ---- the names of the zones; the distance, over everything; the ghost
   if (options.overlays) items.push(zoneNames(scene.overlays, riding, view));
+  // (the distance is written beside the END of the beam: there the upright text agrees with the floor)
+  if (sensors && beam && beam.sees) {
+    items.push({ kind: 'upright', key: 'ultrasonic-label', layer: 'distance', painter: 'ultrasonicLabel', anchorY: beam.origin.y + beam.range * Math.sin(beam.centre), z: 0, sensors, beam });
+  }
   if (scene.ghost) items.push({ kind: 'flat', key: 'ghost', layer: 'ghost', painter: 'ghost', z: 0, pose: scene.ghost });
 
   return { items, solids: solids.length, cuts };

@@ -936,7 +936,8 @@ How the field is seen:
 - **The robot** is a box as high as its body. Its top is the drawing of the view from above, laid
   flat on the box; a wheel shows on a long side that faces the viewer. The claw is drawn at the
   height it has right now. A thin outline of its two fingers is drawn over everything: a lowered
-  claw is behind the body when the robot faces up the mat.
+  claw is behind the body when the robot faces up the mat. Where such an outline would run
+  through the letter on the thing in the claw, the letter is written after it and stays whole.
 - **A thing the claw holds up.** Without perspective, "higher" and "further up the mat" look the
   same. So a dashed mark on the floor shows the place straight under the thing: that is where it
   really is.
@@ -945,11 +946,16 @@ How the field is seen:
 - **Zones, Sensors and Path** work as in the view from above. The name of a zone is tried below
   its area first, because what stands in the area rises over the strip above it. The beam of the
   ultrasonic sensor lies on the floor; the dots of the line sensor, the reach of the colour sensor
-  and the air of the fan are drawn at the height of the robot's top.
+  and the air of the fan are drawn at the height of the robot's top. The distance the ultrasonic
+  sensor reads is written last of all, so that nothing covers a part of the number. The dots of
+  the line sensor are drawn over everything, as from above - but not across a thing in the claw
+  that is in front of the robot: then they are painted with the robot, under that thing.
 
 **The pointer.** The robot is taken by its picture: a press anywhere on its top or its sides
 grabs it. It does not jump under the pointer, and it then moves as far as the floor under the
-pointer moves. The arrow keys and Q / E work as before.
+pointer moves. Should the view change while the robot is held (the view button, the ruler), the
+robot stays where it is and follows the pointer in the view that is shown from then on. The
+arrow keys and Q / E work as before.
 
 **The ruler measures on the view from above**, where a pixel is the same distance in every
 direction. While the ruler is on, the stage shows the view from above and the view button is
@@ -994,12 +1000,14 @@ Known limits of the 3D view:
 - **A lowered claw is behind the robot's body** when the robot faces up the mat. Only its
   outline shows it.
 - **A thing that is held up looks further away.** The dashed mark on the floor says where it is.
-- **The name of a zone is written over everything.** It can lie across the robot, or across the
-  distance written at the end of the ultrasonic beam.
+- **The name of a zone is written over everything but the distance of the ultrasonic sensor.**
+  It can lie across the robot. The distance is written over the names, and over a letter on the
+  thing in the claw when the two fall on the same spot.
 - **Rings.** Three things can each stand partly in front of the next one. No order of painting
   is right then, and for that one pose a patch of a few pixels may be painted in the wrong
-  order. (In the test that plays 2,400 moments on the eight fields it happens in 4, all in
-  Locker Room, with no wrong point found.)
+  order. (It is rare: in the test that plays 2,400 moments on the eight fields it happens in 4,
+  and no wrong point is found in them. Longer runs did find a few wrong points in such poses, in
+  Locker Room and in Fire Fighter.)
 - **The letter flaps of Fire Fighter** are painted after whatever takes up the same room, so
   that the letter stays readable — also where the other thing is the nearer one.
 

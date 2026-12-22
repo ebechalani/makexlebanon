@@ -18,8 +18,14 @@
  *     and only then;
  *   - the names of the zones are written after every solid, where zoneNamePlaces puts them, and
  *     never across a thing that stands in its own zone when a match begins;
+ *   - the widths of the names are asked of the canvas once, and the kept widths have an end;
+ *   - the distance of the ultrasonic sensor is written under the upright view, and it is that
+ *     view that keeps the number on the picture;
  *   - a scene that the tilted view cannot show (a game with painters of its own, the ruler) is
  *     painted from above;
+ *   - both views in turn on one canvas that keeps its settings as a real one does: the view from
+ *     above leaves no shadow, no faintness and no dashes behind, and the tilted picture leaves
+ *     the canvas as it found it;
  *   - the look as a whole: one fingerprint of the tilted picture of each game (RELIEF_PINNED).
  */
 import assert from 'node:assert/strict';
@@ -754,7 +760,9 @@ test('for each look of a game element the top has the colours drawBody gives it 
         // the top: drawBody laid flat - no name in it (it would lie squeezed on the top), no shadow
         assert.equal(named(top, 'fillText').length, 0, where);
         const ink = named(above, '=fillStyle').slice(-1)[0][1];
-        const name = picture.has(`body:${body.id}/label`) ? picture.part(`body:${body.id}/label`) : [];
+        // (the letter of a thing in the claw can be written after the outlines: then its key ends in '-over' - relief-list.test.ts)
+        const key = picture.has(`body:${body.id}/label-over`) ? `body:${body.id}/label-over` : `body:${body.id}/label`;
+        const name = picture.has(key) ? picture.part(key) : [];
         assert.equal(name.length > 0, body.label.length > 0, where);
         // every colour of the top is one drawBody uses; with the letters, they are all of them
         for (const fill of colours(top, '=fillStyle')) assert.ok(colours(above, '=fillStyle').includes(fill), `${where}: ${fill}`);
@@ -764,7 +772,7 @@ test('for each look of a game element the top has the colours drawBody gives it 
           // upright, in whole pixels of the screen, as large as from above
           const written = named(above, '=font')[0][1];
           const mm = Number(/^700 ([0-9.e-]+)px /.exec(String(written))?.[1]);
-          const item = picture.item(`body:${body.id}/label`) as TextItem;
+          const item = picture.item(key) as TextItem;
           assert.ok(Math.abs(item.size - mm * view.scale) < 1e-9, where);
           assert.deepEqual(name[1], ['setTransform', view.dpr, 0, 0, view.dpr, 0, 0], where);
           assert.deepEqual(name.slice(-3, -1), [['=fillStyle', ink], ['fillText', body.label, item.x, item.y]], where);
@@ -821,6 +829,7 @@ test('the top of the robot and the arm of its claw are painted with the very cal
 test('the outline of the claw is painted whenever the robot has a claw, over every solid; the dashed mark only under a thing that is held up', () => {
   const INK = '#0f172a';
   let lifted = 0;
+  let lettersOver = 0;
   for (const f of FIELDS) {
     const fresh = matchOn(f).sim;
     const played = playedMatch(f).sim;
@@ -855,11 +864,20 @@ test('the outline of the claw is painted whenever the robot has a claw, over eve
       });
       // nothing but these two lines is 2.4 pixels wide and white: without a claw the picture has none
       assert.equal(runsOf(picture.log, [['=lineWidth', 2.4], ['=strokeStyle', '#ffffff'], ['stroke']]), fingers.length, where);
-      // over everything that stands on the mat: after them come only the names of the zones
+      // over everything that stands on the mat: after them come only a letter they would strike
+      // through (on a thing in the claw), the names of the zones, and the distance of the ultrasonic sensor
       if (outlines.length > 0) {
         const solids = picture.items.flatMap((item, i) => (item.layer === 'solids' || item.layer === 'sensors' ? [i] : []));
         assert.ok(outlines[0] > Math.max(...solids), where);
-        assert.deepEqual(picture.items.slice(outlines[outlines.length - 1] + 1).map((item) => item.kind), ['zoneNames'], where);
+        const later = picture.items.slice(outlines[outlines.length - 1] + 1);
+        const letters = later.filter((item) => item.key.endsWith('/label-over'));
+        assert.deepEqual(later.map((item) => item.key), [...letters.map((item) => item.key), 'zone-names', ...(picture.has('ultrasonic-label') ? ['ultrasonic-label'] : [])], where);
+        // such a letter is written in full on top of the lines: nothing but the names and the distance is painted after it
+        for (const letter of letters) {
+          lettersOver++;
+          assert.ok(holding !== null && letter.kind === 'text' && letter.layer === 'outlines', where);
+          assert.deepEqual(named(picture.part(letter.key), 'fillText').map((entry) => entry[1]), [(letter as TextItem).text], where);
+        }
       }
 
       // ---- the mark on the floor under what the claw holds up
@@ -887,6 +905,7 @@ test('the outline of the claw is painted whenever the robot has a claw, over eve
     }
   }
   assert.equal(lifted, 7);
+  assert.ok(lettersOver >= 4, `${lettersOver} letters written over the outlines`);
 });
 
 // =============================================================================================
@@ -917,7 +936,8 @@ test('the names of the zones are written after every solid, where zoneNamePlaces
           const item = picture.item('zone-names') as ZoneNamesItem;
           const at = picture.items.indexOf(item);
           // after every solid, every sensor mark and every outline: a name is never under a thing
-          assert.equal(at, picture.items.length - 1, where);
+          // (only the distance of the ultrasonic sensor is written later: a number must stay whole)
+          assert.deepEqual(picture.items.slice(at + 1).map((other) => other.key), picture.has('ultrasonic-label') ? ['ultrasonic-label'] : [], where);
           assert.ok(picture.items.slice(0, at).some((other) => other.layer === 'solids'), where);
           // where the list says, once it is told how wide the canvas writes
           const written = namesWritten(picture);
@@ -1051,6 +1071,41 @@ test('the width of a name is asked of the canvas once, and again only when the l
   }
 });
 
+test('the kept widths have an end: after eight other fonts the first one is measured again, the newest one is still kept', () => {
+  const kept = letterWidth;
+  try {
+    const shown = cardShown().sim;
+    // A card whose name is as high as 40 mm of the mat. (No game has one: the card of Locker Room is
+    // named in letters of 11 pixels, and with the names of the zones that makes two fonts for ever.
+    // A prop may say the height of its letters in mm, though - and then every size of the stage
+    // is a font of its own.)
+    const moment = changed(shown, {});
+    const sim = { ...moment, world: { ...moment.world, props: (moment.world.props ?? []).map((prop) => (prop.id === PROP_CARD ? { ...prop, labelMm: 40 } : prop)) } };
+    const card = `prop:${PROP_CARD}/label`;
+    const measuredIn = (picture: Painted): string[] => named(picture.part(card), 'measureText').map((entry) => String(entry[1]));
+    const whole = ['0', 'GREEN card', 'Team Box'];
+    // (a letter width that no other test uses: nothing is remembered for it)
+    letterWidth = 6.125;
+    // nine sizes of the stage, nine fonts - with the font of the zone names, ten
+    const sizes = [320, 345, 370, 395, 420, 445, 470, 495, 520];
+    const fonts = new Set<string>();
+    for (const size of sizes) {
+      const picture = painted(sim, LOCKER_ROOM.margin, { size });
+      fonts.add(String(named(picture.part(card), '=font')[0][1]));
+      assert.deepEqual(measuredIn(picture), whole, `${size}px: a font that was not measured in before`);
+    }
+    assert.equal(fonts.size, sizes.length);
+    // the last one is kept: only the one letter is asked
+    assert.deepEqual(measuredIn(painted(sim, LOCKER_ROOM.margin, { size: sizes[sizes.length - 1] })), ['0']);
+    // the first one is not kept any more: more than eight fonts came after it, and the kept widths started again
+    assert.deepEqual(measuredIn(painted(sim, LOCKER_ROOM.margin, { size: sizes[0] })), whole);
+    // ... and from then on it is kept again
+    assert.deepEqual(measuredIn(painted(sim, LOCKER_ROOM.margin, { size: sizes[0] })), ['0']);
+  } finally {
+    letterWidth = kept;
+  }
+});
+
 // =============================================================================================
 // The sensors, the same picture twice, what the tilted view cannot show
 // =============================================================================================
@@ -1064,6 +1119,49 @@ test('the sensors are read once for a tilted picture, and not at all while Senso
     assert.equal(reads, 1, f.game.id);
     reliefLog(staged(counted, f.margin, { options: { overlays: true, sensors: false, trail: true } }));
     assert.equal(reads, 1, f.game.id);
+  }
+});
+
+test('the distance of the ultrasonic sensor is kept on the picture by the upright view it is written under - not by the tilted floor', () => {
+  // Fire Chief has walls: there the number is moved until all of it is on the stage (keptOnStage in
+  // render.ts). The robot looks down the mat, at something near the south wall: the number would
+  // hang over the lower edge of the picture. Where that edge is depends on the view the number is
+  // written under - and that is the upright one (uprightView), not the tilted floor.
+  const sim = matchOn(FIRE_CHIEF).sim;
+  const mat = sim.game.mat;
+  // (the stage, how sharp its screen is, where the robot stands, how far it sees)
+  const moments: Array<[size: number, dpr: number, y: number, cm: number]> = [
+    [320, 1, 1050, 30],
+    [320, 2, 1300, 8],
+    [500, 1, 1200, 15],
+    [900, 1.5, 1300, 8],
+  ];
+  for (const [size, dpr, y, cm] of moments) {
+    const where = `${size}px at ${dpr}, the robot at y ${y}, ${cm} cm`;
+    const there = changed(sim, { pose: { x: mat.width / 2, y, heading: Math.PI }, readSensors: () => ({ ...sim.readSensors(), ultrasonicCm: cm }) });
+    const picture = painted(there, FIRE_CHIEF.margin, { size, dpr });
+    const item = picture.item('ultrasonic-label');
+    assert.ok(item.kind === 'upright', where);
+    assert.ok(item.anchorY > y && item.anchorY < mat.height, `${where}: the beam ends on the mat, south of the robot`);
+    const matrix = uprightMatrix(picture.view, item.anchorY, item.z);
+    const upright = uprightView(picture.view, item.anchorY, item.z);
+    const written = (view: Parameters<typeof drawUltrasonicLabel>[4]): Entry[] => logOf(picture.canvas, (ctx) => drawUltrasonicLabel(ctx, there, item.sensors, item.beam, view));
+    // the painter: exactly the calls of the view from above, given the upright view
+    assert.deepEqual(picture.part('ultrasonic-label'), wrapped([['setTransform', ...matrix], ...written(upright)]), where);
+    // ... and given the tilted view the number would be somewhere else: this moment tells the two apart
+    assert.notDeepEqual(written(upright), written(picture.view), `${where}: the two views do not write the number at the same place`);
+    // what a student sees: all of the number is on the picture (its middle row, and its letters above and below it) ...
+    const text = named(picture.part('ultrasonic-label'), 'fillText')[0];
+    assert.equal(text[1], `${cm} cm`, where);
+    const row = matrix[3] * Number(text[3]) + matrix[5];
+    const letters = 11 * dpr;
+    assert.ok(row - letters >= 0 && row + letters <= picture.canvas.height, `${where}: the number is written at row ${row} of ${picture.canvas.height}`);
+    // ... beside the end of the beam, where it belongs. (The tilted floor ends higher up on the
+    // picture: kept on THAT stage, the number would be pushed up, 15 pixels and more away from the beam.)
+    const beamEnd = matrix[3] * item.anchorY + matrix[5];
+    assert.ok(Math.abs(row - beamEnd) < 1e-6, `${where}: row ${row}, the beam ends at row ${beamEnd}`);
+    const pushed = matrix[3] * Number(named(written(picture.view), 'fillText')[0][3]) + matrix[5];
+    assert.ok(row - pushed > 14 * dpr, `${where}: ${pushed} against ${row}`);
   }
 });
 
@@ -1117,6 +1215,137 @@ test('a scene with painters of its own, or with the ruler on, is not painted til
 });
 
 // =============================================================================================
+// Both views on one canvas
+// =============================================================================================
+
+/**
+ * What the tilted painter does not set for itself and takes as a new canvas has it: no shadow,
+ * full strength, no dashes, plain line ends and corners. (`dash` is what setLineDash was given.)
+ */
+const TAKEN_AS_NEW: Record<string, unknown> = {
+  globalAlpha: 1,
+  shadowBlur: 0,
+  shadowColor: 'rgba(0, 0, 0, 0)',
+  shadowOffsetX: 0,
+  shadowOffsetY: 0,
+  lineCap: 'butt',
+  lineJoin: 'miter',
+  lineDashOffset: 0,
+  globalCompositeOperation: 'source-over',
+  filter: 'none',
+  dash: '[]',
+};
+const takenAsNew = (settings: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.keys(TAKEN_AS_NEW).map((key) => [key, settings[key]]));
+
+/** A stand-in canvas that keeps its settings as a real one does: save() puts them away, restore() brings them back. */
+interface OneCanvas {
+  ctx: CanvasRenderingContext2D;
+  /** the settings as they are now (with `dash`, and `transform`: what setTransform was given last) */
+  now(): Record<string, unknown>;
+  /** how many saves are open */
+  open(): number;
+  /** how many times restore() was called with no save open */
+  strays(): number;
+  /** told of every call just before it acts: its name, the settings and the open saves at that moment */
+  watch: ((name: string, settings: Record<string, unknown>, open: number) => void) | null;
+}
+
+function oneCanvas(canvas: CanvasSize): OneCanvas {
+  let settings: Record<string, unknown> = { ...TAKEN_AS_NEW, transform: '[1,0,0,1,0,0]' };
+  const stack: Array<Record<string, unknown>> = [];
+  let strays = 0;
+  const gradient = { addColorStop: () => undefined };
+  const one: OneCanvas = {
+    ctx: new Proxy({} as Record<string, unknown>, {
+      get(_target, key: string) {
+        if (key === 'canvas') return canvas;
+        if (key in settings) return settings[key];
+        return (...args: unknown[]) => {
+          one.watch?.(key, { ...settings }, stack.length);
+          if (key === 'save') stack.push({ ...settings });
+          else if (key === 'restore') {
+            const before = stack.pop();
+            if (before) settings = before;
+            else strays++;
+          } else if (key === 'setLineDash') settings.dash = JSON.stringify(args[0]);
+          else if (key === 'getLineDash') return JSON.parse(String(settings.dash));
+          else if (key === 'setTransform') settings.transform = JSON.stringify(args);
+          else if (key === 'measureText') return { width: String(args[0]).length * letterWidth };
+          else if (key === 'createLinearGradient' || key === 'createRadialGradient') return gradient;
+          else if (key === 'getImageData') return { data: new Uint8ClampedArray(4) };
+          return undefined;
+        };
+      },
+      set(_target, key: string, value) {
+        settings[key] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D,
+    now: () => ({ ...settings }),
+    open: () => stack.length,
+    strays: () => strays,
+    watch: null,
+  };
+  return one;
+}
+
+/** the calls that put paint on the canvas */
+const PAINTS = new Set(['fill', 'stroke', 'fillRect', 'strokeRect', 'fillText', 'strokeText', 'drawImage']);
+
+test('both views on ONE canvas, turn by turn: the view from above leaves no shadow, no faintness and no dashes behind, every item of the tilted picture starts from there, and the tilted picture leaves the canvas as it found it', () => {
+  const ruler: Ruler = { points: [{ x: 300, y: 900 }, { x: 300, y: 500 }, { x: 700, y: 500 }], startHeading: null };
+  let frames = 0;
+  for (const f of FIELDS) {
+    const match = playedMatch(f);
+    // (lit LEDs: seen from above they glow, with a blurred shadow)
+    const moment = changed(match.sim, {});
+    const lit = { ...moment, world: { ...moment.world, robot: { ...moment.world.robot, leds: moment.world.robot.leds.map(() => ({ r: 255, g: 120, b: 0 })) } } };
+    // the ruler is on: the stage paints the view from above. The ruler is off: the tilted view, on the same canvas.
+    const above = staged(lit, f.margin, { trail: match.trail, ruler, placing: true, ghost: { ...lit.world.robot.pose, x: lit.world.robot.pose.x + 150 } });
+    const tilted = staged(lit, f.margin, { trail: match.trail, placing: true, ghost: { ...lit.world.robot.pose, x: lit.world.robot.pose.x + 150 } });
+    const items = reliefList(tilted.scene, tilted.view).items.length;
+    const mat = new MatPainter(f.game.mat.vector);
+    const one = oneCanvas(tilted.canvas);
+    logOf(tilted.canvas, () => {
+      for (let turn = 0; turn < 3; turn++) {
+        const where = `${f.game.id}, turn ${turn}`;
+        // ---- from above
+        let blurred = 0;
+        one.watch = (name, settings) => void (PAINTS.has(name) && Number(settings.shadowBlur) > 0 && blurred++);
+        drawStage(one.ctx, above.scene);
+        one.watch = null;
+        assert.ok(blurred > 0, `${where}: the view from above does paint with blurred shadows`);
+        assert.deepEqual([one.open(), one.strays()], [0, 0], `${where}: from above, every save has its restore`);
+        assert.deepEqual(takenAsNew(one.now()), TAKEN_AS_NEW, `${where}: what the view from above leaves behind`);
+        const found = one.now();
+
+        // ---- tilted
+        let started = 0;
+        let paints = 0;
+        one.watch = (name, settings, open) => {
+          if (name === 'save' && open === 0) {
+            started++;
+            assert.deepEqual(takenAsNew(settings), TAKEN_AS_NEW, `${where}: item ${started} of the tilted picture starts from a canvas with no shadow, full strength and no dashes`);
+          }
+          if (!PAINTS.has(name)) return;
+          paints++;
+          assert.ok(open > 0, `${where}: '${name}' outside a save and its restore`);
+          assert.deepEqual([settings.shadowBlur, settings.shadowOffsetX, settings.shadowOffsetY], [0, 0, 0], `${where}: '${name}' with a shadow of the canvas`);
+        };
+        drawStageRelief(one.ctx, tilted.scene, tilted.view, mat);
+        one.watch = null;
+        assert.equal(started, items, `${where}: every item of the list between its own save and restore`);
+        assert.ok(paints > 100, `${where}: ${paints} paints`);
+        assert.deepEqual([one.open(), one.strays()], [0, 0], `${where}: tilted, every save has its restore`);
+        assert.deepEqual(one.now(), found, `${where}: the tilted picture leaves every setting as it found it`);
+        frames++;
+      }
+    });
+  }
+  assert.equal(frames, FIELDS.length * 3);
+});
+
+// =============================================================================================
 // The look, held fast
 // =============================================================================================
 
@@ -1140,13 +1369,13 @@ test('a scene with painters of its own, or with the ruler on, is not painted til
  * measures depends on the tests that ran before, what it paints does not.)
  */
 const RELIEF_PINNED: Record<string, string> = {
-  'fire-rescue': 'e61e5e4fcd377e5bbf91a4eb6e603e64fbd39e02e534c9f4bce1efe1b28b2a79',
-  'fire-rescue-junior': 'ed860d348e050944efb6644c763aa6563d403356f6ea6dddfb501e23fa3bfea8',
-  'fire-chief': '29e1618b5e0863fc5532fecf60b666a1e800f0180eb973a4bf5e31f56e85702b',
-  'fire-fighter': 'df3af3cf2cfb79df4f8b88fd0a89e1064316638e15186041357a924ff7b40e48',
+  'fire-rescue': 'ded2f16e48b2248308e38572a44e617a6ade8949337b29c61608186a607d31d1',
+  'fire-rescue-junior': '8240efe0a03eb4181b1f7677e1624eeb975980e61423058bb3989e341b688c4d',
+  'fire-chief': '3f6a07ce09688186214aca068f1ffa7637c1cf7c43db3bb521ef5e196da9cb2c',
+  'fire-fighter': '706cf5c0a7d1942390921ba663ea184d071956d33a84324571ae4b8c612e78ec',
   'locker-room': '12291426b284b9311d7770c1c10b59e5a9bbe127cd04afcd9728bac8f5c1ad58',
   'warehouse-sort': 'b6834970396541c34e63f0a1d29f5e1773ba7f7095db9dc9708b135820175918',
-  'logistique-intelligente': 'c20949321967f1415767f34c4a5f6d4d2c3347997223a2f75daad65f88ebb54b',
+  'logistique-intelligente': '870fe7f0a3d8693c5c0885b5f1c56566a5f84e072c6151b34ce1b5f37c47c143',
   'robot-en-fete': 'e1d98fec79de056c1841ef6467376a8c608bf601140b25ff1f3dc90237b0d67d',
 };
 
