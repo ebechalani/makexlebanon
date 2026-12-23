@@ -900,6 +900,10 @@ Only the picture changes. The physics, the sensors, the referee and the score do
 view is shown, so a program does the same in both. The view is drawn by hand on the same 2D
 canvas, without a 3D library. The view from above is drawn exactly as before.
 
+A browser that can draw with the graphics card shows a real 3D picture in the place of this
+drawing, with a camera that can be moved: see "The real 3D view" below. The drawing described
+here is then what is shown whenever that picture cannot be.
+
 **Which games have it.** The eight games that share the general screen: Fire Rescue Junior and
 Senior, Fire Chief, Fire Fighter, Locker Room, Warehouse Sort, Tri d’entrepôt and Logistique
 intelligente. Not Fire Cadet, whose stage has drawings of its own, and not the Drone, which has a
@@ -1028,6 +1032,107 @@ Known limits of the 3D view:
 - **The letter flaps of Fire Fighter** are painted after whatever takes up the same room, so
   that the letter stays readable — also where the other thing is the nearer one.
 
+### The real 3D view (a camera that can be moved)
+
+Where the browser can draw with the graphics card (WebGL 2: every current phone, tablet and
+computer), the **3D view** button shows more than the tilted drawing: a real 3D picture of the
+same match. The robot is a model of the mBot2 with the gripper of the Smart World Add-on Pack,
+the water buckets and the people of Fire Rescue have the shapes the organiser drew for 3D
+printing, a lamp throws shadows, and the camera can be moved round the field.
+
+Nothing has to be chosen and nothing can go wrong by it: the tilted drawing of the section above
+stays under the 3D picture and is what the student sees while the 3D code is still on its way,
+in a browser that cannot draw it, and from the moment the graphics card takes its picture away.
+Only the picture changes. The physics, the sensors, the referee and the score do not know which
+view is shown.
+
+**Which games have it.** The eight games that have the tilted view. Not Fire Cadet and not the
+Drone.
+
+**The camera.** A short column of round-cornered buttons lies on the right edge of the mat:
+
+| Button | What it does |
+| --- | --- |
+| The first one | Moves the camera to its next place: **whole mat** (the field from its lower edge, as large as the stage allows), **behind the robot** (it follows the robot and turns with it), **close to the robot** (low, from the front, to watch the claw). Its name says where the camera stands now. |
+| The two arrows | Turn the camera round what it looks at, 15 degrees a press. |
+| Plus and minus | Move the camera closer and further away. |
+| The last one | Goes back to the simple, tilted picture — for a tablet or a computer that is too slow — and brings the 3D picture back. |
+
+With a mouse the mat can also be dragged: sideways turns the camera, up and down tilts it. (While
+the robot can be placed, a press on the robot still drags the robot.) On a touch screen two
+fingers do the same, and two fingers moved apart or together bring the camera closer or further
+away. One finger does what it always did: on the robot it drags the robot, anywhere else it
+scrolls the page. The robot is placed as in the other views: drag it, turn it with the mouse
+wheel or with Q and E, move it with the arrow keys.
+
+Where the camera stands, and whether the simple picture was asked for, is remembered in the
+student's browser — once for the device, not for each game (the key `mbot2-sim:stage3d`): a
+tablet that is too slow in one game is too slow in every game.
+
+**The ruler.** While the ruler is on the field is seen from above, as in the tilted view; the 3D
+picture comes back when the ruler goes off.
+
+**Slow devices.** The stage paints a frame only when there is something new to see. While a
+match runs it watches how long its frames take, and when they take too long it steps down: fewer
+pixels, then smaller shadows, then no shadows. It does not step up again during a visit. The
+steps and the numbers that decide them are at the top of `src/simulator/ui/stage3d/world3d.ts`
+(`QUALITY`, `SLOW_FRAME_MS`, `SLOW_FRAMES`).
+
+**What it loads.** The 3D picture is drawn with three.js (a free library, MIT licence; the line
+`"three"` in `package.json`, fixed to one version). It and the models are fetched only when a
+student first looks at the 3D view. No other page, and no student who stays in the view from
+above, downloads any of it; a test keeps it so (`wiring.test.ts`).
+
+**The organiser's game elements.** The bucket and the person of Fire Rescue are the organiser's
+own drawing (the file "Super Juttuli", 23 December 2026). Its numbers are in
+`src/simulator/ui/stage3d/pieces-data.ts`. To take a new drawing: save it as a binary STL file,
+run `node scripts/stl-to-piece.mjs FILE.stl`, and put what it prints in the place of the entry
+in that file. The physics is not changed by a drawing: it still works with the boxes of the rule
+book (`BUCKET_SIZE`, `BUCKET_HEIGHT`, `PERSON_SIZE`, `PERSON_HEIGHT` in
+`src/simulator/fire-rescue/field.ts`). Where the drawing and the box differ, the picture shows
+the drawing — see the limits below.
+
+**Where its files are.** All in `src/simulator/ui/stage3d/`:
+
+| File | What is in it |
+| --- | --- |
+| `Stage3DLayer.tsx` | The layer over the stage: it fetches the 3D code, shows the camera buttons, and answers the stage's questions about the pointer |
+| `world3d.ts` | The 3D stage itself: the table, the mat, the light, the camera, when a frame is painted, the steps for slow devices |
+| `camera.ts` | Where the camera stands in each of its three places, how far it can be turned, tilted and moved, and which point of the floor is under the pointer — plain numbers, each with what it does, at the top of the file |
+| `robot-model.ts` | The robot: the mBot2, its gripper or its fan |
+| `things-model.ts` | The game elements, the walls and what the referee holds |
+| `marks-model.ts` | What the three switches under the mat show (zones, sensors, path), the start zone and the red outline of a refused start pose |
+| `pieces.ts`, `pieces-data.ts` | The organiser's game elements |
+| `availability.ts` | Whether the browser can draw it, and what the student chose |
+| `space.ts`, `contract.ts` | How the field's millimetres lie in the 3D picture, and what the parts promise each other |
+
+The stage itself (`src/simulator/ui/StageCanvas.tsx`) puts the layer over its canvas. That canvas
+stays the one that is pressed, focused and named, so the pointer and the keyboard work in the 3D
+picture through the code they always used.
+
+**What is tested, and what is not.** `npm test` checks the arithmetic of the camera and of the
+pointer, that every model stands where the physics has its thing, the words in both languages,
+and that the 3D code reaches no page that does not show it. It cannot check the picture: Node
+has no graphics card. After a change to how something looks, open the simulator in a browser and
+look at it in the 3D view.
+
+**Its limits.**
+
+- **The physics is the physics of the view from above.** Every thing is still an upright box:
+  nothing tips over, nothing rolls, and the claw goes straight up and down. The 3D picture shows
+  that match; it does not make it more real.
+- **The organiser's pieces are larger than their boxes.** For the physics a bucket is 40 mm
+  high and a person a box of 40 x 40 x 60 mm; the drawn bucket is 50 mm high with a rim 50 mm
+  long, and the drawn person is 76 mm high with its head and 50 mm wide at its arms. The robot,
+  the claw and the sensors meet the box, so the upper 10 mm of a bucket, its rim, and the head
+  and the arms of a person are seen but not touched.
+- **The model of the robot is drawn by hand** from photographs of the mBot2 with the Smart World
+  gripper: it has the measures of the physics, not every screw of the real robot.
+- **A first visit shows the view from above**, as before (`DEFAULT_VIEW`): the 3D picture is one
+  press on **3D view** away.
+- **One finger cannot turn the camera** on a touch screen: it scrolls the page, as on every
+  other part of the page. Two fingers or the buttons turn it.
+
 ### Where its files live
 
 (The files that only Fire Chief has are listed in "The Fire Chief simulator" below.)
@@ -1043,6 +1148,8 @@ Known limits of the 3D view:
 | `src/app/api/simulator/unlock/` | The address on the website that checks a code and hands out the examples a visitor may see |
 | `src/simulator/ui/` | What you see: the screen, its buttons and panels, the drawing of the mat, and its stylesheet (`simulator.css`) |
 | `src/simulator/ui/relief.ts`, `relief-list.ts`, `relief-paint.ts` | The 3D view of the stage: its arithmetic, the list of what is painted, the painter — see "The 3D view (tilted relief)" above |
+| `src/simulator/ui/stage3d/` | The real 3D view, for a browser that can draw with the graphics card: the camera, the models, the layer over the stage — see "The real 3D view" above |
+| `scripts/stl-to-piece.mjs` | Turns a 3D-printing file (STL) of a game element into the numbers the real 3D view draws it from |
 | `src/app/simulator/fire-rescue-junior/`, `src/app/simulator/fire-rescue-senior/` | The two pages: their addresses, titles and descriptions |
 | `src/simulator/ui/fire-rescue/`, `src/simulator/ui/fire-rescue-junior/` | The screen parts of Senior and of Junior (rules, combination editor; Junior also its words, codes and test lists) |
 | `public/simulator/fire-rescue/` | The two pictures of the mat, for both pages: `mat.webp` is the one shown, `mat-sensor.webp` is the one the line sensor reads |
@@ -1063,6 +1170,8 @@ Known limits of the 3D view:
 | The words of the Junior screen ("24 combinations are possible: only the buckets …") | `src/simulator/ui/fire-rescue-junior/words.ts` |
 | What the ruler says ("32.5 cm, then 90° right, …", "Click the mat to set the first point"), and how close a click must be to a point of the ruler (`RULER_REACH`) | `src/simulator/ui/ruler.ts` |
 | How the 3D view looks (its tilt, the see-through walls, the shadows, the colours), and which view a first visit shows | `src/simulator/ui/relief.ts`, `src/simulator/ui/relief-list.ts`, `DEFAULT_VIEW` in `src/simulator/ui/SimulatorApp.tsx` — see the table in "The 3D view (tilted relief)" above |
+| The real 3D view: where its camera stands and how far it moves; its light and its steps for slow devices; how the robot or a game element looks | `camera.ts` (the numbers at its top); `world3d.ts`; `robot-model.ts`, `things-model.ts` — all in `src/simulator/ui/stage3d/`, see "The real 3D view" above |
+| The shape of the bucket or of the person of Fire Rescue in the real 3D view | `src/simulator/ui/stage3d/pieces-data.ts`, made with `node scripts/stl-to-piece.mjs FILE.stl` |
 | The measurements of the robot | `src/simulator/core/robot.ts` |
 | The text on the cards that lead to the simulators, the names and the ages of the two categories | `content/seasons.ts` |
 
@@ -1489,7 +1598,8 @@ The simulator is a training tool, not a copy of the real field:
 - **Only the two centre lines can be followed** with the line sensor — the ones that run from
   the Fire Station to the upper and the lower safe zone.
 - **The 3D view is a drawing, not a model of the field.** Its own limits are listed at the end of
-  "The 3D view (tilted relief)" above.
+  "The 3D view (tilted relief)" above; those of the real 3D picture at the end of "The real 3D
+  view".
 
 ---
 

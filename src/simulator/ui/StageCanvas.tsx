@@ -26,6 +26,14 @@
  * of the FLOOR under it, and the robot is taken hold of on its picture, which stands above its
  * place on the floor (./relief.ts). The keyboard is the same in both views: the arrow keys move
  * the robot along the mat.
+ *
+ * A browser that can draw with the graphics card shows the 3D view as a real 3D picture, with a
+ * camera that can be moved (./stage3d/Stage3DLayer.tsx): a layer over this canvas, which stays
+ * the one that is pressed, focused and named. While that layer shows its picture, nothing is
+ * painted here, and the pointer asks the layer which point of the floor it is over; a mouse that
+ * is pressed where there is nothing to take hold of turns the camera. Without such a browser,
+ * while the 3D code is on its way, and whenever the graphics card gives up, the tilted picture
+ * is what is seen - as it always was.
  */
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import type { Vec2 } from '../core/geometry';
@@ -34,6 +42,8 @@ import { fitRelief, project, reliefRobotHit, reliefToMat, type ReliefView } from
 import { drawStageRelief } from './relief-paint';
 import { drawStage, fitView, MatPainter, robotHit, STAGE_MARGIN, viewToMat, type StageOptions, type StagePainters, type StageScene, type StageView } from './render';
 import { addRulerPoint, dragRulerPoint, isRulerClick, rulerClick, rulerHold, type Ruler, type RulerHold, type RulerPointer } from './ruler';
+import { canShow3D } from './stage3d/availability';
+import { Stage3DLayer, type Stage3DHandle } from './stage3d/Stage3DLayer';
 import { showsRelief } from './stage-view';
 import { useScreenText } from './text/context';
 import type { Trail } from './trail';
@@ -74,6 +84,9 @@ const WHEEL_STEP = 30;
 const WHEEL_PAUSE = 90;
 /** A half-finished wheel movement is forgotten after this long (ms). */
 const WHEEL_FORGET = 300;
+
+/** The three pictures of the stage: from above, tilted (drawn by hand), and the real 3D view. */
+type StageViewKind = 'top' | 'tilted' | '3d';
 
 /** What the ruler takes a pointer for: a mouse is exact, everything else (finger, pen) is a finger. */
 function rulerPointer(pointerType: string): RulerPointer {
@@ -118,7 +131,7 @@ function StageCanvasImpl(props: StageCanvasProps) {
    * and - for a change of view during the drag, see sameView - the view that distance was taken
    * in, where the pointer was last seen (screen pixels) and the place last asked for.
    */
-  const dragRef = useRef<{ pointerId: number; dx: number; dy: number; heading: number; tilted: boolean; clientX: number; clientY: number; x: number; y: number } | null>(null);
+  const dragRef = useRef<{ pointerId: number; dx: number; dy: number; heading: number; view: StageViewKind; clientX: number; clientY: number; x: number; y: number } | null>(null);
   const wheelRef = useRef({ travelled: 0, lastEvent: 0, lastStep: 0 });
   /**
    * The ruler as it is at this very moment. The pointer can move again before React has drawn
@@ -128,6 +141,21 @@ function StageCanvasImpl(props: StageCanvasProps) {
   const rulerRef = useRef<Ruler | null>(props.ruler);
   /** the press that is going on while the ruler is on (pointer down, not yet up) */
   const rulerPressRef = useRef<RulerPress | null>(null);
+  /** the real 3D view, while its layer is on the stage (see stage3dNow) */
+  const stage3dRef = useRef<Stage3DHandle>(null);
+  /**
+   * Can this browser draw the real 3D view? Asked once the page is up - never while the page is
+   * made on the server, so that both make the same first picture.
+   */
+  const [can3d, setCan3d] = useState(false);
+  useEffect(() => setCan3d(canShow3D()), []);
+  /** true while the real 3D picture is what the student sees (the layer says so) */
+  const [shown3d, setShown3d] = useState(false);
+  const onShown3d = useCallback((shown: boolean) => {
+    setShown3d(shown);
+    // (the picture under the layer is painted again as soon as the layer is gone)
+    dirtyRef.current = true;
+  }, []);
 
   // (the numbers of the ruler on the mat are written in the words of the screen)
   const text = useScreenText();
@@ -227,6 +255,18 @@ function StageCanvasImpl(props: StageCanvasProps) {
     return view;
   }, [simRef]);
 
+  /**
+   * The real 3D view while it is what the student sees; null otherwise. It is only ever shown
+   * in place of the tilted view, so everything that asks reliefNow asks here first.
+   */
+  const stage3dNow = useCallback((): Stage3DHandle | null => {
+    const layer = stage3dRef.current;
+    return layer && layer.shown() && reliefNow() !== null ? layer : null;
+  }, [reliefNow]);
+
+  /** Which of the three pictures is shown at this moment. */
+  const viewKind = useCallback((): StageViewKind => (stage3dNow() ? '3d' : reliefNow() ? 'tilted' : 'top'), [reliefNow, stage3dNow]);
+
   // ---- draw
   useEffect(
     () =>
@@ -237,6 +277,8 @@ function StageCanvasImpl(props: StageCanvasProps) {
         const ctx = canvas?.getContext('2d');
         if (!canvas || !view || !ctx) return;
         dirtyRef.current = false;
+        // (the real 3D view paints itself, over this canvas: nothing is drawn under it)
+        if (stage3dNow()) return;
         const p = propsRef.current;
         const scene: StageScene = {
           sim: simRef.current,
@@ -255,21 +297,24 @@ function StageCanvasImpl(props: StageCanvasProps) {
         if (relief) drawStageRelief(ctx, scene, relief, reliefPainter());
         else drawStage(ctx, scene);
       }),
-    [painter, reliefNow, reliefPainter, simRef, subscribeFrame, trail],
+    [painter, reliefNow, reliefPainter, simRef, stage3dNow, subscribeFrame, trail],
   );
 
   // ---- placing the robot
-  /** The point of the mat under the pointer. In the tilted view: the point of the FLOOR under it. */
+  /** The point of the mat under the pointer. In the tilted view and in the real 3D view: the point of the FLOOR under it. */
   const matPoint = useCallback(
     (clientX: number, clientY: number): Vec2 | null => {
       const canvas = canvasRef.current;
       const view = viewRef.current;
       if (!canvas || !view) return null;
       const rect = canvas.getBoundingClientRect();
+      // (in the real 3D view the layer knows where its camera stands: null where the pointer is over no floor)
+      const layer = stage3dNow();
+      if (layer) return layer.floorPoint(clientX - rect.left, clientY - rect.top);
       const relief = reliefNow();
       return relief ? reliefToMat(relief, clientX - rect.left, clientY - rect.top) : viewToMat(view, clientX - rect.left, clientY - rect.top);
     },
-    [reliefNow],
+    [reliefNow, stage3dNow],
   );
 
   /** The size of one screen pixel on the mat (mm), at the size the mat is shown now. */
@@ -283,18 +328,21 @@ function StageCanvasImpl(props: StageCanvasProps) {
    * Seen from above: inside the outline of the robot. In the tilted view the robot is drawn as
    * high as it is, so its picture stands above its place on the floor: the pointer is on the robot
    * when it is anywhere on that picture - its top, its sides - although the point of the floor
-   * under the pointer may then lie behind the robot (reliefRobotHit in ./relief.ts).
+   * under the pointer may then lie behind the robot (reliefRobotHit in ./relief.ts). The real 3D
+   * view answers the same question for its own picture of the robot.
    */
   const hitsRobot = useCallback(
     (pose: Pose, point: Vec2, tolerance = 0): boolean => {
       const config = simRef.current.robotConfig;
+      const layer = stage3dNow();
+      if (layer) return layer.robotHit(pose, point, tolerance);
       const relief = reliefNow();
       if (!relief) return robotHit(config, pose, point, tolerance);
       // (back to the pixel the point was read from: the picture of the robot is asked about that pixel)
       const pixel = project(relief, point.x, point.y);
       return reliefRobotHit(config, pose, relief, pixel.x, pixel.y, tolerance);
     },
-    [reliefNow, simRef],
+    [reliefNow, simRef, stage3dNow],
   );
 
   /**
@@ -346,10 +394,34 @@ function StageCanvasImpl(props: StageCanvasProps) {
     return hitsRobot(pose, point) ? { ...pose } : null;
   };
 
+  /**
+   * A press that takes hold of nothing. In the real 3D view a mouse turns the camera with it,
+   * until its button is let go; in the other views, and for a finger (which scrolls the page),
+   * nothing happens.
+   */
+  const turnCamera = (event: PointerEvent<HTMLCanvasElement>) => {
+    const layer = stage3dNow();
+    if (!layer || !layer.turnStart(event.pointerId, event.pointerType, event.clientX, event.clientY)) return;
+    event.preventDefault();
+    const canvas = event.currentTarget;
+    // (preventDefault also keeps the focus where it was: the stage takes it, as for any other press on it)
+    canvas.focus({ preventScroll: true });
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // the pointer is already gone: the turn simply ends at the edge of the stage
+    }
+    canvas.style.cursor = 'grabbing';
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     const point = matPoint(event.clientX, event.clientY);
-    if (!point) return;
+    if (!point) {
+      // (the pointer is over no floor: only the real 3D view has such places - its sky)
+      turnCamera(event);
+      return;
+    }
     const canvas = event.currentTarget;
 
     const ruler = rulerRef.current;
@@ -384,10 +456,15 @@ function StageCanvasImpl(props: StageCanvasProps) {
     }
 
     const pose = grabbable(point);
-    if (!pose) return;
+    if (!pose) {
+      turnCamera(event);
+      return;
+    }
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
     canvas.style.cursor = 'grabbing';
+    // (a camera that follows the robot stands still while the robot is held: see Stage3DHandle.hold)
+    stage3dRef.current?.hold(true);
     // How far the point under the pointer is from the place of the robot is kept, and while the
     // pointer moves the robot keeps that distance: it does not jump at the first move. In the
     // tilted view this matters most - a pointer on the top of the robot is over a point of the
@@ -397,7 +474,7 @@ function StageCanvasImpl(props: StageCanvasProps) {
       dx: point.x - pose.x,
       dy: point.y - pose.y,
       heading: pose.heading,
-      tilted: reliefNow() !== null,
+      view: viewKind(),
       clientX: event.clientX,
       clientY: event.clientY,
       x: pose.x,
@@ -414,13 +491,13 @@ function StageCanvasImpl(props: StageCanvasProps) {
    * pointer from there. (While the view stays the same nothing is changed here.)
    */
   const sameView = (drag: NonNullable<typeof dragRef.current>): void => {
-    const tilted = reliefNow() !== null;
-    if (tilted === drag.tilted) return;
+    const view = viewKind();
+    if (view === drag.view) return;
     const point = matPoint(drag.clientX, drag.clientY);
     if (!point) return;
     drag.dx = point.x - drag.x;
     drag.dy = point.y - drag.y;
-    drag.tilted = tilted;
+    drag.view = view;
   };
 
   /** The place of the held robot for a pointer over `point` - kept, with the pixel, for sameView. */
@@ -434,8 +511,14 @@ function StageCanvasImpl(props: StageCanvasProps) {
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+    // (a mouse that turns the camera of the real 3D view does nothing else)
+    if (stage3dRef.current?.turnMove(event.pointerId, event.clientX, event.clientY)) return;
     const point = matPoint(event.clientX, event.clientY);
-    if (!point) return;
+    if (!point) {
+      // (over the sky of the real 3D view there is nothing to take hold of)
+      if (!dragRef.current) event.currentTarget.style.cursor = 'default';
+      return;
+    }
     const drag = dragRef.current;
     if (drag && drag.pointerId === event.pointerId) {
       propsRef.current.onPlace(dragTo(drag, point, event.clientX, event.clientY), 'move');
@@ -486,13 +569,19 @@ function StageCanvasImpl(props: StageCanvasProps) {
   /** The browser took the pointer away without a "pointer up" (it does that for some menus and gestures): the press is over. */
   const onLostPointerCapture = (event: PointerEvent<HTMLCanvasElement>) => {
     if (rulerPressRef.current?.pointerId === event.pointerId) rulerPressRef.current = null;
+    stage3dRef.current?.turnEnd(event.pointerId);
   };
 
   const endDrag = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (stage3dRef.current?.turnEnd(event.pointerId)) {
+      event.currentTarget.style.cursor = 'default';
+      return;
+    }
     if (endRuler(event, event.type === 'pointercancel')) return;
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    stage3dRef.current?.hold(false);
     event.currentTarget.style.cursor = 'grab';
     const point = matPoint(event.clientX, event.clientY);
     if (point) propsRef.current.onPlace(dragTo(drag, point, event.clientX, event.clientY), 'end');
@@ -555,15 +644,25 @@ function StageCanvasImpl(props: StageCanvasProps) {
 
   // what the canvas is, for a screen reader: it names the view that is shown (the question reliefNow asks)
   const tilted = showsRelief(props.options, props.ruler !== null, props.painters !== undefined);
+  const real3d = tilted && shown3d;
   const canvasName = props.ruler
     ? text.matRuler
     : props.placing
-      ? tilted
-        ? text.matReliefPlacing
-        : text.matPlacing
-      : tilted
-        ? text.matReliefWatching
-        : text.matWatching;
+      ? real3d
+        ? text.mat3dPlacing
+        : tilted
+          ? text.matReliefPlacing
+          : text.matPlacing
+      : real3d
+        ? text.mat3dWatching
+        : tilted
+          ? text.matReliefWatching
+          : text.matWatching;
+  // The layer of the real 3D view is on the stage as long as the student's choice is the 3D view
+  // (also while the ruler shows the view from above for a moment: the layer then keeps what it
+  // has made and shows nothing), on a screen without drawings of its own, in a browser that can
+  // draw it.
+  const layer3d = can3d && props.options.relief === true && props.painters === undefined;
 
   return (
     <div ref={wrapRef} className="relative h-full w-full overflow-hidden rounded-card bg-ink-600 shadow-inner">
@@ -573,7 +672,8 @@ function StageCanvasImpl(props: StageCanvasProps) {
         role="img"
         aria-label={canvasName}
         // (the frame around the stage clips whatever is drawn outside the canvas, so the focus ring is drawn inside its edge)
-        className="absolute inset-0 h-full w-full rounded-card focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-brand-400"
+        // ("peer": the layer of the real 3D view, which covers this canvas, draws the same ring while the focus is here)
+        className="peer absolute inset-0 h-full w-full rounded-card focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-brand-400"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -581,6 +681,22 @@ function StageCanvasImpl(props: StageCanvasProps) {
         onLostPointerCapture={onLostPointerCapture}
         onKeyDown={onKeyDown}
       />
+      {layer3d && (
+        <Stage3DLayer
+          handle={stage3dRef}
+          simRef={simRef}
+          trail={trail}
+          subscribeFrame={subscribeFrame}
+          options={props.options}
+          overlays={props.overlays}
+          placing={props.placing}
+          ghost={props.ghost}
+          margin={margin}
+          active={tilted}
+          surface={canvasRef}
+          onShown={onShown3d}
+        />
+      )}
     </div>
   );
 }

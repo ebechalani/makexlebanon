@@ -87,6 +87,20 @@ export const FR_STAGE_TEXT: StageText = {
   matWatching: 'Le tapis de compétition vu de dessus, avec le robot et les éléments du jeu.',
   matReliefPlacing: `Le tapis de compétition en vue 3D inclinée. Le robot peut être placé${NB}: fais-le glisser, ou utilise les flèches pour le déplacer et Q ou E pour le tourner.`,
   matReliefWatching: 'Le tapis de compétition en vue 3D inclinée, avec le robot et les éléments du jeu.',
+  mat3dPlacing: `Le tapis de compétition en vue 3D${NB}; la caméra se déplace avec les boutons posés sur le tapis. Le robot peut être placé${NB}: fais-le glisser, ou utilise les flèches pour le déplacer et Q ou E pour le tourner.`,
+  mat3dWatching: `Le tapis de compétition en vue 3D, avec le robot et les éléments du jeu${NB}; la caméra se déplace avec les boutons posés sur le tapis.`,
+  cameraTools: 'Caméra',
+  cameraWhole: `Caméra${NB}: tout le tapis`,
+  cameraBehind: `Caméra${NB}: derrière le robot`,
+  cameraNear: `Caméra${NB}: près du robot`,
+  cameraNextHint: `Changer la place de la caméra${NB}: tout le tapis, derrière le robot, près du robot`,
+  cameraLeft: 'Tourner la caméra vers la gauche',
+  cameraRight: 'Tourner la caméra vers la droite',
+  cameraTurnHint: `Tourner la caméra. Avec une souris, tu peux aussi faire glisser le tapis${NB}; sur un écran tactile, utilise deux doigts.`,
+  cameraCloser: 'Rapprocher la caméra',
+  cameraFurther: 'Éloigner la caméra',
+  plainPicture: 'Afficher l’image 3D simple (plus légère pour une tablette ou un ordinateur lent)',
+  fullPicture: 'Afficher l’image 3D complète, avec une caméra qui se déplace',
 };
 
 // =============================================================================================
