@@ -16,6 +16,13 @@
  *   anything else one can grip   a bucket: round, open, darker inside
  *   anything else                a clean block in its own colour
  *
+ * THE ORGANISER'S DRAWINGS. Whoever makes the model can hand it drawings (./pieces.ts), by kind of
+ * body. A body of such a kind is then shown as its drawing, at the true size of the drawing and
+ * standing where the box stands - also where the drawing is larger than the box (the real bucket
+ * of Fire Rescue is higher than the box the rule book gives it). That is the one case in which
+ * something is drawn outside its box: the picture then shows more than the physics touches. A
+ * drawing whose foot does not fit on the footprint of the body is not used.
+ *
  * The kind is decided as drawBody decides it in ../render.ts (the view from above), in the same
  * order, from Body.kind and its flags - never from the game. A wall is a board or a beam in its
  * own colour; a referee's prop is a glass box when it rides on top of the robot (the Team Box:
@@ -52,6 +59,7 @@ import { SEE_THROUGH_FROM } from '../relief';
 import { bodyInk } from '../relief-list';
 import { CUBE_KIND, FIRE_KIND, FONT, drawBody, haloText } from '../render';
 import type { Kit, Sim3D, ThingsModel } from './contract';
+import type { Piece, PieceSide } from './pieces';
 import { placeAhead, placeOf, turnOf } from './space';
 
 // =============================================================================================
@@ -563,6 +571,75 @@ function personShape(w: number, l: number, h: number): BufferGeometry {
   return form.geometry();
 }
 
+/** A letter plate lies this far off the side it is on, mm: far enough not to flicker with it, too near to be seen as a plate. */
+const PLATE_PROUD = 0.15;
+
+/** The way each side of a piece looks, in the frame of the picture (a thing that is not turned faces -Z). */
+const SIDE_OUT: Record<PieceSide, readonly [number, number]> = { front: [0, -1], back: [0, 1], left: [-1, 0], right: [1, 0] };
+
+/** The drawings a model shows in the place of its own shapes, by kind of body (Body.kind). */
+export type DrawnPieces = Readonly<Record<string, Piece>>;
+
+/** Does the foot of a drawing stand on a footprint of `w` x `l` mm? (Half a millimetre is forgiven.) */
+function standsOn(piece: Piece, w: number, l: number): boolean {
+  return piece.size.footWidth <= w + 0.5 && piece.size.footDepth <= l + 0.5;
+}
+
+/**
+ * A drawing of the organiser's, as it is: slot 0. With `lettered`, a square at each of its letter
+ * places, a hair off the surface, on which the letter is printed: slot 1. The geometry made here
+ * is a copy: the drawing itself is shared and is not this model's to dispose of.
+ */
+function drawnShape(piece: Piece, lettered: boolean): BufferGeometry {
+  const from = piece.geometry;
+  const places = from.getAttribute('position');
+  const ways = from.getAttribute('normal');
+  const count = places.count;
+  const plates = lettered ? piece.plates : [];
+  const position = new Float32Array((count + plates.length * 6) * 3);
+  const normal = new Float32Array(position.length);
+  const uv = new Float32Array((count + plates.length * 6) * 2);
+  for (let i = 0; i < count; i++) {
+    position[i * 3] = places.getX(i);
+    position[i * 3 + 1] = places.getY(i);
+    position[i * 3 + 2] = places.getZ(i);
+    normal[i * 3] = ways.getX(i);
+    normal[i * 3 + 1] = ways.getY(i);
+    normal[i * 3 + 2] = ways.getZ(i);
+  }
+  const half = piece.plateSize / 2;
+  /** (the corners of a plate as its reader sees them: left to right, bottom to top) */
+  const corners: ReadonlyArray<readonly [number, number]> = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+  plates.forEach((plate, k) => {
+    const [nx, nz] = SIDE_OUT[plate.side];
+    // (the reader's right, looking at the side from outside: up x out)
+    const rx = nz;
+    const rz = -nx;
+    const far = plate.out + PLATE_PROUD;
+    corners.forEach(([u, v], c) => {
+      const at = count + k * 6 + c;
+      const across = (u * 2 - 1) * half;
+      position[at * 3] = nx * far + rx * across;
+      position[at * 3 + 1] = plate.height + (v * 2 - 1) * half;
+      position[at * 3 + 2] = nz * far + rz * across;
+      normal[at * 3] = nx;
+      normal[at * 3 + 1] = 0;
+      normal[at * 3 + 2] = nz;
+      uv[at * 2] = u;
+      uv[at * 2 + 1] = v;
+    });
+  });
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geometry.addGroup(0, count, 0);
+  if (plates.length > 0) geometry.addGroup(count, plates.length * 6, 1);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 /**
  * A bucket: round, wider at its rim than at its foot, open, filled nearly to the rim. Slot 0 its
  * wall (with its letter four times round it), slot 1 what is inside (the dark round of the view
@@ -847,7 +924,10 @@ class Things implements ThingsModel {
   private eyeKnown = false;
   private stamp = 0;
 
-  constructor(private readonly kit: Kit) {
+  constructor(
+    private readonly kit: Kit,
+    private readonly drawn: DrawnPieces,
+  ) {
     this.root.name = 'things';
   }
 
@@ -1111,7 +1191,24 @@ class Things implements ThingsModel {
 
     let geometry: BufferGeometry;
     let materials: Material[];
-    if (body.platform && body.kind !== CUBE_KIND) {
+    const drawn = this.drawn[body.kind];
+    if (drawn && standsOn(drawn, w, l)) {
+      // (the organiser's own drawing, at its true size: see the head of this file)
+      const lettered = body.label !== '' && drawn.plates.length > 0;
+      geometry = this.geometry(taken, `drawn|${body.kind}|${lettered}`, () => drawnShape(drawn, lettered));
+      const plain = this.paint(taken, fill, 'plastic');
+      const plate = drawn.plateSize;
+      materials = lettered
+        ? [
+            plain,
+            this.print(taken, `plate|${look}|${plate}`, plate, plate, 'plastic', (ctx) => {
+              ctx.fillStyle = fill;
+              ctx.fillRect(0, 0, plate, plate);
+              letter(ctx, body.label, plate / 2, plate / 2, plate * 0.82, '#ffffff');
+            }) ?? plain,
+          ]
+        : [plain];
+    } else if (body.platform && body.kind !== CUBE_KIND) {
       geometry = this.geometry(taken, `tower|${sizes}`, () => towerShape(w, l, h));
       // (its name on its shaft too: what stands on a tower covers the name on its top)
       materials = [lettered('plastic', Math.min(size * 0.24, h * 0.34), h * TOWER_SHAFT_MIDDLE), top('plastic')];
@@ -1311,7 +1408,7 @@ function words(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
   haloText(ctx, text, x, y + fitted * 0.06, PROP_INK, PROP_HALO, fitted * 0.16);
 }
 
-/** What stands on the field: see the head of this file. */
-export function createThingsModel(kit: Kit): ThingsModel {
-  return new Things(kit);
+/** What stands on the field: see the head of this file. `drawn`: the organiser's drawings, by kind of body (left out: none). */
+export function createThingsModel(kit: Kit, drawn: DrawnPieces = {}): ThingsModel {
+  return new Things(kit, drawn);
 }
