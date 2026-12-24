@@ -1154,7 +1154,11 @@ view.
   box (30 mm on a 40 mm box): from its front or its back the robot and the claw stop 5 mm
   before the figure.
 - **The model of the robot is drawn by hand** from photographs of the mBot2 with the Smart World
-  gripper: it has the measures of the physics, not every screw of the real robot.
+  gripper: it has the measures of the physics, not every screw of the real robot. On the real
+  robot the arm swings about a pivot and carries the claw and the ultrasonic sensor with it. In
+  the model the frame of the arm stands still, the claw goes straight up on two thin rods in
+  front of the nose, the sensor stays where the physics has it, and the servo of the claw sits
+  beside the body, not between the fingers.
 - **A first visit shows the view from above**, as before (`DEFAULT_VIEW`): the 3D picture is one
   press on **3D view** away.
 - **One finger cannot turn the camera** on a touch screen: it scrolls the page, as on every
@@ -1163,9 +1167,13 @@ view.
   screen does not show.
 - **No button tilts the camera.** A mouse drag or two fingers do; with the keyboard alone it can
   be turned and moved closer, not tilted.
-- **The camera does not look for a free line of sight.** A game element, or a wall of the Fire
-  Chief maze, can stand between the camera and the robot; the turn buttons bring the robot back
-  into view.
+- **The camera does not look for a free line of sight.** A game element can stand between the
+  camera and the robot; the turn buttons bring the robot back into view. (A wall of the Fire
+  Chief maze does not hide the robot: a wall that stands in front of it, or close to the camera,
+  is drawn as its two lines only, the one on the mat and the one along its top.)
+- **The name of a zone does not make way for the robot.** With the zones switched on, a name can
+  lie under the robot that stands on it, and over a word the mat itself has printed there. The
+  names of the Fire Chief rooms do keep clear of the walls.
 
 ### Where its files live
 

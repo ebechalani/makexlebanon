@@ -4,16 +4,25 @@
  *
  *   - it is built under Node, with a kit that has no canvas; it faces -Z, stands with its turning
  *     centre on the origin, and its parts have their names;
+ *   - IT IS THE REAL ROBOT, the mBot2 with the gripper of the Smart World add-on pack: one blue
+ *     anodised metal; the frame of the real arm (on each side a beam that leans back from the
+ *     front of the body to a pivot above the shield, a thin axle between the two sides, no gate
+ *     on the nose); the ultrasonic sensor on a black bracket of that frame; a clear case over
+ *     the board of the CyberPi;
  *   - THE PICTURE AGREES WITH THE PHYSICS: the two fingers are the two boxes of the engine
  *     (robotShapesAt) for every gap and at the height the gripper has; the body stays inside
  *     the box the engine collides with and stands on the mat; the wheels are where the track
  *     width puts them and roll without slipping; the sensors sit where the config has them look
- *     out; nothing of the robot is where the engine has a thing the robot carries;
+ *     out; nothing of the robot is where the engine has a thing the robot carries, but the thin
+ *     rail of the claw;
  *   - update() with the same state twice changes nothing, makes nothing, and with another state
  *     moves only what that state moves; the lights take their colours; the screen is painted
  *     again when its words change and at no other time;
  *   - the fan is there only on a robot that has one, and turns only while it blows;
- *   - dispose() disposes of every geometry, material and picture once; twice does no harm;
+ *   - the lever of the lift turns with its servo and its rod joins it to the carriage at every
+ *     height; everything that rides on the arm hangs together;
+ *   - dispose() disposes of every geometry, material and picture once; twice does no harm; and
+ *     nothing the model ever made is left over;
  *   - every geometry is sound.
  *
  * No canvas and no WebGL are needed: under Node the kit has no canvas and the screen is a pane
@@ -25,7 +34,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BufferGeometry, Material, Object3D, Raycaster, Texture, Vector3, type Mesh, type MeshBasicMaterial, type MeshStandardMaterial } from 'three';
+import { Box3, BufferGeometry, Material, Object3D, Raycaster, Texture, Vector3, type Mesh, type MeshBasicMaterial, type MeshStandardMaterial } from 'three';
 import { createEngineSimulation } from '../../core/engine';
 import { worldToLocal, type OBB } from '../../core/geometry';
 import { clawAngleForGap, liftAngleForHeight, mmPerWheelDegree, robotShapesAt } from '../../core/robot';
@@ -338,6 +347,53 @@ function areaInPlane(meshes: Mesh[], frame: Frame, at: number): number {
   return area;
 }
 
+/**
+ * The pieces these meshes are made of. A mesh of the model is many parts merged into one (one per
+ * material); a piece is what of it hangs together by shared corners. For each piece: the mesh it
+ * is of, how many corners it has, and the box around it in the picture.
+ */
+function piecesOf(meshes: Mesh[]): { mesh: Mesh; corners: number; box: Box3 }[] {
+  const pieces: { mesh: Mesh; corners: number; box: Box3 }[] = [];
+  for (const mesh of meshes) {
+    const position = mesh.geometry.getAttribute('position');
+    const corners = cornersOf(mesh.geometry);
+    // (corners at one place are one corner; `first` leads from a corner to the first corner of its piece)
+    const places = new Map<string, number>();
+    const first: number[] = [];
+    const firstOf = (corner: number): number => {
+      while (first[corner] !== corner) corner = first[corner] = first[first[corner]];
+      return corner;
+    };
+    const points: Vector3[] = [];
+    const at: number[] = [];
+    for (let i = 0; i < corners.length; i++) {
+      const point = new Vector3().fromBufferAttribute(position, corners[i]).applyMatrix4(mesh.matrixWorld);
+      points.push(point);
+      const key = `${Math.round(point.x * 100)} ${Math.round(point.y * 100)} ${Math.round(point.z * 100)}`;
+      let place = places.get(key);
+      if (place === undefined) {
+        place = first.length;
+        first.push(place);
+        places.set(key, place);
+      }
+      at.push(place);
+    }
+    for (let i = 0; i < corners.length; i += 3) {
+      first[firstOf(at[i + 1])] = firstOf(at[i]);
+      first[firstOf(at[i + 2])] = firstOf(at[i]);
+    }
+    const found = new Map<number, { mesh: Mesh; corners: number; box: Box3 }>();
+    for (let i = 0; i < corners.length; i++) {
+      const piece = found.get(firstOf(at[i])) ?? { mesh, corners: 0, box: new Box3() };
+      found.set(firstOf(at[i]), piece);
+      piece.corners++;
+      piece.box.expandByPoint(points[i]);
+    }
+    pieces.push(...found.values());
+  }
+  return pieces;
+}
+
 const boxOf = (body: Body): OBB => ({ x: body.x, y: body.y, w: body.w, l: body.l, angle: body.angle });
 
 /** What a mesh is, for a message: the part it belongs to and its colour. */
@@ -448,6 +504,19 @@ const sorts = (stock: Iterable<Kept>): { geometries: number; materials: number; 
 };
 
 const hex = (colour: { getHexString(): string }): string => `#${colour.getHexString()}`;
+
+/** The blue of the body, the beams and the fingers, and the black of the tyres (LOOK in ./robot-model.ts). */
+const BLUE = '#23a0e0';
+const TYRE = '#0c0d0f';
+/** How far the rail of the claw, with the colour sensor let into it, reaches ahead of the front of the body, mm (RAIL_REACH in ./robot-model.ts). */
+const RAIL_REACH = 3;
+/** The glass of the lens of the colour sensor at the claw (LOOK.lens in ./robot-model.ts). */
+const LENS = '#2b5f96';
+/** Steel and black plastic, the clear smoky plastic of the two cases and the dark blue of the boards in them (LOOK in ./robot-model.ts). */
+const STEEL = '#c5ccd6';
+const BLACK = '#16181d';
+const SMOKE = '#8fa6bc';
+const BOARD = '#12324a';
 
 /**
  * What of the robot is seen first by somebody who stands ahead of it and looks straight back at
@@ -592,14 +661,235 @@ test('every geometry of every robot is sound: whole triangles, no number that is
         if (material.transparent || material.userData.glows === true) assert.deepEqual([mesh.castShadow, mesh.receiveShadow], [false, false], `${what} is see-through or shines: no shadow`);
       }
       // ... and the body and the tyres do both
-      for (const solid of paintedIn(meshes, '#1c86e2', '#0c0d0f')) assert.deepEqual([solid.castShadow, solid.receiveShadow], [true, true], `${who}: ${nameOf(solid)} throws and takes shadows`);
-      assert.ok(paintedIn(meshes, '#1c86e2', '#0c0d0f').length >= 3, `${who} has a blue body and two black tyres`);
+      for (const solid of paintedIn(meshes, BLUE, TYRE)) assert.deepEqual([solid.castShadow, solid.receiveShadow], [true, true], `${who}: ${nameOf(solid)} throws and takes shadows`);
+      assert.ok(paintedIn(meshes, BLUE, TYRE).length >= 3, `${who} has a blue body and two black tyres`);
       // (a robot must stay light: the whole picture is drawn sixty times a second on a school laptop)
       assert.ok(meshes.length <= 64, `${who}: ${meshes.length} draw calls`);
       assert.ok(triangles <= 32000, `${who}: ${triangles} triangles`);
       assert.ok(triangles > 5000, `${who} is more than a box: ${triangles} triangles`);
       model.dispose();
     }
+  }
+});
+
+// =============================================================================================
+// It is the real robot: its blue metal, the frame of its arm, the bracket of its sensor, its clear cases
+// =============================================================================================
+
+/** The corners of these meshes as the robot has them: to its right, ahead of its axle, above the mat. (The model stands on ORIGIN.) */
+function cornersSeen(meshes: Mesh[]): { right: number; forward: number; height: number }[] {
+  const seen: { right: number; forward: number; height: number }[] = [];
+  const point = new Vector3();
+  for (const mesh of meshes) {
+    const position = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+      seen.push({ right: point.x, forward: -point.z, height: point.y });
+    }
+  }
+  return seen;
+}
+
+/** What of the gripper stands still on the body: the frame of the arm, the guide of the claw, the lift servo, the bracket of the ultrasonic sensor. */
+function stillOf(model: RobotModel): Mesh[] {
+  const gripper = part(model, 'gripper');
+  return meshesOf(gripper).filter((mesh) => mesh.parent === gripper);
+}
+
+/**
+ * The axle that joins the two sides of the frame: where its middle line is, and how thick it is.
+ * It is found from above, 20 mm to the left and to the right of the middle: there nothing else
+ * of the frame is between the two sides. (The model stands on ORIGIN.)
+ */
+function axleOf(model: RobotModel, config: RobotConfig): { forward: number; height: number; thick: number } {
+  const still = stillOf(model);
+  const under = (right: number, forward: number) => new Raycaster(new Vector3(right, 400, -forward), new Vector3(0, -1, 0)).intersectObjects(still, false)[0];
+  const met = { from: Infinity, to: -Infinity, top: -Infinity };
+  for (let forward = -config.chassisRear; forward <= config.chassisFront; forward += 0.25) {
+    const [left, right] = [under(-20, forward), under(20, forward)];
+    if (!left && !right) continue;
+    assert.ok(left && right && paintedIn([left.object as Mesh, right.object as Mesh], STEEL).length === 2, `between the two sides of the frame there is nothing but a steel axle (${forward} mm ahead of the axle of the wheels)`);
+    assert.ok(Math.abs(left.point.y - right.point.y) < 1e-6, 'the axle is level');
+    met.from = Math.min(met.from, forward);
+    met.to = Math.max(met.to, forward);
+    met.top = Math.max(met.top, left.point.y);
+  }
+  assert.ok(met.to > met.from, 'an axle joins the two sides of the frame');
+  // (its two ends are corners of the steel parts: the middle of those that are near the place found from above)
+  const ends = cornersSeen(paintedIn(still, STEEL)).filter((c) => c.forward > met.from - 1 && c.forward < met.to + 1 && c.height > met.top - (met.to - met.from) - 1 && c.height < met.top + 0.5);
+  assert.ok(ends.length >= 12 && ends.some((c) => c.right < -20) && ends.some((c) => c.right > 20), 'the axle has two ends, one on each side');
+  const reach = { forward: [Infinity, -Infinity], height: [Infinity, -Infinity] };
+  for (const c of ends) {
+    reach.forward = [Math.min(reach.forward[0], c.forward), Math.max(reach.forward[1], c.forward)];
+    reach.height = [Math.min(reach.height[0], c.height), Math.max(reach.height[1], c.height)];
+  }
+  return { forward: (reach.forward[0] + reach.forward[1]) / 2, height: (reach.height[0] + reach.height[1]) / 2, thick: reach.height[1] - reach.height[0] };
+}
+
+test('the body, the frame of the arm and the claw plates are one blue anodised metal, smooth enough that an edge catches the light', () => {
+  const robots: [string, RobotConfig, string[]][] = [
+    ['the robot with the gripper', GRIPPER_ROBOT, ['arm', 'body', 'finger-left', 'finger-right', 'gripper', 'lift-lever']],
+    ['the robot with the fan', FAN_ROBOT, ['body', 'front-parts']],
+  ];
+  for (const [who, config, blueParts] of robots) {
+    const model = createRobotModel(config, NO_CANVAS);
+    const blue = paintedIn(meshesOf(model.root), BLUE);
+    assert.deepEqual(blue.map((mesh) => nameOf(mesh).split(' ')[0]).sort(), blueParts, `${who}: what is blue - the body, and with a gripper the frame, the lever, the rail and the two fingers`);
+    assert.equal(new Set(blue.map((mesh) => mesh.material)).size, 1, `${who}: all of it is the same metal`);
+    const metal = blue[0].material as MeshStandardMaterial;
+    // (the royal blue this one replaces had a metalness of 0.62 and a roughness of 0.36: the real robot shines more than that)
+    assert.ok(metal.metalness > 0.62, `${who}: the blue is a metal (${metal.metalness})`);
+    assert.ok(metal.roughness < 0.36, `${who}: it is smooth: a face turned to the lamp shines (${metal.roughness})`);
+    assert.deepEqual([metal.transparent, metal.opacity], [false, 1], `${who}: and solid`);
+    model.dispose();
+  }
+});
+
+test('the arm has the frame of the real robot: on each side a beam leans back from the front of the body to a pivot above the shield, a thin axle joins the two sides, and no gate stands on the nose', () => {
+  const config = GRIPPER_ROBOT;
+  const model = createRobotModel(config, NO_CANVAS);
+  stand(model, ORIGIN);
+  const body = part(model, 'body');
+  const ownOfBody = meshesOf(body).filter((mesh) => mesh.parent === body);
+  const still = stillOf(model);
+  assert.equal(paintedIn(still, BLUE).length, 1, 'the beams of the frame are one blue mesh');
+  const beams = cornersSeen(paintedIn(still, BLUE));
+  /** the highest corner of the beams between two distances ahead of the axle */
+  const highest = (from: number, to: number): number => beams.reduce((high, c) => (c.forward >= from && c.forward < to ? Math.max(high, c.height) : high), -Infinity);
+
+  // ---- the pivot: the highest point of the frame, above the CyberPi and over the front of the shield - not on the nose
+  const pivot = beams.reduce((high, c) => (c.height > high.height ? c : high));
+  const shield = reachOf(paintedIn(ownOfBody, SMOKE), ORIGIN);
+  assert.ok(pivot.height > config.chassisHeight + 10, `the pivot stands above the CyberPi (${pivot.height} mm high)`);
+  assert.ok(pivot.forward > shield.forward[1] - 12 && pivot.forward < shield.forward[1] + 6, `the pivot is over the front of the shield (${pivot.forward} mm ahead of the axle; the shield ends at ${shield.forward[1]})`);
+  assert.ok(pivot.forward < config.chassisFront / 2, 'that is behind the middle of the front half of the robot');
+
+  // ---- seen from the side the frame is a wedge: from the pivot its top falls all the way to the front of the body
+  const slice = 8;
+  const tops: number[] = [];
+  for (let from = pivot.forward; from < config.chassisFront; from += slice) tops.push(highest(from, from + slice));
+  assert.ok(tops.length >= 7 && tops.every((top) => Number.isFinite(top)), `the frame runs from the pivot to the nose (${tops.map((top) => top.toFixed(0))})`);
+  for (let i = 1; i < tops.length; i++) assert.ok(tops[i] < tops[i - 1], `the top of the frame falls towards the front (${tops.map((top) => top.toFixed(1))})`);
+  assert.ok(tops[tops.length - 1] < config.chassisHeight / 4, `at the nose only the feet of the guide are left of it (${tops[tops.length - 1]} mm high)`);
+  assert.ok(highest(config.chassisFront - 20, Infinity) < config.chassisHeight / 2, 'the beams begin low on the front of the body');
+
+  // ---- the two sides are alike, and stand beside the body: nothing blue of the frame is over the deck
+  const hull = reachOf(paintedIn(ownOfBody, BLUE), ORIGIN);
+  const frame = reachOf(paintedIn(still, BLUE), ORIGIN);
+  assert.ok(Math.abs(frame.right[0] + frame.right[1]) <= EPS, `the frame is as far to the left as to the right (${says(frame.right)})`);
+  const overDeck = beams.filter((c) => c.height > hull.height[1] + EPS);
+  assert.ok(overDeck.length > 100 && overDeck.every((c) => Math.abs(c.right) >= hull.right[1] - EPS), `above the deck the beams stand beside the body, which is ${says(hull.right)} wide`);
+  for (const side of [-1, 1]) assert.ok(overDeck.some((c) => c.right * side > 0 && c.height > config.chassisHeight), `the ${side < 0 ? 'left' : 'right'} side rises above the CyberPi`);
+
+  // ---- a strut stands under the pivot: below the pivot the frame has two legs on the side of the body, one behind the other
+  const legs = beams.filter((c) => c.right > 0 && c.height > hull.height[1] && c.height < hull.height[1] + 10);
+  const feet = [Math.min(...legs.map((c) => c.forward)), Math.max(...legs.map((c) => c.forward))];
+  assert.ok(feet[1] - feet[0] > 30, `the leaning beam and the strut stand ${feet[1] - feet[0]} mm apart on the body`);
+  assert.ok(feet[0] > config.wheelDiameter / 2, `the strut stands ahead of the wheel (${feet[0]} mm ahead of the axle)`);
+  assert.ok(Math.abs((feet[0] + feet[1]) / 2 - pivot.forward) > 10, 'the pivot is over the strut, not over the middle between the two feet: the frame leans back');
+
+  // ---- no gate on the nose: ahead of the body nothing of the frame stands higher than the deck but the two thin rods
+  // of the guide, and nothing joins their tops
+  const onNose = cornersSeen(still).filter((c) => c.forward > hull.forward[1] && c.height > hull.height[1] + 5);
+  for (const side of [-1, 1]) {
+    const rod = onNose.filter((c) => c.right * side > 0).map((c) => c.right * side);
+    assert.ok(rod.length > 0 && Math.max(...rod) - Math.min(...rod) < 6, `the guide rod on the ${side < 0 ? 'left' : 'right'} is thin (${Math.min(...rod)} .. ${Math.max(...rod)})`);
+    assert.ok(Math.min(...rod) > hull.right[1] - 12, 'it stands at the side of the nose, clear of the sensor');
+  }
+  const rodTop = Math.max(...onNose.map((c) => c.height));
+  assert.ok(rodTop < pivot.height - 15, `the rods end well below the pivot (${rodTop} mm): the highest point of the robot is the pivot, not its nose`);
+
+  // ---- a thin axle joins the two sides: it runs through a hole of each leaning beam
+  const axle = axleOf(model, config);
+  assert.ok(axle.thick > 3 && axle.thick < 5, `the axle is thin (${axle.thick} mm), not a beam`);
+  assert.ok(axle.forward > pivot.forward + 10 && axle.height < pivot.height - 20 && axle.height > hull.height[1] + 10, `it is on the leaning beams, between the deck and the pivot (${axle.forward} ahead, ${axle.height} high)`);
+  const hole = beams.filter((c) => Math.hypot(c.forward - axle.forward, c.height - axle.height) < axle.thick / 2 + 0.5);
+  assert.ok(hole.some((c) => c.right < 0) && hole.some((c) => c.right > 0), 'each leaning beam has a hole where the axle is');
+  for (const c of hole) assert.ok(Math.abs(Math.hypot(c.forward - axle.forward, c.height - axle.height) - axle.thick / 2) < 0.05, 'the axle fills the hole it runs through');
+  model.dispose();
+});
+
+test('the ultrasonic sensor is mounted on the arm: a black bracket lies on the sensor, in the middle, and rises to the axle of the frame', () => {
+  const config = GRIPPER_ROBOT;
+  const model = createRobotModel(config, NO_CANVAS);
+  stand(model, ORIGIN);
+  const still = stillOf(model);
+  const sonar = reachOf(meshesOf(part(model, 'ultrasonic')), ORIGIN);
+  const axle = axleOf(model, config);
+  // (the other black things that stand still are at the sides: the lift servo, the caps of the two guide rods)
+  const bracket = cornersSeen(paintedIn(still, BLACK)).filter((c) => Math.abs(c.right) < 15);
+  assert.ok(bracket.length > 50, 'the frame has a black bracket in the middle');
+  const of = (pick: (c: { right: number; forward: number; height: number }) => number): [number, number] => [Math.min(...bracket.map(pick)), Math.max(...bracket.map(pick))];
+  const [right, forward, height] = [of((c) => c.right), of((c) => c.forward), of((c) => c.height)];
+  assert.ok(Math.abs(right[0] + right[1]) <= EPS && right[1] - right[0] >= 10 && right[1] - right[0] < sonar.right[1] - sonar.right[0], `it is in the middle, a strap narrower than the sensor (${says(right)})`);
+  // it lies on the top of the sensor and reaches over its bar, behind the place the beam starts from
+  assert.ok(height[0] <= sonar.height[1] + EPS && height[0] > sonar.height[1] - 2, `it lies on the top of the sensor (${height[0]}; the sensor ends at ${sonar.height[1]})`);
+  assert.ok(forward[1] > (sonar.forward[0] + sonar.forward[1]) / 2 && forward[1] < config.ultrasonic.forward - 2, `it reaches over the bar of the sensor and ends behind its eyes (${says(forward)}; the sensor is ${says(sonar.forward)})`);
+  // ... and it rises to the axle of the frame and is clamped round it
+  assert.ok(forward[0] < axle.forward && height[1] > axle.height + axle.thick / 2, `it rises to the axle (${says(height)} high; the axle is ${axle.height} high, ${axle.forward} ahead)`);
+  const clamp = new Raycaster(new Vector3(0, 400, -axle.forward), new Vector3(0, -1, 0)).intersectObjects(still, false)[0];
+  assert.ok(clamp && paintedIn([clamp.object as Mesh], BLACK).length === 1 && clamp.point.y > axle.height + axle.thick / 2 + 1, 'in the middle the axle is inside the clamp of the bracket');
+  // between the sensor and the axle it is one strap: seen from above there is black all the way, and it only rises towards the axle
+  let last = -Infinity;
+  for (let at = forward[1] - 0.5; at > axle.forward; at -= 1) {
+    const met = new Raycaster(new Vector3(0, 400, -at), new Vector3(0, -1, 0)).intersectObjects(still, false)[0];
+    assert.ok(met && paintedIn([met.object as Mesh], BLACK).length === 1, `the strap has no gap (${at.toFixed(1)} mm ahead of the axle)`);
+    assert.ok(met.point.y >= last - EPS, `the strap rises towards the axle (${at.toFixed(1)} mm ahead of the axle: ${met.point.y})`);
+    last = met.point.y;
+  }
+  // ... and it hangs together: from the foot on the sensor, by touch, to the clamp round the axle
+  // (the strap leans: the box around it reaches from its lower end to its upper end)
+  const pieces = piecesOf(paintedIn(still, BLACK)).filter((piece) => Math.max(-piece.box.min.x, piece.box.max.x) < 15);
+  const joined = new Set([pieces.reduce((low, piece) => (piece.box.min.y < low.box.min.y ? piece : low))]);
+  for (let before = 0; before < joined.size; ) {
+    before = joined.size;
+    for (const piece of pieces) if ([...joined].some((other) => other.box.clone().expandByScalar(0.1).intersectsBox(piece.box))) joined.add(piece);
+  }
+  const loose = pieces.filter((piece) => !joined.has(piece)).map((piece) => `${says([piece.box.min.y, piece.box.max.y])} up, ${says([-piece.box.max.z, -piece.box.min.z])} ahead`);
+  assert.deepEqual(loose, [], `no piece of the bracket floats over the rest (${pieces.length} pieces)`);
+  assert.ok(pieces.length >= 3 && [...joined].some((piece) => piece.box.max.y > axle.height + axle.thick / 2), 'the foot, the strap and the clamp are one bracket');
+  // a robot without a gripper has no arm to mount it on: its sensor sits in the front of the body, as before
+  const chief = createRobotModel(FAN_ROBOT, NO_CANVAS);
+  assert.equal(partsOf(chief, 'gripper').length, 0);
+  chief.dispose();
+  model.dispose();
+});
+
+test('the CyberPi has a clear case, like the shield under it: the dark blue board shows through its lid, and the screen, the joystick, the buttons and the lights are on top of it', () => {
+  for (const [who, config] of [['the robot with the gripper', GRIPPER_ROBOT], ['the robot with the fan', FAN_ROBOT]] as const) {
+    const model = createRobotModel(config, NO_CANVAS);
+    stand(model, ORIGIN);
+    const pi = part(model, 'cyberpi');
+    const body = part(model, 'body');
+    const own = meshesOf(pi).filter((mesh) => mesh.parent === pi && !mesh.name);
+    const clear = paintedIn(own, SMOKE);
+    const board = paintedIn(own, BOARD);
+    assert.deepEqual([clear.length, board.length], [1, 1], `${who}: the CyberPi has a case and a board`);
+    const plastic = clear[0].material as MeshStandardMaterial;
+    assert.ok(plastic.transparent && plastic.opacity > 0.2 && plastic.opacity < 0.6 && plastic.depthWrite === false, `${who}: the case is see-through (${plastic.opacity})`);
+    const shield = paintedIn(meshesOf(body).filter((mesh) => mesh.parent === body), SMOKE);
+    assert.ok(shield.length === 1 && shield[0].material === plastic, `${who}: it is the clear plastic of the case of the shield`);
+
+    // the board is inside the case, and the case is the whole CyberPi but what is on its lid
+    const [outside, inside] = [reachOf(clear, ORIGIN), reachOf(board, ORIGIN)];
+    for (const side of ['right', 'forward', 'height'] as const) {
+      assert.ok(inside[side][0] > outside[side][0] + 1 && inside[side][1] < outside[side][1] - 1, `${who}: the board is inside the case (${side}: ${says(inside[side])} in ${says(outside[side])})`);
+    }
+    assert.ok(inside.right[1] - inside.right[0] > 0.85 * (outside.right[1] - outside.right[0]) && inside.forward[1] - inside.forward[0] > 0.8 * (outside.forward[1] - outside.forward[0]), `${who}: the board fills the case`);
+    assert.ok(outside.height[0] >= reachOf(shield, ORIGIN).height[1] - EPS, `${who}: the CyberPi lies on the case of the shield`);
+
+    // seen from above through the lid: over a free corner of the board the first thing is the lid, the next the board
+    const down = new Raycaster(new Vector3(inside.right[0] + 1.5, 400, -(inside.forward[0] + 1.5)), new Vector3(0, -1, 0)).intersectObject(model.root, true);
+    assert.deepEqual([down[0]?.object, down[1]?.object], [clear[0], board[0]], `${who}: the board is seen through the lid of the case (${down.slice(0, 2).map((hit) => nameOf(hit.object as Mesh))})`);
+
+    // what the students use is on the lid, not in the case: the screen, the five lights, the joystick and the two buttons
+    const lid = outside.height[1];
+    const at = new Vector3();
+    for (const name of ['screen', 'led-0', 'led-1', 'led-2', 'led-3', 'led-4']) assert.ok(part(model, name).getWorldPosition(at).y > lid, `${who}: the ${name} is on the lid (${at.y}; the lid is at ${lid})`);
+    const knobs = cornersSeen(paintedIn(own, '#9ca3af')).filter((c) => c.height > lid + 0.5);
+    assert.ok(knobs.some((c) => c.right < -15) && knobs.some((c) => c.right > 15), `${who}: the joystick on the left and the buttons on the right stand out of the lid`);
+    assert.ok(reachOf(meshesOf(pi), ORIGIN).height[1] <= config.chassisHeight, `${who}: and all of it is under the top of the box the engine collides with`);
+    model.dispose();
   }
 });
 
@@ -652,6 +942,19 @@ test('the two fingers are the two boxes of the engine: for every gap, at every h
       assert.ok(Math.abs(slider.right[0] - Math.min(inner, outer)) <= EPS && Math.abs(slider.right[1] - Math.max(inner, outer)) <= EPS, `gap ${gap}: the block of the ${name} finger is right behind it (${says(slider.right)})`);
       assert.ok(Math.abs(slider.forward[1] - (g.gripForward - g.fingerLength / 2)) <= EPS && slider.forward[0] > GRIPPER_ROBOT.chassisFront, `gap ${gap}: it ends where the finger begins, ahead of the body (${says(slider.forward)})`);
       assert.ok(slider.height[0] >= 20 && slider.height[1] <= 20 + g.fingerHeight, `gap ${gap}: it is no higher than the finger (${says(slider.height)})`);
+    }
+  }
+
+  // the plates of the real claw have round ends: seen from the side, the four corners of the engine's box are left empty
+  model.update(withGripper({ ...base, pose: ORIGIN }, GRIPPER_ROBOT, 20, 40), 0);
+  stand(model, ORIGIN);
+  for (const name of ['finger-left', 'finger-right']) {
+    const corners = cornersSeen(meshesOf(part(model, name)));
+    assert.ok(corners.length > 500);
+    for (const c of corners) {
+      const fromEnd = g.fingerLength / 2 - Math.abs(c.forward - g.gripForward);
+      const fromEdge = g.fingerHeight / 2 - Math.abs(c.height - 20 - g.fingerHeight / 2);
+      if (fromEnd < 1.5 && fromEdge < 1.5) assert.fail(`the ${name} has a square corner (${fromEnd.toFixed(2)} mm from its end, ${fromEdge.toFixed(2)} mm from its edge)`);
     }
   }
 
@@ -758,7 +1061,7 @@ test('in a match of Fire Rescue the fingers stay the engine\'s boxes while the c
   model.dispose();
 });
 
-test('the body stays inside the box the engine collides with and stands on the mat; the mast of the gripper stays inside it in plan', () => {
+test('the body stays inside the box the engine collides with and stands on the mat; the frame of the gripper stays inside it in plan', () => {
   let robots = 0;
   for (const config of [GRIPPER_ROBOT, FAN_ROBOT, matchOn(LOCKER_ROOM).robotConfig]) {
     const model = createRobotModel(config, NO_CANVAS);
@@ -790,14 +1093,14 @@ test('the body stays inside the box the engine collides with and stands on the m
       assert.ok(whole.height[0] >= -EPS, `${where}: nothing is below the mat (${whole.height[0]})`);
 
       if (config.gripper.enabled) {
-        // what of the gripper stands still on the body (the mast, its frame, the lift servo): inside the box in plan
+        // what of the gripper stands still on the body (the frame of the arm, the guide of the claw, the lift servo): inside the box in plan
         const arm = part(model, 'arm');
         const gripper = part(model, 'gripper');
         const fixed = meshesOf(gripper).filter((mesh) => mesh.parent === gripper);
         assert.ok(fixed.length >= 2);
-        assertInside(reachOf(fixed, frame), chassis, 0, Infinity, `${where}: the mast, its frame and the lift servo`);
+        assertInside(reachOf(fixed, frame), chassis, 0, Infinity, `${where}: the frame of the arm, the guide of the claw and the lift servo`);
         // the lever and its rod swing beside the body: no wider than the box, not behind it, and hardly ahead of it
-        // (the tip of the lever, when it is level, is 5.75 mm ahead of the front of the box, 80 mm up, on the left)
+        // (the tip of the lever, when it is level, is 5.75 mm ahead of the front of the box, 81 mm up, on the left)
         const swing = reachOf(meshesOf(part(model, 'lift-lever'), part(model, 'lift-rod')), frame);
         assert.ok(swing.right[0] >= -chassis.w / 2 - EPS && swing.right[1] <= chassis.w / 2 + EPS && swing.forward[0] >= -chassis.l / 2, `${where}: the lever and its rod are beside the body, inside the width of the box (${says(swing.right)})`);
         assert.ok(swing.forward[1] <= chassis.l / 2 + 6, `${where}: the lever is at most 6 mm ahead of the front of the box (${says(swing.forward)})`);
@@ -818,6 +1121,9 @@ test('the body stays inside the box the engine collides with and stands on the m
       const wheel = reachOf(meshesOf(part(model, name)), ORIGIN);
       assert.ok(Math.abs(Math.abs((wheel.right[0] + wheel.right[1]) / 2) - config.trackWidth / 2) < 0.5, `${who}: the ${name} stands with its middle on the track (${says(wheel.right)})`);
       assert.ok(Math.abs(wheel.height[1] - config.wheelDiameter) <= EPS && Math.abs(wheel.forward[1] - config.wheelDiameter / 2) < 0.5, `${who}: the ${name} has the diameter of the config (${says(wheel.height)})`);
+      // the tyre is smooth, as on the real robot: the fine ribs it stands on are less than half a millimetre high
+      const rubber = reachOf(paintedIn(meshesOf(part(model, name)), TYRE), ORIGIN);
+      assert.ok(rubber.height[1] < config.wheelDiameter && rubber.height[1] > config.wheelDiameter - 0.5, `${who}: the ribs of the ${name} are fine (the rubber ends at ${rubber.height[1]} of ${config.wheelDiameter})`);
     }
     model.dispose();
     robots++;
@@ -843,7 +1149,7 @@ test('the wheels stand on the mat at every angle they are turned to, and never d
       highest = Math.max(highest, low);
     }
   }
-  // (the tread is made of bars: between two bars the tyre hangs a hair above the mat, and the edge of a bar dips a hair into it)
+  // (the tyre stands on fine ribs: between two ribs it hangs a hair above the mat, and the edge of a rib dips a hair into it)
   assert.ok(lowest >= -0.05, `a wheel is never below the mat (${lowest})`);
   assert.ok(highest <= 0.5, `a wheel never hangs above the mat (${highest})`);
   model.dispose();
@@ -895,9 +1201,11 @@ test('the sensors sit where the config has them look out: the ultrasonic sensor,
       }
     }
 
-    // ---- the colour sensor: its three-coloured eye is where the engine has it look out
-    const eye = paintedIn(meshesOf(model.root), ...EYE_COLOURS);
-    assert.equal(eye.length, 3, `${who}: a colour sensor with an eye of three colours`);
+    // ---- the colour sensor: its eye is where the engine has it look out. A sensor that is fixed to the front has an eye
+    // of three colours, as in the view from above; the sensor at the claw is a small board with a lens
+    const eye = paintedIn(meshesOf(model.root), ...(config.frontColorSensor.mount ? EYE_COLOURS : [LENS]));
+    assert.equal(eye.length, config.frontColorSensor.mount ? 3 : 1, `${who}: a colour sensor with ${config.frontColorSensor.mount ? 'an eye of three colours' : 'a lens'}`);
+    assert.equal(paintedIn(meshesOf(model.root), ...(config.frontColorSensor.mount ? [LENS] : EYE_COLOURS)).length, 0, `${who}: one colour sensor, not two`);
     if (config.frontColorSensor.mount) {
       // fixed to the robot (lookAhead in core/engine.ts): from (mount.forward, mount.height), straight ahead
       const mount = config.frontColorSensor.mount;
@@ -907,7 +1215,10 @@ test('the sensors sit where the config has them look out: the ultrasonic sensor,
       assert.ok(Math.abs((reach.height[0] + reach.height[1]) / 2 - mount.height) <= EPS, `${who}: at the height of the mount, ${mount.height} mm (${says(reach.height)})`);
       assert.ok(Math.abs(reach.right[0] + reach.right[1]) <= EPS, `${who}: in the middle`);
     } else {
-      // at the claw (lookAtClaw in core/engine.ts): from where the fingers begin, at half their height - it rides with the arm
+      // at the claw (lookAtClaw in core/engine.ts): the engine looks straight ahead from where the fingers begin, at half
+      // their height. The eye of the picture is on that line, let into the rail of the claw: behind the place the engine
+      // starts to look from, and ahead of the front of the body by no more than the rail reaches (a thing the robot has
+      // driven against stands flush with that front). It rides with the arm.
       const g = config.gripper;
       const base = atStart(FIRE_RESCUE);
       for (const height of [g.liftDownHeight, 33, g.liftUpHeight]) {
@@ -915,8 +1226,9 @@ test('the sensors sit where the config has them look out: the ultrasonic sensor,
         model.update(robot, 0);
         stand(model, robot.pose);
         const reach = reachOf(eye, robot.pose);
-        const eyeForward = g.gripForward - g.fingerLength / 2;
-        assert.ok(reach.forward[1] <= eyeForward && reach.forward[0] >= eyeForward - 0.2, `${who}, arm at ${height}: the eye is where the fingers begin (${says(reach.forward)})`);
+        const looksFrom = g.gripForward - g.fingerLength / 2;
+        assert.ok(reach.forward[0] > config.chassisFront && reach.forward[1] <= config.chassisFront + RAIL_REACH, `${who}, arm at ${height}: the eye is in the rail of the claw, right in front of the body (${says(reach.forward)})`);
+        assert.ok(reach.forward[1] < looksFrom && reach.forward[1] - reach.forward[0] < 0.2, `${who}, arm at ${height}: the eye is flat and behind the place the engine looks from, ${looksFrom} mm ahead of the axle (${says(reach.forward)})`);
         assert.ok(Math.abs((reach.height[0] + reach.height[1]) / 2 - (height + g.fingerHeight / 2)) <= EPS, `${who}, arm at ${height}: the eye is at half the height of the fingers (${says(reach.height)})`);
         assert.ok(Math.abs(reach.right[0] + reach.right[1]) <= EPS, `${who}: in the middle`);
         assert.ok(reach.right[1] < g.clawClosedGap / 2, `${who}: between the closed fingers`);
@@ -988,7 +1300,7 @@ test('nothing stands in front of an eye: the colour sensors and the ultrasonic s
       for (const mesh of sonar) assert.ok(isUnder(mesh, sonarOf(model)), `${when}: the eyes of the ultrasonic sensor are seen from the front (not ${nameOf(mesh)})`);
       const clawEye = facing(model, disc(0, height + g.fingerHeight / 2, 3.5));
       assert.equal(clawEye.length, 37);
-      for (const mesh of clawEye) assert.ok(paintedIn([mesh], ...EYE_COLOURS).length === 1, `${when}: the eye of the colour sensor at the claw is seen from the front (not ${nameOf(mesh)})`);
+      for (const mesh of clawEye) assert.ok(paintedIn([mesh], LENS).length === 1, `${when}: the lens of the colour sensor at the claw is seen from the front (not ${nameOf(mesh)})`);
     }
   }
   model.dispose();
@@ -1075,10 +1387,10 @@ test('what the robot carries has its place: the Team Box of Locker Room on its t
   model.dispose();
 });
 
-// FINDING robot-1 (robot-model.ts, the carriage of the gripper): the rail of the carriage and the housing of the colour
-// sensor at the claw stand between the fingers, ahead of the front of the body - where the engine has a thing the robot
-// has driven against and gripped. Marked todo until the model is changed: the test itself is right.
-test('a person the robot has driven against and gripped stands flush with the front of the body, and nothing of the robot is inside it', { todo: 'finding robot-1: the rail of the carriage and the housing of the colour sensor at the claw reach into it' }, () => {
+// The fingers slide on a rail, and the rail is between them, ahead of the front of the body - where the engine has a
+// thing the robot has driven against and gripped. So the rail is a thin strip with the colour sensor let into it, and
+// nothing else of the robot is there: no servo, no housing, no beam.
+test('a person the robot has driven against and gripped stands flush with the front of the body, and nothing of the robot is inside it but the thin rail of the claw', () => {
   const g = GRIPPER_ROBOT.gripper;
   const sim = rescueMatch(function* (io) {
     yield* drive(io, 85); // 10 mm further than the body has room for: the front of the body pushes the person
@@ -1092,7 +1404,26 @@ test('a person the robot has driven against and gripped stands flush with the fr
   const along = worldToLocal(sim.world.robot.pose, person).forward;
   assert.ok(Math.abs(along - person.l / 2 - sim.robotConfig.chassisFront) < 0.5, `the person stands flush with the front of the body (${along})`);
   const inIt = reachingInto(meshesOf(model.root), boxOf(person), person.z, person.z + person.h);
-  assert.deepEqual(inIt.map((found) => `${nameOf(found.mesh)}: ${found.deep.toFixed(1)} mm`), [], 'nothing of the robot is inside the person it holds');
+  // the rail and the sensor in it (its board and its lens) are parts of the carriage, and reach in no deeper than the rail is thick
+  assert.ok(inIt.length >= 1, 'the rail of the claw is where the person stands');
+  const arm = part(model, 'arm');
+  const fingers = [part(model, 'finger-left'), part(model, 'finger-right'), part(model, 'slider-left'), part(model, 'slider-right')];
+  for (const found of inIt) {
+    const what = `${nameOf(found.mesh)}: ${found.deep.toFixed(2)} mm`;
+    assert.ok(found.mesh.parent === arm, `only the carriage itself reaches into the person - not a finger, not its block, nothing of the body (${what})`);
+    assert.ok(!fingers.some((finger) => isUnder(found.mesh, finger)));
+    assert.ok(found.deep <= RAIL_REACH, `the carriage reaches no deeper into the person than its rail is thick, ${RAIL_REACH} mm (${what})`);
+  }
+  // and the same at every height the arm can lift it to
+  for (const height of [g.liftDownHeight + 10, (g.liftDownHeight + g.liftUpHeight) / 2, g.liftUpHeight]) {
+    const robot = withGripper(sim.world.robot, sim.robotConfig, height, sim.world.robot.gripper.gap, PERSON);
+    model.update(robot, 0);
+    stand(model, robot.pose);
+    const low = person.z + height - g.liftDownHeight;
+    for (const found of reachingInto(meshesOf(model.root), boxOf(person), low, low + person.h)) {
+      assert.ok(found.mesh.parent === arm && found.deep <= RAIL_REACH, `arm at ${height}: only the rail reaches into the person, no deeper than ${RAIL_REACH} mm (${nameOf(found.mesh)}: ${found.deep.toFixed(2)} mm)`);
+    }
+  }
   model.dispose();
 });
 
@@ -1287,11 +1618,10 @@ test('the lever turns with the lift servo, its rod always joins the lever to the
   model.dispose();
 });
 
-// FINDING robot-2 (robot-model.ts, the header): "With the config's own numbers the rod keeps its length to within a
-// millimetre over the whole travel". It does not: about a fifth of the way up it is drawn 2.3 mm (7 %) shorter. Nothing
-// comes apart (the test above holds that), so the picture is right and the sentence is not. Marked todo until one of the
-// two is changed.
-test('the rod of the lift keeps its length to within a millimetre over the whole travel, as the model says of itself', { todo: 'finding robot-2: the rod is drawn up to 2.3 mm shorter than it is' }, () => {
+// The engine lifts the claw evenly with the angle of its servo, and the tip of a lever does not rise evenly: a rod of one
+// length cannot join the two. So the rod is drawn from pin to pin (the test above holds that nothing comes apart), and
+// the header of the model says by how much its length then differs. This test holds the model to those numbers.
+test('the rod of the lift has its own length at both ends of the travel and in its middle; between them it is drawn at most 2.2 mm shorter and 0.9 mm longer, as the model says of itself', () => {
   const g = GRIPPER_ROBOT.gripper;
   const model = createRobotModel(GRIPPER_ROBOT, NO_CANVAS);
   const base = atStart(FIRE_RESCUE);
@@ -1299,18 +1629,63 @@ test('the rod of the lift keeps its length to within a millimetre over the whole
   const bar = (meshesOf(rod)[0] as Mesh).geometry;
   bar.computeBoundingBox();
   const length = -(bar.boundingBox?.min.z ?? NaN) - (bar.boundingBox?.max.z ?? NaN);
-  let shortest = Infinity;
-  let longest = -Infinity;
-  for (let i = 0; i <= 90; i++) {
+  /** how long the rod is drawn when the arm is this share of its way up */
+  const drawnAt = (share: number): number => {
     const robot = structuredClone(base);
-    robot.servos[g.liftServo].angle = g.liftDownAngle + ((g.liftUpAngle - g.liftDownAngle) * i) / 90;
-    robot.gripper.height = g.liftDownHeight + ((g.liftUpHeight - g.liftDownHeight) * i) / 90;
+    robot.servos[g.liftServo].angle = g.liftDownAngle + (g.liftUpAngle - g.liftDownAngle) * share;
+    robot.gripper.height = g.liftDownHeight + (g.liftUpHeight - g.liftDownHeight) * share;
     model.update(robot, 0);
-    shortest = Math.min(shortest, rod.scale.z * length);
-    longest = Math.max(longest, rod.scale.z * length);
+    return rod.scale.z * length;
+  };
+  for (const share of [0, 0.5, 1]) assert.ok(Math.abs(drawnAt(share) - length) < 1e-6, `${share * 100} % of the way up the rod has its own length, ${length.toFixed(2)} mm (${drawnAt(share)})`);
+  let shortest = { drawn: Infinity, share: 0 };
+  let longest = { drawn: -Infinity, share: 0 };
+  const steps = 900;
+  for (let i = 0; i <= steps; i++) {
+    const drawn = drawnAt(i / steps);
+    if (drawn < shortest.drawn) shortest = { drawn, share: i / steps };
+    if (drawn > longest.drawn) longest = { drawn, share: i / steps };
   }
   model.dispose();
-  assert.ok(length - shortest < 1 && longest - length < 1, `the rod of ${length.toFixed(2)} mm is drawn from ${shortest.toFixed(2)} to ${longest.toFixed(2)} mm long`);
+  const says = `the rod of ${length.toFixed(2)} mm is drawn from ${shortest.drawn.toFixed(2)} to ${longest.drawn.toFixed(2)} mm long`;
+  // (to a tenth of a millimetre what the header says: whoever changes the lift changes that sentence too)
+  assert.equal((length - shortest.drawn).toFixed(1), '2.2', says);
+  assert.equal((longest.drawn - length).toFixed(1), '0.9', says);
+  // (the tip of a lever rises slowly at the two ends of its swing and fast in the middle: in the lower half of the
+  // travel it is behind the claw and the rod is drawn shorter, in the upper half it is ahead of it and the rod longer)
+  assert.ok(shortest.share > 0 && shortest.share < 0.5 && longest.share > 0.5 && longest.share < 1, `shortest ${shortest.share * 100} % of the way up, longest ${longest.share * 100} %`);
+});
+
+test('everything that rides on the arm hangs together: the rail, its two shoes, the claw servo with its horn, the colour sensor, the fingers and their blocks', () => {
+  const g = GRIPPER_ROBOT.gripper;
+  const model = createRobotModel(GRIPPER_ROBOT, NO_CANVAS);
+  const base = atStart(FIRE_RESCUE);
+  const arm = part(model, 'arm');
+  // (every part of the carriage is upright or level in the frame of the robot: there the box around a piece is the piece)
+  const TOUCH = 0.1;
+  for (const [height, gap] of [[g.liftDownHeight, g.clawOpenGap], [g.liftUpHeight, g.clawClosedGap], [40, 40], [g.liftUpHeight, g.clawOpenGap], [g.liftDownHeight, g.clawClosedGap]] as const) {
+    model.update(withGripper(base, GRIPPER_ROBOT, height, gap), 0);
+    stand(model, ORIGIN);
+    const pieces = piecesOf(meshesOf(arm));
+    assert.ok(pieces.length >= 15, `the carriage is made of many pieces (${pieces.length})`);
+    // from the rail (the piece with the most corners: a strip full of holes), by touch, to every other piece
+    let rail = pieces[0];
+    for (const piece of pieces) if (piece.mesh.parent === arm && piece.corners > rail.corners) rail = piece;
+    assert.equal(paintedIn([rail.mesh], BLUE).length, 1, 'the rail is a blue strip');
+    const joined = new Set([rail]);
+    const reached = [rail];
+    for (let next = reached.pop(); next; next = reached.pop()) {
+      const grown = next.box.clone().expandByScalar(TOUCH);
+      for (const piece of pieces) {
+        if (joined.has(piece) || !grown.intersectsBox(piece.box)) continue;
+        joined.add(piece);
+        reached.push(piece);
+      }
+    }
+    const loose = pieces.filter((piece) => !joined.has(piece)).map((piece) => `${nameOf(piece.mesh)} (${says([piece.box.min.x, piece.box.max.x])} to the right, ${says([piece.box.min.y, piece.box.max.y])} up, ${says([-piece.box.max.z, -piece.box.min.z])} ahead)`);
+    assert.deepEqual(loose, [], `arm at ${height}, claw ${gap} wide: no piece of the carriage floats beside the rest`);
+  }
+  model.dispose();
 });
 
 // =============================================================================================
@@ -1724,6 +2099,59 @@ test('dispose() disposes of every geometry, material and picture once and leaves
       assert.doesNotThrow(() => model.dispose(), `${what}: a second dispose()`);
       for (const [item, times] of disposed) assert.equal(times, 1, `${what}: ${item.type} is not disposed of a second time`);
       assert.equal(model.root.children.length, 0);
+    }
+  }
+});
+
+test('nothing the model makes is left over: every geometry and every material it makes while it is built and used is disposed of once by the time dispose() has run', () => {
+  /** Every geometry and material that is disposed of while `act` runs - also those no mesh holds - and how often. */
+  const disposedBy = (act: () => void): Map<BufferGeometry | Material, number> => {
+    const disposed = new Map<BufferGeometry | Material, number>();
+    const ofGeometry = BufferGeometry.prototype.dispose;
+    const ofMaterial = Material.prototype.dispose;
+    BufferGeometry.prototype.dispose = function (this: BufferGeometry): void {
+      disposed.set(this, (disposed.get(this) ?? 0) + 1);
+      ofGeometry.call(this);
+    };
+    Material.prototype.dispose = function (this: Material): void {
+      disposed.set(this, (disposed.get(this) ?? 0) + 1);
+      ofMaterial.call(this);
+    };
+    try {
+      act();
+    } finally {
+      BufferGeometry.prototype.dispose = ofGeometry;
+      Material.prototype.dispose = ofMaterial;
+    }
+    return disposed;
+  };
+
+  const cases: [string, RobotConfig, Game<unknown>][] = [
+    ['the robot with the gripper', GRIPPER_ROBOT, FIRE_RESCUE],
+    ['the robot with the fan', FAN_ROBOT, FIRE_CHIEF],
+    ['the mTiny', MTINY_ROBOT, FIRE_RESCUE],
+  ];
+  for (const [who, config, game] of cases) {
+    for (const kit of [NO_CANVAS, writingKit(true).kit]) {
+      const what = `${who}, ${kit === NO_CANVAS ? 'no canvas' : 'canvas'}`;
+      let disposed = new Map<BufferGeometry | Material, number>();
+      const made = madeBy(() => {
+        disposed = disposedBy(() => {
+          const model = createRobotModel(config, kit);
+          const robot = atStart(game);
+          robot.gripper = { height: config.gripper.liftUpHeight, gap: config.gripper.clawClosedGap, holding: null };
+          robot.screen = { lines: ['a'], labels: [] };
+          robot.fanOn = true;
+          model.update(robot, 1);
+          model.dispose();
+          model.dispose();
+        });
+      });
+      const sorted = sorts(disposed.keys());
+      // (the parts of a mesh are made one by one and merged: hundreds of geometries are made for a few dozen that stay)
+      assert.ok(made.geometries > 100 && made.materials >= 20, `${what}: ${JSON.stringify(made)}`);
+      assert.deepEqual([sorted.geometries, sorted.materials], [made.geometries, made.materials], `${what}: as many geometries and materials are disposed of as were made`);
+      for (const [item, times] of disposed) assert.equal(times, 1, `${what}: ${item.type} is disposed of once (${times})`);
     }
   }
 });

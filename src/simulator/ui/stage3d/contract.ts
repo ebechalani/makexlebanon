@@ -21,6 +21,7 @@ import type { Group, Texture } from 'three';
 import type { Pose, RobotConfig, RobotState, SensorSnapshot, Simulation, ZoneOverlay } from '../../core/types';
 import type { StageOptions } from '../render';
 import type { Trail } from '../trail';
+import type { Covered } from './camera';
 
 /** The simulation as the stage reads it (what the painters of the view from above read too). */
 export type Sim3D = Pick<Simulation<unknown>, 'world' | 'robotConfig' | 'game' | 'status' | 'readSensors'>;
@@ -88,6 +89,8 @@ export interface MarksInput {
   ghost: Pose | null;
   /** what the sensors read now (asked for once a frame by the stage, only while options.sensors is on; otherwise null) */
   sensors: SensorSnapshot | null;
+  /** strips of the picture that buttons lie on, in CSS pixels from each edge: what is written for the viewer keeps out of them (left out: none) */
+  covered?: Covered;
 }
 
 /** Zones, path, what the sensors see, the start zone and the refused start pose. */

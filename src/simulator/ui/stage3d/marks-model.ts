@@ -18,9 +18,9 @@
  *   seen through    the reach of a colour sensor fixed to the front: at the height of the sensor,
  *   the robot       where it is - and, faintly, also where something hides it, since a robot that
  *                   faces away from the viewer would hide all of it. And the four dots of the
- *                   line sensor: their true place is under the robot, where nothing of them could
- *                   be seen, so they ride on the robot's top, as the tilted view decided, and are
- *                   painted over the robot.
+ *                   line sensor: on the mat under the front of the robot, where the sensor reads
+ *                   it - and, faintly, also where something hides them, which the robot nearly
+ *                   always does.
  *
  * The view from above measures its line widths and its letters in screen dots. A 3D picture has
  * no dot of one size (the viewer comes closer and goes away), so they are millimetres on the mat
@@ -34,23 +34,22 @@
  * no light (MeshBasicMaterial), so a colour given here is the colour seen, also in a shadow.
  *
  * Every part has a name (Object3D.name) that a test, or the stage, can ask the root for:
- * 'zones', 'zone-names', 'start-zone', 'path', 'ghost', 'beam', 'distance', 'probes',
- * 'colour-sight' (a group: its edge and its colour, each once more for where it is hidden) and
- * 'fan-air'.
+ * 'zones', 'zone-names', 'start-zone', 'path', 'ghost', 'beam' (its fan; the bands across its end
+ * are a part of it, 'beam/end'), 'distance', 'probes' (a group: the dots, and once more for where
+ * they are hidden), 'colour-sight' (a group: its edge and its colour, each once more for where it
+ * is hidden) and 'fan-air'.
  *
  * Usable under Node: no canvas is touched here. Letters are painted through Kit.picture, which
  * answers null where there is no canvas - then the names of the zones and the distance are left
  * out, and everything else is as in the browser.
  */
 import {
-  BackSide,
   BufferAttribute,
   BufferGeometry,
   Color,
   DataTexture,
   DoubleSide,
   DynamicDrawUsage,
-  FrontSide,
   GreaterDepth,
   Group,
   LessEqualDepth,
@@ -71,11 +70,12 @@ import { rayBoxDistance } from '../../core/engine-collide';
 import { DEG, obbCorners, type Rect, type Vec2 } from '../../core/geometry';
 import { robotShapesAt } from '../../core/robot';
 import { PROBE_NAMES, type FixedWall, type Pose, type RobotConfig, type SensorSnapshot, type ZoneOverlay } from '../../core/types';
-import { FONT, STAGE_MARGIN, beamOf, colourSight, haloText, placeZoneLabels, type SightStroke } from '../render';
+import { FONT, STAGE_MARGIN, beamOf, colourSight, haloText, placeZoneLabels, roundRect } from '../render';
 import { SENSOR_COLOR_CSS } from '../robot-parts';
 import type { Trail } from '../trail';
+import type { Covered } from './camera';
 import type { Kit, MarksInput, MarksModel, Sim3D } from './contract';
-import { placeAhead, placeOf, turnOf } from './space';
+import { placeAhead, placeOf, turnOf, type Point3 } from './space';
 
 // =============================================================================================
 // Sizes
@@ -126,6 +126,14 @@ const NAME_GAP_DOTS = 5;
 /** a wall that runs along an edge of the mat, at most this far from it (mm), has no name written under it or beyond it */
 const NAME_WALL_EDGE = 60;
 const NAME_HALO_DOTS = 3;
+/**
+ * A viewer who has the whole field in the picture looks at it from over the middle of its width -
+ * from the lower edge or, with the names turned round, from the upper one -, the eye about this
+ * many times the longer side of the mat above the table ('field' of camera.ts on a picture that
+ * is wider than high: 1.1 to 1.25). From that viewer a wall hides a strip of the floor on its
+ * side away from the middle of the mat: a name is kept out of that strip as well (see nameRoom).
+ */
+const NAME_EYE_HEIGHT = 1.2;
 const NAME_INK = '#0f172a';
 const NAME_HALO = 'rgba(255, 255, 255, 0.92)';
 /** the picture all names are painted into: its width, the height of its letters, the room round a name (pixels) */
@@ -162,11 +170,27 @@ const BEAM_STEPS = 16;
 const BEAM_END_DOTS = 3;
 /** the band that stands at the end of a beam that met something: this high (mm), half above and half below the beam */
 const BEAM_BAND = 10;
+/**
+ * The flat fan of the beam is all there for a viewer who looks down on it at this angle or a
+ * steeper one, and is nearly gone (this part of it is left) at this angle or a flatter one - for
+ * a viewer in front of the robot only: see Beam.
+ */
+const BEAM_OPEN_DEG = 40;
+const BEAM_EDGE_ON_DEG = 8;
+const BEAM_EDGE_ON_LEFT = 0.1;
 const DISTANCE_FONT_DOTS = 11;
 const DISTANCE_ASIDE_DOTS = 24;
-const DISTANCE_HALO_DOTS = 3.5;
 const DISTANCE_INK = '#075985';
 const DISTANCE_HALO = 'rgba(255, 255, 255, 0.95)';
+/**
+ * The plate the distance is written on, in letter heights: how high it is, how far it goes on
+ * beyond the first and the last letter, how round its corners are. (The view from above gives
+ * every letter a halo of its own, 3.5 dots wide. Seen large, on a dark mat, such halos leave a
+ * dark notch between the number and its "cm": here one plate lies behind all of the letters.)
+ */
+const DISTANCE_PLATE_HEIGHT = 1.25;
+const DISTANCE_PLATE_BEYOND = 0.3;
+const DISTANCE_PLATE_ROUND = 0.4;
 /** the picture of the distance: its size and the height of its letters (pixels) */
 const DISTANCE_WIDTH = 256;
 const DISTANCE_HEIGHT = 88;
@@ -180,21 +204,38 @@ const DISTANCE_RISE = 12;
  */
 const DISTANCE_MIN_SCREEN = 12;
 const DISTANCE_MAX_GROWTH = 6;
+/**
+ * ... and never higher than this: to a viewer who is a hand's width away, letters as large as
+ * they are on the mat would fill the picture - and the picture they are painted in is only
+ * DISTANCE_FONT dots sharp.
+ */
+const DISTANCE_MAX_SCREEN = 22;
+/** the plate of the distance keeps this far from the edge of the picture (dots of the screen) */
+const DISTANCE_EDGE_SCREEN = 4;
 const PROBE_RADII = [6.6, 5.6, 3.9] as const;
 const PROBE_EDGE = '#0f172a';
 const PROBE_ON_LINE = '#f97316';
 const PROBE_OFF_LINE = '#ffffff';
 const PROBE_STEPS = 20;
-/** the dots of the line sensor ride this far above the robot's top (mm) */
-const PROBE_RISE = 2;
+/** how much of the dots of the line sensor shows where something hides them (the robot itself, nearly always) */
+const PROBE_HIDDEN_ALPHA = 0.4;
 /**
- * The reach of the colour sensor is drawn as fine as on a stage with this many dots per
- * millimetre (colourSight of the view from above takes the same number): thick enough to be
- * found from where the whole field is seen, fine enough to show 15 mm when the viewer is close.
+ * The reach of the colour sensor is as wide at its end as the view from above draws it on a
+ * stage with this many dots per millimetre (colourSight takes the same number): 12 mm.
  */
 const SIGHT_DOTS_PER_MM = 0.8;
+/** at the face of the sensor it is this wide (mm): the eye of the sensor */
+const SIGHT_NEAR_WIDTH = 5;
+/** the band that stands across its end is this high (mm), half above and half below the sensor */
+const SIGHT_BAND = 6;
+/** the dark line round it: this wide (mm), and this much there */
+const SIGHT_LINE = 1;
 const SIGHT_EDGE = '#0f172a';
+const SIGHT_EDGE_ALPHA = 0.8;
 const SIGHT_NONE = '#ffffff';
+/** how much of its colour is there: while the sensor reads none (light that falls on nothing), and while it reads a colour */
+const SIGHT_NONE_ALPHA = 0.3;
+const SIGHT_SEEN_ALPHA = 0.92;
 /** how much of the reach shows where something hides it */
 const SIGHT_HIDDEN_ALPHA = 0.4;
 const AIR_COLOUR = '#64748b';
@@ -510,6 +551,81 @@ function nameStage(mat: { width: number; height: number }, walls: readonly Fixed
   return { x: left + edge, y: top + edge, w: Math.max(0, right - left - 2 * edge), h: Math.max(0, bottom - top - 2 * edge) };
 }
 
+/**
+ * Where a wall stands on the mat - the rectangle along the edges of the mat that holds its foot -
+ * and how far the letters of a name must keep from it on its left and on its right (mm).
+ */
+interface Foot extends Rect {
+  left: number;
+  right: number;
+}
+
+/**
+ * The feet of the walls of a field. Letters keep the room of their halo from a foot; on the side
+ * of a wall that is away from the middle of the mat they keep as far as the wall hides the floor
+ * from a viewer over that middle (NAME_EYE_HEIGHT), when that is more.
+ */
+function feetOf(walls: readonly FixedWall[], mat: { width: number; height: number }, halo: number): Foot[] {
+  const eye = NAME_EYE_HEIGHT * Math.max(mat.width, mat.height);
+  return walls.map((wall) => {
+    const corners = obbCorners(wall);
+    const xs = corners.map((c) => c.x);
+    const ys = corners.map((c) => c.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    const w = Math.max(...xs) - x;
+    const fromMiddle = x + w / 2 - mat.width / 2;
+    // (the line from the eye over the top of the wall comes down this far beyond its foot)
+    const hidden = Math.max(halo, (Math.abs(fromMiddle) * wall.h) / Math.max(1, eye - wall.h));
+    return { x, y, w, h: Math.max(...ys) - y, left: fromMiddle < 0 ? hidden : halo, right: fromMiddle > 0 ? hidden : halo };
+  });
+}
+
+/**
+ * A name lies on the floor, and a wall stands on the floor: a name that is wider than the room
+ * its area is in (Fire Chief: 'Living room (fire)') would run under the foot of the wall and come
+ * out in the next room. This says where the letters of one name can lie instead.
+ *
+ * `left` and `right`: where placeZoneLabels put the letters; `top` and `bottom`: the strip of the
+ * mat they lie in. `hold` is the place that must stay in the same room as the name: the middle of
+ * the area for a name above or below it (`side` 0); for a name beside its area the edge of the
+ * name that is next to the area (`side` 1: the name is on the right of its area, -1: on the left) -
+ * such a name is not moved towards its area either. The room is what is free in that strip round
+ * `hold`: up to the nearest foot of a wall on each side, less what letters keep from it (see
+ * feetOf; `halo` is the room of the letters' halo), and not beyond the stage. A name that fits is
+ * moved sideways into it; one that does not is put in the middle of it and made smaller -
+ * `factor`, for its width and its height alike - so that it ends where the room ends. Where there
+ * is no room at all it stays as it was.
+ */
+function nameRoom(
+  left: number,
+  right: number,
+  top: number,
+  bottom: number,
+  hold: number,
+  side: -1 | 0 | 1,
+  feet: readonly Foot[],
+  stage: Rect,
+  halo: number,
+): { centre: number; factor: number } {
+  const width = right - left;
+  const asItIs = { centre: (left + right) / 2, factor: 1 };
+  let free0 = side > 0 ? left : stage.x;
+  let free1 = side < 0 ? right : stage.x + stage.w;
+  for (const foot of feet) {
+    // (a wall that does not come into the strip of the name is not in its way)
+    if (foot.y + foot.h <= top - halo || foot.y >= bottom + halo) continue;
+    if (foot.x + foot.w <= hold) free0 = Math.max(free0, foot.x + foot.w + foot.right);
+    else if (foot.x >= hold) free1 = Math.min(free1, foot.x - foot.left);
+    // (a wall that stands on that very place: no place sideways is better than another)
+    else return asItIs;
+  }
+  const room = free1 - free0;
+  if (!(room > 0) || !(width > 0)) return asItIs;
+  if (width <= room) return { centre: Math.max(free0 + width / 2, Math.min(free1 - width / 2, asItIs.centre)), factor: 1 };
+  return { centre: (free0 + free1) / 2, factor: room / width };
+}
+
 /** Text with a halo, as haloText writes it, made narrower when it is wider than `room`. Returns the width it took. */
 function fittedText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, room: number, ink: string, halo: string, haloWidth: number): number {
   const width = ctx.measureText(text).width;
@@ -591,7 +707,8 @@ class Zones {
     areas.renderOrder = ORDER.zones;
     this.areas = areas;
     this.root.add(areas);
-    this.writeNames(overlays, nameStage(mat, walls, NAME_HALO_DOTS * dot), dot);
+    const halo = NAME_HALO_DOTS * dot;
+    this.writeNames(overlays, nameStage(mat, walls, halo), feetOf(walls ?? [], mat, halo), dot);
   }
 
   /**
@@ -604,8 +721,11 @@ class Zones {
    * the table would read every name upside down, and has the things in front of the other strip:
    * for that viewer there is a second set of pieces, each name turned round and tried above its
    * area first. Which set is painted is decided when the picture is (see the hook below).
+   *
+   * One thing the view from above need not care about: a name on the floor cannot cross a wall.
+   * Every name of both sets is kept in the room its area is in (see nameRoom; `feet`: feetOf).
    */
-  private writeNames(overlays: readonly ZoneOverlay[], stage: Rect, dot: number): void {
+  private writeNames(overlays: readonly ZoneOverlay[], stage: Rect, feet: readonly Foot[], dot: number): void {
     const { cells, height } = nameCells(overlays);
     const strip = Math.ceil(NAMES_FONT * NAMES_STRIP);
     const picture = this.kit.picture(NAMES_WIDTH, height, (ctx) => {
@@ -637,12 +757,24 @@ class Zones {
     const positions = new Float32Array(count * 2 * 12);
     const uvs = new Float32Array(count * 2 * 8);
     const index = new Uint16Array(count * 2 * 6);
-    const piece = (slot: number, cx: number, top: number, cell: NameCell, turned: boolean): void => {
-      const halfW = (cell.text / 2 + NAMES_PAD) * mmPerPixel;
-      const halfH = (strip / 2) * mmPerPixel;
+    const halo = NAME_HALO_DOTS * dot;
+    /** One name: the middle of its letters, the top of their box, and the zone it is the name of. */
+    const piece = (slot: number, cx: number, top: number, cell: NameCell, turned: boolean, zone: ZoneOverlay): void => {
+      const half = (cell.text / 2) * mmPerPixel;
+      const { x, y, w, h } = zone.rect;
+      // which side of its area the name is on: that edge of the name stays where it is when the name is made smaller
+      const under = top >= y + h;
+      const over = top + fontSize <= y;
+      const side = under || over ? 0 : cx > x + w / 2 ? 1 : -1;
+      const hold = side === 0 ? x + w / 2 : cx - side * half;
+      const room = nameRoom(cx - half, cx + half, top, top + fontSize, hold, side, feet, stage, halo);
+      const size = fontSize * room.factor;
+      const halfW = (half + NAMES_PAD * mmPerPixel) * room.factor;
+      const halfH = (strip / 2) * mmPerPixel * room.factor;
       // (the letters' box is in the middle of the strip: turning a name round is turning its piece of the picture round)
-      const cy = top + fontSize / 2;
-      const corners = [placeOf(cx - halfW, cy - halfH, FLOOR_LIFT), placeOf(cx + halfW, cy - halfH, FLOOR_LIFT), placeOf(cx - halfW, cy + halfH, FLOOR_LIFT), placeOf(cx + halfW, cy + halfH, FLOOR_LIFT)];
+      const cy = under ? top + size / 2 : over ? top + fontSize - size / 2 : top + fontSize / 2;
+      const mx = room.centre;
+      const corners = [placeOf(mx - halfW, cy - halfH, FLOOR_LIFT), placeOf(mx + halfW, cy - halfH, FLOOR_LIFT), placeOf(mx - halfW, cy + halfH, FLOOR_LIFT), placeOf(mx + halfW, cy + halfH, FLOOR_LIFT)];
       corners.forEach((corner, k) => positions.set(corner, slot * 12 + k * 3));
       const u0 = (cell.x + cell.w / 2 - cell.text / 2 - NAMES_PAD) / NAMES_WIDTH;
       const u1 = (cell.x + cell.w / 2 + cell.text / 2 + NAMES_PAD) / NAMES_WIDTH;
@@ -655,11 +787,11 @@ class Zones {
       const base = slot * 4;
       index.set([base, base + 2, base + 1, base + 1, base + 2, base + 3], slot * 6);
     };
-    overlays.forEach((_, i) => {
+    overlays.forEach((zone, i) => {
       const box = near[i].box;
-      piece(i, near[i].x, box ? box.y : near[i].y - fontSize * 0.72, cells[i], false);
+      piece(i, near[i].x, box ? box.y : near[i].y - fontSize * 0.72, cells[i], false, zone);
       // (tried above first, a place is the baseline of the letters: 0.72 of their height below the top of their box when the name went below its area, the bottom of the box otherwise)
-      piece(count + i, far[i].x, far[i].below ? far[i].y - fontSize * 0.72 : far[i].y - fontSize, cells[i], true);
+      piece(count + i, far[i].x, far[i].below ? far[i].y - fontSize * 0.72 : far[i].y - fontSize, cells[i], true, zone);
     });
 
     const geometry = new BufferGeometry();
@@ -1100,15 +1232,26 @@ class PathRibbon {
  * something - a band across its end, lying flat and standing up, so that the end shows from
  * above and from the side. It is made once; when the reading is another one its corners are
  * moved, and the stage turns and places it.
+ *
+ * A viewer who stands in front of the robot and low has the fan edge-on between himself and the
+ * robot: it would lie over the robot's front like a dark tongue that hangs out under the sensor.
+ * For that viewer the fan is nearly taken away (see `fade`). From above, from the side and from
+ * behind it is as clear as the view from above paints it. The bands at its end are never taken
+ * away - they are what the reading is -, so they are a drawing of their own ('beam/end'): it
+ * shares its corners with the fan, and is a part of it, placed and turned and hidden with it.
  */
 class Beam {
   private mesh: Mesh<BufferGeometry, MeshBasicMaterial> | null = null;
+  private end: Mesh<BufferGeometry, MeshBasicMaterial> | null = null;
   private positions = new Float32Array(0);
   private colours = new Float32Array(0);
   private range = NaN;
   private half = NaN;
   private line = NaN;
   private sees: boolean | null = null;
+  /** where the beam looks, on the floor of the 3D picture (X, Z; one long) */
+  private aheadX = 0;
+  private aheadZ = -1;
 
   constructor(private readonly root: Group) {}
 
@@ -1119,6 +1262,8 @@ class Beam {
     if (range !== this.range || half !== this.half || sees !== this.sees || line !== this.line) this.shape(range, half, sees, line);
     mesh.position.set(x, height, y);
     mesh.rotation.y = turnOf(heading);
+    this.aheadX = Math.sin(heading);
+    this.aheadZ = -Math.cos(heading);
     mesh.visible = true;
   }
 
@@ -1126,44 +1271,85 @@ class Beam {
     if (this.mesh) this.mesh.visible = false;
   }
 
+  /**
+   * Called when a picture is taken, with the camera of that picture: how much of the fan is left
+   * for this viewer. It is all there unless the viewer is in front of the robot (the beam comes
+   * towards him) AND looks along it at a flat angle - the more of both, the less is left.
+   *
+   * It is the material of the fan that is made fainter, not the colours of its corners: numbers
+   * that are written into a buffer while a picture is taken reach the graphics card only for the
+   * next picture, and the stage paints a view that stands still only once.
+   */
+  private readonly fade = (_renderer: unknown, _scene: unknown, camera: Camera): void => {
+    const mesh = this.mesh;
+    if (!mesh) return;
+    const eye = camera.matrixWorld.elements;
+    let x = eye[12] - mesh.position.x;
+    let y = eye[13] - mesh.position.y;
+    let z = eye[14] - mesh.position.z;
+    if (camera.projectionMatrix.elements[15] !== 0) {
+      // (a view without perspective looks at everything from one direction: the way its camera faces)
+      x = eye[8];
+      y = eye[9];
+      z = eye[10];
+    }
+    const flat = Math.hypot(x, z);
+    const steep = Math.abs(y) / (Math.hypot(flat, y) || 1);
+    const inFront = flat > 1e-9 ? Math.max(0, (x * this.aheadX + z * this.aheadZ) / flat) : 0;
+    const edgeOn = Math.sin(BEAM_EDGE_ON_DEG * DEG);
+    const open = Math.max(0, Math.min(1, (steep - edgeOn) / (Math.sin(BEAM_OPEN_DEG * DEG) - edgeOn)));
+    mesh.material.opacity = 1 - inFront * (1 - open) * (1 - BEAM_EDGE_ON_LEFT);
+  };
+
   private build(): Mesh<BufferGeometry, MeshBasicMaterial> {
     const rim = BEAM_STEPS + 1;
     // corners: the sensor, the end of the fan, the inner and the outer edge of the flat band, the foot and the top of the standing band
     const corners = 1 + 5 * rim;
     this.positions = new Float32Array(corners * 3);
     this.colours = new Float32Array(corners * 4);
-    const index: number[] = [];
-    for (let j = 0; j < BEAM_STEPS; j++) index.push(0, 1 + j, 2 + j);
+    const fan: number[] = [];
+    for (let j = 0; j < BEAM_STEPS; j++) fan.push(0, 1 + j, 2 + j);
+    const bands: number[] = [];
     for (const base of [1 + rim, 1 + 3 * rim]) {
       for (let j = 0; j < BEAM_STEPS; j++) {
         const a = base + j;
         const b = base + rim + j;
-        index.push(a, b, b + 1, a, b + 1, a + 1);
+        bands.push(a, b, b + 1, a, b + 1, a + 1);
       }
     }
     INK.set(BEAM_END_COLOUR);
     for (let i = 1 + rim; i < corners; i++) this.colours.set([INK.r, INK.g, INK.b, 1], i * 4);
-    const geometry = new BufferGeometry();
     const position = new BufferAttribute(this.positions, 3);
     position.setUsage(DynamicDrawUsage);
     const colour = new BufferAttribute(this.colours, 4);
     colour.setUsage(DynamicDrawUsage);
-    geometry.setAttribute('position', position);
-    geometry.setAttribute('color', colour);
-    geometry.setIndex(index);
-    const mesh = new Mesh(geometry, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide }));
-    mesh.name = 'beam';
-    mesh.renderOrder = ORDER.beam;
-    // (its corners move with every reading)
-    mesh.frustumCulled = false;
+    /** One of the two drawings: these triangles, of the corners the two share. */
+    const drawing = (name: string, triangles: number[], order: number): Mesh<BufferGeometry, MeshBasicMaterial> => {
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', position);
+      geometry.setAttribute('color', colour);
+      geometry.setIndex(triangles);
+      const mesh = new Mesh(geometry, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide }));
+      mesh.name = name;
+      mesh.renderOrder = order;
+      // (its corners move with every reading)
+      mesh.frustumCulled = false;
+      return mesh;
+    };
+    const mesh = drawing('beam', fan, ORDER.beam);
+    mesh.onBeforeRender = this.fade;
+    const end = drawing('beam/end', bands, ORDER.beam + 1);
+    mesh.add(end);
     this.mesh = mesh;
+    this.end = end;
     this.root.add(mesh);
     return mesh;
   }
 
   private shape(range: number, half: number, sees: boolean, line: number): void {
     const mesh = this.mesh;
-    if (!mesh) return;
+    const end = this.end;
+    if (!mesh || !end) return;
     const p = this.positions;
     const rim = BEAM_STEPS + 1;
     const inner = Math.max(0, range - line);
@@ -1189,11 +1375,12 @@ class Beam {
       c[i * 4 + 2] = INK.b;
       c[i * 4 + 3] = sees ? BEAM_SEEN_ALPHA : i === 0 ? BEAM_EMPTY_ALPHA : 0;
     }
+    // (the two drawings share these buffers)
     const geometry = mesh.geometry;
     (geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
     (geometry.getAttribute('color') as BufferAttribute).needsUpdate = true;
     // (the bands are for a beam that met something)
-    geometry.setDrawRange(0, sees ? BEAM_STEPS * 3 + BEAM_STEPS * 12 : BEAM_STEPS * 3);
+    end.visible = sees;
     this.range = range;
     this.half = half;
     this.sees = sees;
@@ -1203,9 +1390,12 @@ class Beam {
   dispose(): void {
     if (!this.mesh) return;
     this.root.remove(this.mesh);
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
+    for (const mesh of [this.mesh, this.end]) {
+      mesh?.geometry.dispose();
+      mesh?.material.dispose();
+    }
     this.mesh = null;
+    this.end = null;
     this.range = NaN;
     this.sees = null;
   }
@@ -1221,6 +1411,11 @@ function contextOf(picture: Texture): CanvasRenderingContext2D | null {
  * The distance the ultrasonic sensor reads, written upright beside the end of its beam: a
  * picture that always faces the viewer, painted over everything (the view from above writes the
  * number on top of everything too). The picture is made once; another number is painted into it.
+ *
+ * How large the number is, and so where exactly it stands, is known only when a picture is taken
+ * (see `fit`): the stage tells the marks about the match, not about the camera, and the camera
+ * moves while the match stands still. So what sync says is kept here as plain numbers, and the
+ * number is placed with them again for every picture.
  */
 class Distance {
   private sprite: Sprite | null = null;
@@ -1230,9 +1425,28 @@ class Distance {
   private dot = 0;
   /**
    * How many times larger than its size on the mat the number was drawn in the last picture (1:
-   * as large as on the mat). What is written beside something keeps that much further from it.
+   * as large as on the mat; less for a viewer who is close, more for one far away). What is
+   * written beside something keeps that much further from it.
    */
-  grown = 1;
+  private grown = 1;
+  /** where the beam ends at its right-hand edge, at the height of the number (a point of the 3D picture) */
+  private endX = 0;
+  private endY = 0;
+  private endZ = 0;
+  /** the direction to the robot's right, on the floor of the 3D picture (X, Z; one long) */
+  private rightX = 1;
+  private rightZ = 0;
+  /** the number stays over a mat of this size and the strip of table round it (`held`: only then) */
+  private held = false;
+  private matWidth = 0;
+  private matHeight = 0;
+  /** how wide the plate of the number is in its picture (pixels); the whole picture until a canvas has measured the letters */
+  private inked = DISTANCE_WIDTH;
+  /** strips of the picture that buttons lie on (dots from its left, right, upper and lower edge): the number keeps out of them */
+  private coverLeft = 0;
+  private coverRight = 0;
+  private coverTop = 0;
+  private coverBottom = 0;
   /** no canvas here (a test under Node): nothing is asked for a second time */
   private without = false;
   private readonly paint = (ctx: CanvasRenderingContext2D): void => {
@@ -1242,7 +1456,16 @@ class Distance {
     ctx.font = `700 ${DISTANCE_FONT}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    haloText(ctx, this.text, DISTANCE_WIDTH / 2, DISTANCE_HEIGHT / 2 + DISTANCE_FONT * 0.06, DISTANCE_INK, DISTANCE_HALO, (DISTANCE_HALO_DOTS / DISTANCE_FONT_DOTS) * DISTANCE_FONT);
+    // one plate behind the whole number, then the letters on it
+    const width = ctx.measureText(this.text).width;
+    const plate = width > 0 ? Math.min(DISTANCE_WIDTH - 4, width + 2 * DISTANCE_PLATE_BEYOND * DISTANCE_FONT) : DISTANCE_WIDTH - 4;
+    const high = DISTANCE_PLATE_HEIGHT * DISTANCE_FONT;
+    this.inked = plate;
+    roundRect(ctx, (DISTANCE_WIDTH - plate) / 2, (DISTANCE_HEIGHT - high) / 2, plate, high, DISTANCE_PLATE_ROUND * DISTANCE_FONT);
+    ctx.fillStyle = DISTANCE_HALO;
+    ctx.fill();
+    ctx.fillStyle = DISTANCE_INK;
+    ctx.fillText(this.text, DISTANCE_WIDTH / 2, DISTANCE_HEIGHT / 2 + DISTANCE_FONT * 0.06);
   };
 
   constructor(
@@ -1256,8 +1479,20 @@ class Distance {
     return { width: DISTANCE_WIDTH * mmPerPixel, height: DISTANCE_HEIGHT * mmPerPixel };
   }
 
-  /** `cm`: the whole centimetres that are written; the middle of the number is at (x, height, z) of the 3D picture. */
-  show(cm: number, x: number, height: number, z: number, dot: number): void {
+  /** Strips of the picture the number keeps out of, in dots from each edge (the stage's camera buttons lie on them). */
+  keepOutOf(covered: Covered | undefined): void {
+    this.coverLeft = Math.max(0, covered?.left ?? 0);
+    this.coverRight = Math.max(0, covered?.right ?? 0);
+    this.coverTop = Math.max(0, covered?.top ?? 0);
+    this.coverBottom = Math.max(0, covered?.bottom ?? 0);
+  }
+
+  /**
+   * `cm`: the whole centimetres that are written. (`x`, `height`, `z`): where the beam ends at
+   * its right-hand edge, in the 3D picture, at the height the middle of the number has; `heading`:
+   * where the robot looks. `stage`: the mat of a field the number must stay on, or null.
+   */
+  show(cm: number, x: number, height: number, z: number, heading: number, dot: number, stage: { width: number; height: number } | null): void {
     if (this.without) return;
     if (cm !== this.cm || !this.sprite) {
       this.cm = cm;
@@ -1271,33 +1506,120 @@ class Distance {
       sprite.scale.set(size.width * this.grown, size.height * this.grown, 1);
       this.dot = dot;
     }
-    sprite.position.set(x, height, z);
+    this.endX = x;
+    this.endY = height;
+    this.endZ = z;
+    this.rightX = Math.cos(heading);
+    this.rightZ = Math.sin(heading);
+    this.held = stage !== null;
+    if (stage) {
+      this.matWidth = stage.width;
+      this.matHeight = stage.height;
+    }
+    this.place();
     sprite.visible = true;
   }
 
   /**
-   * Called when a picture is taken, with the camera of that picture: where the number would be
+   * Puts the number where it belongs while it is `grown` times its size: to the right of where
+   * the beam ends, so that it covers neither the beam nor what it hit (drawUltrasonicLabel) -
+   * and, where it is held on the stage, over the mat and the strip of table round it, as in the
+   * view from above. (No camera is asked: keepInPicture does the rest for the viewer there is.)
+   */
+  private place(): void {
+    const sprite = this.sprite;
+    if (!sprite) return;
+    const aside = DISTANCE_ASIDE_DOTS * this.dot * this.grown;
+    let x = this.endX + this.rightX * aside;
+    let z = this.endZ + this.rightZ * aside;
+    if (this.held) {
+      const half = sprite.scale.x / 2;
+      x = Math.max(-STAGE_MARGIN + half, Math.min(this.matWidth + STAGE_MARGIN - half, x));
+      z = Math.max(-STAGE_MARGIN, Math.min(this.matHeight + STAGE_MARGIN, z));
+    }
+    sprite.position.set(x, this.endY, z);
+  }
+
+  /**
+   * Moves the number, if need be, until all of its plate is in a picture `width` by `height`
+   * dots: sideways, and up or down, as the viewer sees it - so it stays as far from the viewer
+   * as it was, and as large. A number that is in the picture is not touched, and one at the edge
+   * slides along it while the viewer turns: nothing jumps. (A beam that ends outside the picture
+   * has its number at the edge it left by.) A strip of the picture that buttons lie on counts as
+   * outside it.
+   */
+  private keepInPicture(camera: Camera, width: number, height: number): void {
+    const sprite = this.sprite;
+    if (!sprite) return;
+    const p = sprite.position;
+    const view = camera.matrixWorldInverse.elements;
+    const lens = camera.projectionMatrix.elements;
+    const x = view[0] * p.x + view[4] * p.y + view[8] * p.z + view[12];
+    const y = view[1] * p.x + view[5] * p.y + view[9] * p.z + view[13];
+    const z = view[2] * p.x + view[6] * p.y + view[10] * p.z + view[14];
+    // (what a place in the picture is divided by: how far away it is, for a lens that makes far things small - 1 for one that does not)
+    const w = lens[11] * z + lens[15];
+    if (!(w > 0)) return;
+    // the middle of the number in the picture, from -1 at its left (lower) edge to 1 at its right (upper) edge; half its plate in the same measure is taken off the room it has
+    const across = (lens[0] * x + lens[8] * z + lens[12]) / w;
+    const up = (lens[5] * y + lens[9] * z + lens[13]) / w;
+    const mmPerPixel = sprite.scale.y / DISTANCE_HEIGHT;
+    const halfAcross = ((this.inked / 2) * mmPerPixel * lens[0]) / w;
+    const halfUp = (((DISTANCE_PLATE_HEIGHT * DISTANCE_FONT) / 2) * mmPerPixel * lens[5]) / w;
+    // the room the middle of the number has: the picture less a few dots at each edge, less a strip that buttons lie on, less half its plate
+    const left = -1 + (2 * (DISTANCE_EDGE_SCREEN + this.coverLeft)) / width + halfAcross;
+    const rightmost = 1 - (2 * (DISTANCE_EDGE_SCREEN + this.coverRight)) / width - halfAcross;
+    const lowest = -1 + (2 * (DISTANCE_EDGE_SCREEN + this.coverBottom)) / height + halfUp;
+    const highest = 1 - (2 * (DISTANCE_EDGE_SCREEN + this.coverTop)) / height - halfUp;
+    // (a picture too small for the number has it in the middle of the room there is)
+    const wantAcross = left <= rightmost ? Math.max(left, Math.min(rightmost, across)) : (left + rightmost) / 2;
+    const wantUp = lowest <= highest ? Math.max(lowest, Math.min(highest, up)) : (lowest + highest) / 2;
+    const dx = ((wantAcross - across) * w) / lens[0];
+    const dy = ((wantUp - up) * w) / lens[5];
+    if (dx === 0 && dy === 0) return;
+    // (the viewer's own "to the right" and "up", in the 3D picture)
+    const eye = camera.matrixWorld.elements;
+    p.set(p.x + eye[0] * dx + eye[4] * dy, p.y + eye[1] * dx + eye[5] * dy, p.z + eye[2] * dx + eye[6] * dy);
+  }
+
+  /**
+   * Called when a picture is taken, with the camera of that picture. Where the number would be
    * written smaller than the view from above writes it (a small stage, a viewer far away), it is
-   * made as large as that. Only then is it known how large it comes out, so it is done here -
-   * and for this very picture: the place of the number is worked out again at once.
+   * made as large as that; where it would be written larger than a label ever is (a viewer who is
+   * close), it is made as small as that. Only now is it known how large it comes out, so it is
+   * done here - and for this very picture: the number is placed again at once, for its new size
+   * and for this viewer.
+   *
+   * How large the letters come out is asked where the beam ends, not where the number stands:
+   * the number stands further aside the larger it is, and a size that followed its own place
+   * would not come to rest in one picture.
+   *
+   * A beam that ends behind the viewer has no number in the picture: it has no size and no place
+   * there, and the number would stand where an earlier picture left it, as large as it was
+   * there. (Its ink is taken away, which counts for this very picture; the number itself stays
+   * shown, so that it is asked again for the next one.)
    */
   private readonly fit = (renderer: WebGLRenderer, _scene: unknown, camera: Camera): void => {
     const sprite = this.sprite;
     if (!sprite) return;
-    const at = sprite.matrixWorld.elements;
     const view = camera.matrixWorldInverse.elements;
     const lens = camera.projectionMatrix.elements;
-    const depth = -(view[2] * at[12] + view[6] * at[13] + view[10] * at[14] + view[14]);
+    const depth = -(view[2] * this.endX + view[6] * this.endY + view[10] * this.endZ + view[14]);
     // (a lens that makes far things small has 0 here; one that does not - a view without perspective - has 1)
     const far = lens[15] === 0 ? depth : 1;
+    sprite.material.opacity = far > 0 ? 1 : 0;
     if (!(far > 0)) return;
-    const dotsPerMm = ((renderer.getSize(SCREEN).y / 2) * lens[5]) / far;
+    renderer.getSize(SCREEN);
+    const dotsPerMm = ((SCREEN.y / 2) * lens[5]) / far;
     const onScreen = DISTANCE_FONT_DOTS * this.dot * dotsPerMm;
-    const grown = Math.min(DISTANCE_MAX_GROWTH, Math.max(1, DISTANCE_MIN_SCREEN / onScreen));
-    if (!(Math.abs(grown - this.grown) > 0.005)) return;
-    this.grown = grown;
-    const size = Distance.size(this.dot);
-    sprite.scale.set(size.width * grown, size.height * grown, 1);
+    const grown = onScreen > DISTANCE_MAX_SCREEN ? DISTANCE_MAX_SCREEN / onScreen : Math.min(DISTANCE_MAX_GROWTH, Math.max(1, DISTANCE_MIN_SCREEN / onScreen));
+    if (Math.abs(grown - this.grown) > 0.005 * this.grown) {
+      this.grown = grown;
+      const size = Distance.size(this.dot);
+      sprite.scale.set(size.width * grown, size.height * grown, 1);
+    }
+    this.place();
+    this.keepInPicture(camera, SCREEN.x, SCREEN.y);
     sprite.updateMatrixWorld();
   };
 
@@ -1330,6 +1652,8 @@ class Distance {
     const sprite = new Sprite(new SpriteMaterial({ map: picture, transparent: true, depthTest: false, depthWrite: false }));
     sprite.name = 'distance';
     sprite.renderOrder = ORDER.distance;
+    // (asked for every picture, also when the end of the beam is outside it: the number is then brought into it)
+    sprite.frustumCulled = false;
     sprite.onBeforeRender = this.fit;
     this.sprite = sprite;
     this.dot = 0;
@@ -1347,6 +1671,7 @@ class Distance {
     this.text = '';
     this.cm = NaN;
     this.grown = 1;
+    this.inked = DISTANCE_WIDTH;
     this.without = false;
   }
 }
@@ -1358,11 +1683,20 @@ class Distance {
 /**
  * The four dots of the line sensor, as drawProbes draws them: a dark edge, a ring that is orange
  * while the probe is on the line and white while it is not, and in the middle the colour the
- * probe reads. They lie flat over the robot's top and are painted over the robot (see the top
- * of this file). The drawing is made once for a robot; a new reading writes colours into it.
+ * probe reads. They lie on the mat, each where its probe looks down at it: the very places the
+ * engine reads the mat at.
+ *
+ * The sensor is under the front of the robot, so from nearly everywhere the robot hides them.
+ * Like the reach of the colour sensor they are therefore drawn twice: once as what they are, on
+ * the floor, behind whatever stands in front of them - and once more, fainter, only where
+ * something does hide them. So they show through the robot's own body from above and from
+ * behind, and are never painted over a thing as if they lay on it.
+ *
+ * The drawing is made once for a robot; a new reading writes colours into it.
  */
 class Probes {
-  private mesh: Mesh<BufferGeometry, MeshBasicMaterial> | null = null;
+  private group: Group | null = null;
+  private meshes: Array<Mesh<BufferGeometry, MeshBasicMaterial>> = [];
   private colours = new Float32Array(0);
   private config: RobotConfig | null = null;
   /** what is written: for each probe, on the line or not, and the three numbers of its colour (-1: nothing yet) */
@@ -1371,9 +1705,9 @@ class Probes {
   constructor(private readonly root: Group) {}
 
   show(config: RobotConfig, pose: Pose, sensors: SensorSnapshot): void {
-    if (!this.mesh || config !== this.config) this.build(config);
-    const mesh = this.mesh;
-    if (!mesh) return;
+    if (!this.group || config !== this.config) this.build(config);
+    const group = this.group;
+    if (!group) return;
     let changed = false;
     for (let i = 0; i < PROBE_NAMES.length; i++) {
       const reading = sensors.probes[PROBE_NAMES[i]];
@@ -1390,14 +1724,15 @@ class Probes {
       this.fill(i, 2);
       changed = true;
     }
-    if (changed) (mesh.geometry.getAttribute('color') as BufferAttribute).needsUpdate = true;
-    mesh.position.set(pose.x, config.chassisHeight + PROBE_RISE, pose.y);
-    mesh.rotation.y = turnOf(pose.heading);
-    mesh.visible = true;
+    // (the two drawings share their shape and its colours)
+    if (changed) (this.meshes[0].geometry.getAttribute('color') as BufferAttribute).needsUpdate = true;
+    group.position.set(pose.x, 0, pose.y);
+    group.rotation.y = turnOf(pose.heading);
+    group.visible = true;
   }
 
   hide(): void {
-    if (this.mesh) this.mesh.visible = false;
+    if (this.group) this.group.visible = false;
   }
 
   /** Writes the colour in INK into every corner of disc `disc` (0 the edge, 1 the ring, 2 the middle) of probe `probe`. */
@@ -1423,12 +1758,12 @@ class Probes {
     let o = 0;
     PROBE_NAMES.forEach((_, probe) => {
       // (in the robot's own frame: it stands at the corner of the mat and faces up it)
-      const [cx, , cz] = placeAhead(0, 0, 0, q.forward, q.probeOffsets[probe]);
+      const [cx, cy, cz] = placeAhead(0, 0, 0, q.forward, q.probeOffsets[probe], FLOOR_LIFT);
       PROBE_RADII.forEach((radius) => {
         for (let s = 0; s < PROBE_STEPS; s++) {
           const a0 = (s / PROBE_STEPS) * Math.PI * 2;
           const a1 = ((s + 1) / PROBE_STEPS) * Math.PI * 2;
-          positions.set([cx, 0, cz, cx + Math.cos(a0) * radius, 0, cz + Math.sin(a0) * radius, cx + Math.cos(a1) * radius, 0, cz + Math.sin(a1) * radius], o);
+          positions.set([cx, cy, cz, cx + Math.cos(a0) * radius, cy, cz + Math.sin(a0) * radius, cx + Math.cos(a1) * radius, cy, cz + Math.sin(a1) * radius], o);
           o += 9;
         }
       });
@@ -1440,54 +1775,68 @@ class Probes {
     const colour = new BufferAttribute(this.colours, 3);
     colour.setUsage(DynamicDrawUsage);
     geometry.setAttribute('color', colour);
-    // painted over the robot: no question of what is in front (and so the three discs of a dot lie on each other in the order they are written)
-    const mesh = new Mesh(geometry, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: DoubleSide }));
-    mesh.name = 'probes';
-    mesh.renderOrder = ORDER.probes;
-    this.mesh = mesh;
-    this.root.add(mesh);
+    const group = new Group();
+    group.name = 'probes';
+    const part = (name: string, hidden: boolean, order: number): void => {
+      // on the floor like every mark of the floor, and pulled towards the viewer like them (so the faint drawing never shows on the bare mat either);
+      // the three discs of a dot are at one height and lie on each other in the order they are written
+      const material = new MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: hidden ? PROBE_HIDDEN_ALPHA : 1,
+        depthWrite: false,
+        depthFunc: hidden ? GreaterDepth : LessEqualDepth,
+        side: DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      });
+      const mesh = new Mesh(geometry, material);
+      mesh.name = name;
+      mesh.renderOrder = order;
+      group.add(mesh);
+      this.meshes.push(mesh);
+    };
+    part('probes/dots', false, ORDER.probes);
+    part('probes/dots-behind', true, ORDER.probes + 1);
+    this.group = group;
+    this.root.add(group);
   }
 
   dispose(): void {
-    if (!this.mesh) return;
-    this.root.remove(this.mesh);
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
-    this.mesh = null;
+    for (const mesh of this.meshes) {
+      // (the two drawings share their shape: a shape that is thrown away twice is thrown away once)
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    if (this.group) this.root.remove(this.group);
+    this.group = null;
+    this.meshes = [];
+    this.config = null;
   }
 }
 
-/** Boxes with their sides along the three axes, as one geometry: each is [middle X, Y, Z, size X, Y, Z]. */
-function boxes(list: ReadonlyArray<readonly [number, number, number, number, number, number]>): BufferGeometry {
+/** Four-sided pieces as one geometry: each is its four corners in the 3D picture, in order round it. */
+function quads(list: ReadonlyArray<readonly [Point3, Point3, Point3, Point3]>): BufferGeometry {
   const positions: number[] = [];
-  // the corners of each of the six sides, round it
-  const sides = [
-    [0, 1, 3, 2],
-    [4, 6, 7, 5],
-    [0, 4, 5, 1],
-    [2, 3, 7, 6],
-    [0, 2, 6, 4],
-    [1, 5, 7, 3],
-  ];
-  for (const [cx, cy, cz, sx, sy, sz] of list) {
-    const corner = (k: number): [number, number, number] => [cx + (k & 4 ? sx : -sx) / 2, cy + (k & 2 ? sy : -sy) / 2, cz + (k & 1 ? sz : -sz) / 2];
-    for (const [a, b, c, d] of sides) positions.push(...corner(a), ...corner(b), ...corner(c), ...corner(a), ...corner(c), ...corner(d));
-  }
+  for (const [a, b, c, d] of list) positions.push(...a, ...b, ...c, ...a, ...c, ...d);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   return geometry;
 }
 
 /**
- * How far a colour sensor that is fixed to the front reads (colourSight of the view from above):
- * a short bar straight ahead of the sensor, at the sensor's height, with a bar across its end -
- * dark, and inside it the colour the sensor reads now (white while it reads none). Nothing of it
- * is beyond the end of the range. A robot without such a sensor has none.
+ * How far a colour sensor that is fixed to the front reads (colourSight of the view from above).
+ * It is drawn as light, not as a part of the robot - the way the beam of the ultrasonic sensor is
+ * drawn: a flat fan from the face of the sensor to the end of its range, at the sensor's height,
+ * and a low band that stands across that end, so that the end shows from the side as well. Both
+ * have a thin dark line round them (they must be found on a white mat), and inside it the colour
+ * the sensor reads now: white and hardly there while it reads none, plain while it reads one.
+ * Nothing of it is beyond the end of the range. A robot without such a sensor has none.
  *
- * It is drawn twice. Once as the thing it is: what stands in front of it hides it. And once
- * more, faintly, only where something does hide it - the robot itself, whenever it faces away
- * from the viewer: so the reach can be found from every side, and it is plain when it is behind
- * something. (The dark edge is the inside of a box a little larger than the coloured one.)
+ * It is drawn twice. Once as what it is: what stands in front of it hides it. And once more,
+ * fainter, only where something does hide it - the robot itself, whenever it faces away from the
+ * viewer: so the reach can be found from every side, and it is plain when it is behind something.
  */
 class Sight {
   private group: Group | null = null;
@@ -1503,8 +1852,13 @@ class Sight {
     if (!group) return;
     if (sensors.frontColor !== this.reads) {
       this.reads = sensors.frontColor;
-      const css = sensors.frontColor === 'none' ? SIGHT_NONE : SENSOR_COLOR_CSS[sensors.frontColor];
-      for (const mesh of this.meshes) if (mesh.userData.reads === true) mesh.material.color.set(css);
+      const none = sensors.frontColor === 'none';
+      const css = none ? SIGHT_NONE : SENSOR_COLOR_CSS[sensors.frontColor];
+      for (const mesh of this.meshes) {
+        if (mesh.userData.reads !== true) continue;
+        mesh.material.color.set(css);
+        mesh.material.opacity = (none ? SIGHT_NONE_ALPHA : SIGHT_SEEN_ALPHA) * (mesh.userData.hidden === true ? SIGHT_HIDDEN_ALPHA : 1);
+      }
     }
     group.position.set(pose.x, 0, pose.y);
     group.rotation.y = turnOf(pose.heading);
@@ -1524,25 +1878,35 @@ class Sight {
     if (!sight || !mount) return;
     const group = new Group();
     group.name = 'colour-sight';
-    /** the bar from the sensor and the bar across its end, as two boxes as thick as the stroke is wide */
-    const shape = (stroke: SightStroke): BufferGeometry => {
-      const list: Array<[number, number, number, number, number, number]> = [];
-      const [from, to] = stroke.stem;
-      const [left, right] = stroke.bar;
-      const length = Math.abs(to.y - from.y);
-      if (length > 1e-6) list.push([...placeOf(from.x, (from.y + to.y) / 2, mount.height), stroke.width, stroke.width, length]);
-      list.push([...placeOf((left.x + right.x) / 2, left.y, mount.height), Math.abs(right.x - left.x), stroke.width, stroke.width]);
-      return boxes(list);
-    };
-    const edge = shape(sight.strokes[0]);
-    const colour = shape(sight.strokes[1]);
+
+    // a point `ahead` of the middle of the axle, `right` of the middle of the robot, `up` from the height of the sensor
+    const at = (ahead: number, right: number, up = 0): Point3 => placeAhead(0, 0, 0, ahead, right, mount.height + up);
+    const face = -sight.from.y;
+    const end = -sight.to.y;
+    const far = Math.abs(sight.right.x - sight.left.x) / 2;
+    const near = Math.min(SIGHT_NEAR_WIDTH / 2, far);
+    const line = Math.min(SIGHT_LINE, near / 2, SIGHT_BAND / 4);
+    const band = SIGHT_BAND / 2;
+    // the dark line: along the two sides of the fan, and round the band that stands at its end
+    const edge = quads([
+      [at(face, -near), at(face, -near + line), at(end, -far + line), at(end, -far)],
+      [at(face, near - line), at(face, near), at(end, far), at(end, far - line)],
+      [at(end, -far, band - line), at(end, far, band - line), at(end, far, band), at(end, -far, band)],
+      [at(end, -far, -band), at(end, far, -band), at(end, far, -band + line), at(end, -far, -band + line)],
+      [at(end, -far, -band + line), at(end, -far + line, -band + line), at(end, -far + line, band - line), at(end, -far, band - line)],
+      [at(end, far - line, -band + line), at(end, far, -band + line), at(end, far, band - line), at(end, far - line, band - line)],
+    ]);
+    // the colour: what is inside those lines
+    const colour = quads([
+      [at(face, -near + line), at(face, near - line), at(end, far - line), at(end, -far + line)],
+      [at(end, -far + line, -band + line), at(end, far - line, -band + line), at(end, far - line, band - line), at(end, -far + line, band - line)],
+    ]);
     const part = (name: string, geometry: BufferGeometry, reads: boolean, hidden: boolean, order: number): void => {
       const material = new MeshBasicMaterial({
         color: reads ? SIGHT_NONE : SIGHT_EDGE,
-        // (of the larger box only the inside is drawn: it shows as an edge round the coloured one, from every side)
-        side: reads ? FrontSide : BackSide,
+        side: DoubleSide,
         transparent: true,
-        opacity: hidden ? SIGHT_HIDDEN_ALPHA : 1,
+        opacity: (reads ? SIGHT_NONE_ALPHA : SIGHT_EDGE_ALPHA) * (hidden ? SIGHT_HIDDEN_ALPHA : 1),
         depthWrite: false,
         depthFunc: hidden ? GreaterDepth : LessEqualDepth,
       });
@@ -1550,6 +1914,7 @@ class Sight {
       mesh.name = name;
       mesh.renderOrder = order;
       mesh.userData.reads = reads;
+      mesh.userData.hidden = hidden;
       group.add(mesh);
       this.meshes.push(mesh);
     };
@@ -1847,17 +2212,11 @@ export function createMarksModel(kit: Kit): MarksModel {
         const reading = beamOf(sim, sensors);
         beam.show(reading.origin.x, reading.origin.y, u.height, pose.heading, reading.range, reading.half, reading.sees, dot);
         if (reading.sees) {
-          // to the right of where the beam ends, so that it covers neither the beam nor what it hit (drawUltrasonicLabel)
-          const aside = reading.range * Math.tan(reading.half) + DISTANCE_ASIDE_DOTS * dot * distance.grown;
-          const at = placeAhead(pose.x, pose.y, pose.heading, u.forward + reading.range, aside, u.height + DISTANCE_RISE);
-          if ((sim.world.walls?.length ?? 0) > 0) {
-            // On a field with walls round it the beam very often ends at the edge of the field: the
-            // number stays over the mat and the strip of table round it, as in the view from above.
-            const half = (Distance.size(dot).width * distance.grown) / 2;
-            at[0] = Math.max(-STAGE_MARGIN + half, Math.min(mat.width + STAGE_MARGIN - half, at[0]));
-            at[2] = Math.max(-STAGE_MARGIN, Math.min(mat.height + STAGE_MARGIN, at[2]));
-          }
-          distance.show(Math.round(sensors.ultrasonicCm), at[0], at[1], at[2], dot);
+          // beside the right-hand edge of the beam's end; how far beside it, and where on a field with walls round it, is the number's own business
+          const end = placeAhead(pose.x, pose.y, pose.heading, u.forward + reading.range, reading.range * Math.tan(reading.half), u.height + DISTANCE_RISE);
+          // (on such a field the beam very often ends at the edge of the field: there the number is held on the stage)
+          distance.keepOutOf(input.covered);
+          distance.show(Math.round(sensors.ultrasonicCm), end[0], end[1], end[2], pose.heading, dot, (sim.world.walls?.length ?? 0) > 0 ? mat : null);
         } else {
           distance.hide();
         }

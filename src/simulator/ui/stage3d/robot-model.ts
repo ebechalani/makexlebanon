@@ -1,13 +1,13 @@
 /**
  * The robot of the 3D stage: a Makeblock mBot2 with what this game's robot carries.
  *
- * What it looks like is the real robot: a body of blue anodised aluminium with rows of round
- * holes, two black wheels with a honeycomb hub at the rear and a ball caster under the front,
- * the smoky clear case of the mBot2 Shield with its battery, the CyberPi on top (screen,
- * joystick, two buttons, five lights), the ultrasonic sensor with its two ringed eyes, the Quad
- * RGB sensor under the front - and, on a robot that has them, the gripper of the Smart World
- * add-on pack (two perforated fingers on an arm that a servo lifts) or the fan and the colour
- * sensor of the Fire Chief robot.
+ * What it looks like is the real robot: a body of cyan-blue anodised aluminium with rows of
+ * round holes, two black wheels with a honeycomb hub at the rear and a ball caster under the
+ * front, the smoky clear case of the mBot2 Shield with its battery, the CyberPi on top in a clear
+ * case of its own (its board, and on it the screen, the joystick, two buttons, five lights), the
+ * ultrasonic sensor with its two ringed eyes, the Quad RGB sensor under the front - and, on a
+ * robot that has them, the gripper of the Smart World add-on pack (two perforated fingers on an
+ * arm that a servo lifts) or the fan and the colour sensor of the Fire Chief robot.
  *
  * Where everything is, is the physics (../../core/robot.ts): every measure that the engine
  * knows is read from the RobotConfig, never written here a second time.
@@ -19,23 +19,37 @@
  *     view from above. The eyes of the ultrasonic sensor are on the front face of that box at
  *     the height of the beam, the fan and a fixed colour sensor where the config puts them.
  *   - The two fingers are exactly the engine's two boxes, for every gap and every height. The
- *     engine lifts them straight up, without an arc, and closes them parallel. So the arm here
- *     is the one mechanism that does just that, the mast of a fork-lift: two upright beams on
- *     the front of the body, a carriage that slides on them, and the lift servo beside it whose
- *     horn carries a lever; a short rod hangs from the lever and holds the carriage. The lever
- *     turns exactly with the servo. (With the config's own numbers the rod keeps its length to
- *     within a millimetre over the whole travel; it is drawn from pin to pin, so nothing ever
- *     comes apart.) The fingers slide on the rail of the carriage, and the claw servo rides on
- *     the carriage, beside the body, where nothing a robot can grip ever is.
- *   - Nothing of the carriage lies between the fingers except the thin rail behind them: an
- *     object the robot has driven against stands flush with the front of the body, and the
- *     picture must not put a servo where the engine has that object.
+ *     engine lifts them straight up, without an arc, and closes them parallel; the arm of the
+ *     real robot swings about a pin above the shield. So the picture has the frame of the real
+ *     arm, and moves the claw as the engine does:
+ *       . The frame stands still. On each side of the body a beam leans back from the front of
+ *         the body to the pivot pin above the shield, and a strut stands under the pin: seen
+ *         from the side the robot is a wedge. The lift servo is bolted to the left beam. The
+ *         frame stands beside the body, not over it: what a robot carries on its top (the Team
+ *         Box of Locker Room) has its place between the two sides. So the two pivot pins are
+ *         not joined; a thin axle joins the two sides lower down, under the top of the body,
+ *         and the ultrasonic sensor is held by a black bracket that rises to that axle.
+ *       . The horn of the lift servo carries a lever that turns exactly with the servo. A
+ *         short rod hangs from the lever and holds the carriage of the claw, which slides
+ *         straight up two thin rods in front of the body. (The engine lifts the claw evenly
+ *         with the angle of the servo, and the tip of a lever does not rise evenly. So the rod
+ *         is drawn from pin to pin and nothing ever comes apart: it has its own length at both
+ *         ends of the travel and in its middle and, with the config's own numbers, is drawn at
+ *         most 2.2 mm shorter and 0.9 mm longer between them - of 34.8 mm.)
+ *       . The fingers slide on the rail of the carriage, and the claw servo rides on the
+ *         carriage, beside the body, where nothing a robot can grip ever is.
+ *   - Nothing of the robot lies between the fingers but the rail: a thin strip right in front
+ *     of the body, with the colour sensor of the claw let into it. An object the robot has
+ *     driven against stands flush with the front of the body, and the picture must not put a
+ *     servo, a housing or a beam where the engine has that object; the rail reaches RAIL_REACH
+ *     into it, and nothing else does.
  *
  * Built once per game: the still parts of each rigid group are merged into one mesh per
- * material, so a robot is a few dozen draw calls and about 30,000 triangles. update() only
- * moves groups and changes colours; the picture of the screen is redrawn when its text changed
- * and at no other time. Nothing here needs a browser: a picture is asked of the kit, and where
- * the kit has none (tests under Node) the screen simply shows whether it is lit.
+ * material, so the robot with the gripper is 58 draw calls (five of them the glows over the
+ * lights) and about 26,600 triangles; the tests hold every robot under 64 and 32,000. update()
+ * only moves groups and changes colours; the picture of the screen is redrawn when its text
+ * changed and at no other time. Nothing here needs a browser: a picture is asked of the kit, and
+ * where the kit has none (tests under Node) the screen simply shows whether it is lit.
  */
 import {
   AdditiveBlending,
@@ -55,6 +69,7 @@ import {
   type Object3D,
   Path,
   PlaneGeometry,
+  RingGeometry,
   Shape,
   ShapeGeometry,
   SphereGeometry,
@@ -77,11 +92,11 @@ const TURN = Math.PI * 2;
 
 /** The colours of the real robot (the stage uses no tone mapping: these are the colours seen). */
 const LOOK = {
-  /** blue anodised aluminium: the body, the beams, the fingers */
-  blue: '#1c86e2',
+  /** blue anodised aluminium, the cyan blue of Makeblock: the body, the beams, the fingers */
+  blue: '#23a0e0',
   /** what is seen through a hole of the body */
   hollow: '#0a1626',
-  /** black plastic: servos, the bar of the ultrasonic sensor, the CyberPi */
+  /** black plastic: servos, the ultrasonic sensor and its bracket, what stands on the board of the CyberPi */
   black: '#16181d',
   /** the tyres */
   rubber: '#0c0d0f',
@@ -91,16 +106,18 @@ const LOOK = {
   hubFloor: '#08090b',
   /** screws, pins, axles, the ball of the caster, the motor of the fan */
   steel: '#c5ccd6',
-  /** white plastic: servo horns, the colour sensor, the housing of the caster */
+  /** white plastic: servo horns, a colour sensor fixed to the front, the housing of the caster */
   white: '#e9eef4',
-  /** the clear smoky case of the mBot2 Shield */
+  /** the clear smoky case of the mBot2 Shield, and of the CyberPi on it */
   smoke: '#8fa6bc',
-  /** the boards inside the case and under the front */
+  /** the boards: inside the two cases, under the front, and of the colour sensor at the claw */
   board: '#12324a',
   battery: '#273244',
   /** the glass over the screen, and the knobs of the CyberPi */
   glass: '#05070b',
   knob: '#9ca3af',
+  /** the lens of the colour sensor at the claw */
+  lens: '#2b5f96',
   /** the wire mesh in the eyes of the ultrasonic sensor, and the light around them */
   mesh: '#8b939e',
   eyeLight: '#3b9dff',
@@ -121,8 +138,13 @@ const LOOK = {
   air: '#bae6fd',
 } as const;
 
-/** The three colours of the eye of a colour sensor (so that it is not taken for a third eye of the ultrasonic sensor). */
+/**
+ * The three colours of the eye of a colour sensor that is fixed to the front of the robot, as the
+ * view from above draws it (so that it is not taken for a third eye of the ultrasonic sensor).
+ */
 const SENSOR_EYE = ['#ef4444', '#22c55e', '#3b82f6'] as const;
+/** The lens of the colour sensor at the claw: its radius, mm. */
+const LENS_RADIUS = 3.6;
 
 // ---- the CyberPi's screen, as ../CyberPiPanel.tsx writes it
 /** The real screen is 128 x 128 pixels; the picture has twice as many, so that the words stay sharp. */
@@ -137,6 +159,12 @@ const SCREEN_FONT = 'ui-monospace, Menlo, Consolas, monospace';
 const LED_LIT_FROM = 24;
 /** The blades of the fan make one turn in this many seconds (as in the view from above). */
 const FAN_TURN_SECONDS = 0.3;
+/**
+ * How far the rail of the claw, with the colour sensor let into it, reaches ahead of the front of
+ * the body, mm: this much of the robot is drawn inside a thing that stands flush against the body
+ * between the fingers, and nothing more.
+ */
+const RAIL_REACH = 3;
 
 // =============================================================================================
 // Building: geometry is made once, merged per material, and remembered for dispose()
@@ -154,6 +182,7 @@ type Axis = 'x' | 'y' | 'f';
 type Hole = readonly [number, number, number];
 
 const scratch = new Matrix4();
+const slope = new Matrix4();
 
 /**
  * The still parts of one rigid group. Every part is given in the robot's own words - x to the
@@ -212,6 +241,27 @@ class Batch {
     if (facing === 'side') scratch.makeRotationY(Math.PI / 2).setPosition(at, 0, 0);
     else if (facing === 'plan') scratch.makeRotationX(-Math.PI / 2).setPosition(0, at, 0);
     else scratch.makeTranslation(0, 0, -at);
+    this.add(material, geometry, scratch);
+  }
+
+  /**
+   * a flat bar with two round ends, seen from the side: from (f0, y0) to (f1, y1), `radius` to
+   * every side, with a round hole of radius `hole` every `pitch` from its first end (hole 0:
+   * none); the bar grows from x = at towards +x, `thick` mm
+   */
+  bar(material: Material, f0: number, y0: number, f1: number, y1: number, radius: number, hole: number, pitch: number, thick: number, at: number): void {
+    const length = Math.hypot(f1 - f0, y1 - y0);
+    // (drawn level, like every other row of holes, and then turned to its slope)
+    const shape = roundedBar(length, radius);
+    if (hole > 0) {
+      for (let along = 0; along <= length + 1e-6; along += pitch) {
+        const cut = new Path();
+        cut.absarc(along, 0, hole, 0, TURN, true);
+        shape.holes.push(cut);
+      }
+    }
+    const geometry = new ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 8 });
+    scratch.makeRotationY(Math.PI / 2).multiply(slope.makeRotationZ(Math.atan2(y1 - y0, f1 - f0))).setPosition(at, y0, -f0);
     this.add(material, geometry, scratch);
   }
 
@@ -306,6 +356,17 @@ function holeRow(from: number, to: number, pitch: number, other: number, radius:
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
+/**
+ * A second mesh of the same geometry and the same material: the other wheel, the other finger.
+ * (Not clone(): that first makes a geometry and a material of its own, and they are left over.)
+ */
+function twin(mesh: Mesh): Mesh {
+  const made = new Mesh(mesh.geometry, mesh.material);
+  made.castShadow = mesh.castShadow;
+  made.receiveShadow = mesh.receiveShadow;
+  return made;
+}
+
 // =============================================================================================
 // The screen of the CyberPi
 // =============================================================================================
@@ -366,7 +427,8 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     return made;
   };
   const metal = (color: string, roughness: number, metalness: number) => material(new MeshStandardMaterial({ color, roughness, metalness }));
-  const blue = metal(LOOK.blue, 0.36, 0.62);
+  // (anodised metal: smooth enough and metal enough that a face turned to the lamp shines)
+  const blue = metal(LOOK.blue, 0.3, 0.68);
   const steel = metal(LOOK.steel, 0.28, 0.85);
   const hollow = metal(LOOK.hollow, 0.9, 0);
   const black = metal(LOOK.black, 0.55, 0.05);
@@ -380,6 +442,7 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
   const glass = metal(LOOK.glass, 0.3, 0.1);
   const knob = metal(LOOK.knob, 0.5, 0.05);
   const wire = metal(LOOK.mesh, 0.45, 0.7);
+  const lens = metal(LOOK.lens, 0.12, 0.4);
   const smoke = material(new MeshStandardMaterial({ color: LOOK.smoke, roughness: 0.12, metalness: 0, transparent: true, opacity: 0.4, depthWrite: false }));
   const glowing = (color: string, strength: number) => {
     const made = material(new MeshStandardMaterial({ color: '#000000', emissive: color, emissiveIntensity: strength, roughness: 0.4 }));
@@ -403,7 +466,7 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
   const wheelX = Math.min(config.trackWidth / 2, halfWidth - tyreWidth / 2);
   /** half the width of the body, which is narrower than the box: it stands between the wheels */
   const bodyHalf = wheelX - tyreWidth / 2 - 4;
-  /** the body: its underside, its deck, and how far it reaches (the sensors and the mast take the rest of the box) */
+  /** the body: its underside, its deck, and how far it reaches (the sensors and the guide of the claw take the rest of the box) */
   const bodyBottom = Math.max(6, wheelRadius - 21);
   const deckTop = wheelRadius + 15.5;
   const deck = deckTop - 1.5;
@@ -534,14 +597,15 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     ].map(([radius, along]) => new Vector2(radius! * s, along!));
     scratch.makeRotationZ(-Math.PI / 2);
     wheelBatch.add(rubber, new LatheGeometry(section, 40), scratch);
-    // the bars of the tread, about as far apart as the lines the view from above rolls over its wheels:
-    // they are what the tyre stands on, and what shows that a wheel turns when it is seen from behind
-    const bars = Math.max(8, Math.round((TURN * wheelRadius) / 9));
-    for (let i = 0; i < bars; i++) {
-      const bar = new BoxGeometry(w - 7, 0.9 * s, 1.8);
-      bar.translate(0, wheelRadius - 0.45 * s, 0);
-      scratch.makeRotationX((i / bars) * TURN);
-      wheelBatch.add(tread, bar, scratch);
+    // the tyre of the real robot is smooth, with fine ribs across its tread: they are what the tyre stands on,
+    // and what shows that a wheel turns when it is seen from behind
+    // (an even number of them: one is at the top and one on the mat when the wheel is at 0 degrees)
+    const ribs = 2 * Math.max(8, Math.round((TURN * wheelRadius) / 9));
+    for (let i = 0; i < ribs; i++) {
+      const rib = new BoxGeometry(w - 7, 0.5 * s, 1);
+      rib.translate(0, wheelRadius - 0.25 * s, 0);
+      scratch.makeRotationX((i / ribs) * TURN);
+      wheelBatch.add(tread, rib, scratch);
     }
     // the rim, and on its outer face the honeycomb of the real wheel
     const rim = 22 * s;
@@ -585,7 +649,7 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
   // (the same wheel, turned half round so that its honeycomb looks outwards)
   const turned = new Group();
   turned.rotation.y = Math.PI;
-  for (const mesh of rightMeshes) turned.add(mesh.clone());
+  for (const mesh of rightMeshes) turned.add(twin(mesh));
   wheelLeft.add(turned);
   root.add(wheelLeft, wheelRight);
 
@@ -600,7 +664,12 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
   body.add(pi);
   const piHeight = piTop - piBottom;
   const p = new Batch(keep);
-  p.slab(black, 'plan', roundedRect(-piHalfWidth + 1, -piHalfLength + 1, piHalfWidth - 1, piHalfLength - 1, 6), piHeight, 0, 1);
+  // its case is clear, like the case of the shield under it: the dark blue board shows through
+  p.slab(smoke, 'plan', roundedRect(-piHalfWidth + 1, -piHalfLength + 1, piHalfWidth - 1, piHalfLength - 1, 6), piHeight, 0, 1);
+  const boardTop = Math.min(4.4, piHeight - 3);
+  /** what stands on the board ends just under the lid of the case */
+  const underLid = piHeight - 0.25;
+  p.box(board, -piHalfWidth + 3.5, piHalfWidth - 3.5, boardTop - 1.4, boardTop, -piHalfLength + 3.5, piHalfLength - 3.5);
   // the glass over the screen; the joystick on the left, buttons A and B on the right (seen from behind the robot)
   const screenSize = 26;
   const screenForward = 4;
@@ -610,6 +679,18 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
   p.rod(knob, 'y', 3.6, piHeight, top - piBottom - 0.15, -knobX, 3, 18, 3);
   p.rod(knob, 'y', 3.1, piHeight, piHeight + 0.8, knobX, 9, 16);
   p.rod(knob, 'y', 3.1, piHeight, piHeight + 0.8, knobX, -2, 16);
+  // (inside the case, on the board: the black module of the screen, the switches under the joystick and the two
+  // buttons, the bar that carries the five lights, a shielded chip and a socket - in the colours the CyberPi has
+  // already, so that it stays five meshes)
+  const ledPitch = Math.min(9.5, (2 * piHalfWidth - 16) / 5);
+  const ledForward = -(piHalfLength - 7);
+  p.box(black, -screenSize / 2 - 2, screenSize / 2 + 2, boardTop, underLid, screenForward - screenSize / 2 - 2, screenForward + screenSize / 2 + 2);
+  p.rod(black, 'y', 4.4, boardTop, underLid, -knobX, 3, 12);
+  p.rod(black, 'y', 3.6, boardTop, underLid, knobX, 9, 12);
+  p.rod(black, 'y', 3.6, boardTop, underLid, knobX, -2, 12);
+  p.box(black, -2 * ledPitch - 4, 2 * ledPitch + 4, boardTop, underLid, ledForward - 2.4, ledForward + 2.4);
+  p.box(knob, -piHalfWidth + 6, -piHalfWidth + 19, boardTop, boardTop + 2.6, piHalfLength - 12, piHalfLength - 5);
+  p.box(knob, piHalfWidth - 13, piHalfWidth - 6, boardTop, boardTop + 3.2, -piHalfLength + 5, -piHalfLength + 12);
   p.into(pi);
 
   // the screen: a picture where the kit can make one, otherwise a pane that is dark or lit
@@ -632,14 +713,13 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
   const ledGeometry = new BoxGeometry(6.4, 0.9, 3.4);
   const haloGeometry = new PlaneGeometry(17, 13);
   keep.geometries.push(ledGeometry, haloGeometry);
-  const ledPitch = Math.min(9.5, (2 * piHalfWidth - 16) / 5);
   const leds: { lamp: MeshStandardMaterial; halo: Mesh | null; haloMaterial: MeshBasicMaterial | null; r: number; g: number; b: number }[] = [];
   for (let i = 0; i < 5; i++) {
     const lamp = material(new MeshStandardMaterial({ color: LOOK.ledOff, roughness: 0.35, emissive: '#000000' }));
     lamp.userData.glows = true;
     const led = new Mesh(ledGeometry, lamp);
     led.name = `led-${i}`;
-    led.position.set((i - 2) * ledPitch, piHeight + 0.45, piHalfLength - 7);
+    led.position.set((i - 2) * ledPitch, piHeight + 0.45, -ledForward);
     pi.add(led);
     let halo: Mesh | null = null;
     let haloMaterial: MeshBasicMaterial | null = null;
@@ -663,13 +743,14 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
   body.add(sonar);
   /** how far the sensor's front is ahead of the front of the body (so its parts are given from the beam's start backwards) */
   const sonarDepth = config.ultrasonic.forward - bodyFront;
+  const eyeRadius = Math.min(9.3, config.ultrasonic.height - 3);
+  const eyeX = Math.min(18.5, bodyHalf - 8 - eyeRadius - 3.2);
+  /** the bar of the sensor: half its width, half its height, and how far its eyes stand out of it */
+  const barHalf = eyeX + eyeRadius + 3.2;
+  const barHigh = eyeRadius + 2.2;
+  const eyeDeep = Math.min(5, sonarDepth * 0.42);
   {
     const u = new Batch(keep);
-    const eyeRadius = Math.min(9.3, config.ultrasonic.height - 3);
-    const eyeX = Math.min(18.5, bodyHalf - 8 - eyeRadius - 3.2);
-    const barHalf = eyeX + eyeRadius + 3.2;
-    const barHigh = eyeRadius + 2.2;
-    const eyeDeep = Math.min(5, sonarDepth * 0.42);
     // the bar: it sits in the front of the body and stands out of it
     u.slab(black, 'front', roundedRect(-barHalf + 0.8, -barHigh + 0.8, barHalf - 0.8, barHigh - 0.8, 6), sonarDepth - eyeDeep + 5, -eyeDeep, 0.8);
     for (const side of [-1, 1]) {
@@ -803,7 +884,7 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
   const fingerRear = g.gripForward - g.fingerLength / 2;
   /**
    * A claw that no servo moves (two fixed sticks, or an arm and a claw whose two ends are the same
-   * place): then there is no mast, no lever and no servo to show - only what holds the fingers.
+   * place): then there is no frame, no lever and no servo to show - only what holds the fingers.
    */
   const moves = g.enabled && g.fixedSticks !== true && (g.liftUpHeight !== g.liftDownHeight || g.clawOpenGap !== g.clawClosedGap);
 
@@ -832,7 +913,7 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     const sticks = stick.into(fingerRight);
     fingerLeft = new Group();
     fingerLeft.name = 'finger-left';
-    for (const mesh of sticks) fingerLeft.add(mesh.clone());
+    for (const mesh of sticks) fingerLeft.add(twin(mesh));
     for (const finger of [fingerLeft, fingerRight]) {
       finger.position.set(0, H / 2, -g.gripForward);
       arm.add(finger);
@@ -844,20 +925,11 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     gripper.name = 'gripper';
     root.add(gripper);
     const still = new Batch(keep);
-    const beam = 8;
-    const mastOuter = bodyHalf;
-    const mastInner = bodyHalf - beam;
+    /** a beam of the frame: a flat bar this wide and this thick, with a hole every `pitch` */
+    const beam = 12;
+    const flat = 4;
     const lowest = Math.min(g.liftDownHeight, g.liftUpHeight);
     const highest = Math.max(g.liftDownHeight, g.liftUpHeight);
-    const mastBottom = Math.max(3, lowest - 1);
-    const mastTop = highest + g.fingerHeight + 12;
-
-    // ---- the mast: two upright beams on the front of the body (inside the box), and the beam that joins their tops
-    for (const side of [-1, 1]) {
-      const x0 = side < 0 ? -mastOuter : mastInner;
-      still.plate(blue, 'front', roundedRect(x0, mastBottom, x0 + beam, mastTop, 1.5), holeRow(mastBottom + 5, mastTop - 5, pitch, x0 + beam / 2, 2, 'up'), front - bodyFront, front);
-    }
-    still.plate(blue, 'front', roundedRect(-mastInner, mastTop - beam, mastInner, mastTop, 0), holeRow(-mastInner + 5, mastInner - 5, pitch, mastTop - beam / 2, 2, 'across'), beam, front);
 
     // ---- the lift: where its parts are
     const sweep = clamp(Math.abs(g.liftUpAngle - g.liftDownAngle), 20, 170) * DEG;
@@ -867,42 +939,105 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     lift.radius = clamp(travel / (2 * Math.sin(sweep / 2)), 18, 64);
     lift.sense = g.liftUpAngle >= g.liftDownAngle ? 1 : -1;
     lift.pinF = front - (front - bodyFront) / 2;
-    lift.pinUp = g.fingerHeight / 2 + 1;
+    /** the shoes of the carriage: from here to here above the underside of the claw (the rod of the lift pulls on a pin through the left one) */
+    const shoeLow = 1;
+    const shoeHigh = Math.min(11, g.fingerHeight + 1);
+    lift.pinUp = (shoeLow + shoeHigh) / 2 + 1;
     // (the lever turns this far behind the rod's pin: then the rod hangs as far forward at the ends of the travel as backward in its middle)
     lift.pivotF = lift.pinF - (lift.radius * (1 + Math.cos(sweep / 2))) / 2;
     const pinMiddle = (lowest + highest) / 2 + lift.pinUp;
-    lift.pivotY = Math.min(top - 9, pinMiddle + 30);
+    lift.pivotY = Math.min(top - 9, pinMiddle + 34);
     const rodRise = lift.pivotY - pinMiddle;
     lift.rodLength = Math.hypot(rodRise, lift.pinF - lift.pivotF - lift.radius);
 
-    // ---- the frame that carries the lift servo: a beam from each upright back over the deck, and a post under its end
-    const shelfTop = lift.pivotY - 6;
-    const frameRear = lift.pivotF - 12;
-    for (const side of [-1, 1]) {
-      const x0 = side < 0 ? -mastOuter : mastInner;
-      still.plate(blue, 'side', roundedRect(frameRear, shelfTop - beam, bodyFront, shelfTop, 0), holeRow(frameRear + 4, bodyFront - 4, pitch, shelfTop - beam / 2, 2, 'across'), beam, x0);
-      still.plate(blue, 'side', roundedRect(frameRear, deckTop, frameRear + beam, shelfTop - beam, 0), holeRow(deckTop + 4, shelfTop - beam - 4, pitch, frameRear + beam / 2, 2, 'up'), beam, x0);
+    // ---- the frame of the arm: on each side a beam that leans back from the front of the body, past the lift
+    // servo, to the pivot pin above the shield, and a strut that stands under the pin. It stands beside the body,
+    // not over it: what a robot carries on its top (the Team Box of Locker Room) has its place between the two sides.
+    const frameIn = Math.min(bodyHalf + 2.5, halfWidth - 16);
+    const footF = bodyFront - pitch;
+    const footY = deck - 9;
+    // (the beam is bolted through the first hole of the body's side and runs through the shaft of the lift servo)
+    let leanF = lift.pivotF - footF;
+    let leanY = lift.pivotY - footY;
+    if (leanY < 15) {
+      // (a lift whose servo is not above the foot: the frame leans back all the same)
+      leanF = -0.5;
+      leanY = 0.866;
     }
-    // the lift servo, on the left: its body lies on the beam, its shaft points out of the robot
-    const servoOut = -(mastOuter + 1.5);
-    still.box(black, servoOut, servoOut + 24, shelfTop, shelfTop + 12, lift.pivotF - 12, lift.pivotF + 12);
-    still.box(black, servoOut + 5, servoOut + 7, shelfTop, shelfTop + 12, lift.pivotF - 15, lift.pivotF + 16.5);
-    still.rod(black, 'x', 5.5, servoOut - 1, servoOut, lift.pivotY, lift.pivotF, 16);
+    const toShaft = Math.hypot(leanF, leanY);
+    leanF /= toShaft;
+    leanY /= toShaft;
+    const leanLength = Math.ceil((toShaft + 3 * pitch) / pitch) * pitch;
+    const apexF = footF + leanLength * leanF;
+    const apexY = footY + leanLength * leanY;
+    // (the strut: from the pin down to the hole of the body's side that is nearest under it, clear of the wheel)
+    const strutF = clamp(bodyFront - pitch * Math.round((bodyFront - apexF - 4) / pitch), wheelRadius + beam / 2 + 3, footF - 2 * pitch);
+    for (const side of [-1, 1]) {
+      still.bar(blue, footF, footY, apexF, apexY, beam / 2, 2, pitch, flat, side > 0 ? frameIn : -frameIn - flat);
+      still.bar(blue, strutF, footY, apexF, apexY, beam / 2, 2, pitch, flat, side > 0 ? frameIn + flat : -frameIn - 2 * flat);
+      // the pivot pin, with its collar: it stands out of the frame
+      still.rod(steel, 'x', 2, side * frameIn, side * (frameIn + 2 * flat + 5), apexY, apexF, 12);
+      still.rod(steel, 'x', 3.6, side * (frameIn + 2 * flat), side * (frameIn + 2 * flat + 1.8), apexY, apexF, 6);
+      // the two feet: a spacer between the body and the bar, and the head of the bolt
+      still.rod(steel, 'x', 3, side * (bodyHalf - 0.5), side * frameIn, footY, footF, 10);
+      still.rod(steel, 'x', 2.6, side * (frameIn + flat), side * (frameIn + flat + 1.2), footY, footF, 6);
+      still.rod(steel, 'x', 3, side * (bodyHalf - 0.5), side * (frameIn + flat), footY, strutF, 10);
+      still.rod(steel, 'x', 2.6, side * (frameIn + 2 * flat), side * (frameIn + 2 * flat + 1.2), footY, strutF, 6);
+    }
+    // a thin axle joins the two leaning beams, under the lift servo
+    const axleHole = clamp(Math.floor((lift.pivotY - 12 - footY) / (pitch * leanY)), 1, leanLength / pitch - 1);
+    const axleF = footF + axleHole * pitch * leanF;
+    const axleY = footY + axleHole * pitch * leanY;
+    still.rod(steel, 'x', 2, -frameIn - flat - 2.5, frameIn + flat + 2.5, axleY, axleF, 12);
+
+    // ---- the ultrasonic sensor is mounted on the arm: a black bracket lies over it and rises to the axle of the frame
+    const strapHalf = Math.min(8, barHalf - 4);
+    const barTop = config.ultrasonic.height + barHigh;
+    const strapLow = Math.max(deckTop, barTop);
+    const strapRear = Math.min(bodyFront - 7, axleF + 6);
+    if (axleY > strapLow + 6 && axleF < strapRear) {
+      // (its foot: on the deck, and over the top of the sensor's bar; its clamp round the axle; the strap between them)
+      still.box(black, -strapHalf, strapHalf, strapLow, strapLow + 2, strapRear - 2, front - eyeDeep - 0.5);
+      if (barTop < strapLow) still.box(black, -strapHalf, strapHalf, barTop - 0.5, strapLow, bodyFront + 0.2, front - eyeDeep - 0.5);
+      still.bar(black, strapRear - 1, strapLow + 1, axleF, axleY, 1.2, 0, pitch, 2 * strapHalf, -strapHalf);
+      still.rod(black, 'x', 4.2, -strapHalf, strapHalf, axleY, axleF, 14);
+    }
+
+    // ---- the lift servo: bolted to the inside of the left leaning beam, its shaft through the beam
+    still.box(black, -frameIn, -frameIn + 22, lift.pivotY - 6, lift.pivotY + 6, lift.pivotF - 12, lift.pivotF + 12);
+    still.box(black, -frameIn, -frameIn + 2.4, lift.pivotY - 6, lift.pivotY + 6, lift.pivotF - 16.5, lift.pivotF + 16.5);
+    const hornIn = -frameIn - flat;
+    still.rod(steel, 'x', 1.6, hornIn - 0.2, -frameIn + 1, lift.pivotY, lift.pivotF, 8);
+
+    // ---- the guide of the claw: two thin rods that stand in front of the body, each on a foot under its nose.
+    // (The shoes of the carriage are low on it, so the rods end just above the highest the claw goes: no mast stands on the nose.)
+    const guideX = bodyHalf - 4.5;
+    const guideF = lift.pinF;
+    const guideLow = Math.max(2.5, lowest - 2);
+    const guideTop = highest + shoeHigh + 2;
+    const footTop = Math.min(guideLow + 2.5, lowest + shoeLow - 0.2);
+    for (const side of [-1, 1]) {
+      still.rod(steel, 'y', 1.6, guideLow, guideTop, side * guideX, guideF, 10);
+      still.rod(black, 'y', 2.6, guideTop, guideTop + 1.6, side * guideX, guideF, 10);
+      // (the foot, and the lug that holds it to the nose of the body)
+      still.box(blue, side * (guideX - 3.5), side * (guideX + 3.5), guideLow, footTop, bodyFront, guideF + 3.5);
+      still.box(blue, side * (guideX - 3.5), side * (guideX + 3.5), footTop, bottomAt(bodyFront) + 4, bodyFront, guideF - 4);
+    }
     still.into(gripper);
 
     // ---- the lever on the servo's horn (it turns with the servo), and the rod that hangs from its tip
-    const leverIn = servoOut - 3;
+    const leverIn = hornIn - 3;
     lever = new Group();
     lever.name = 'lift-lever';
     lever.position.set(0, lift.pivotY, -lift.pivotF);
     gripper.add(lever);
     const l = new Batch(keep);
-    l.rod(white, 'x', 7.5, leverIn, servoOut - 1, 0, 0, 20);
-    l.plate(blue, 'side', roundedBar(lift.radius, 4.5), holeRow(pitch, lift.radius - pitch, pitch, 0, 2, 'across'), 4, leverIn - 4);
-    l.rod(steel, 'x', 2.2, leverIn - 5, leverIn - 4, 0, 0, 10);
-    l.rod(steel, 'x', 1.7, leverIn - 8.2, leverIn, 0, lift.radius, 10);
+    l.rod(white, 'x', 6.5, leverIn, hornIn, 0, 0, 20);
+    l.plate(blue, 'side', roundedBar(lift.radius, 4.5), holeRow(pitch, lift.radius - pitch, pitch, 0, 2, 'across'), flat, leverIn - flat);
+    l.rod(steel, 'x', 2.2, leverIn - flat - 1, leverIn - flat, 0, 0, 10);
+    l.rod(steel, 'x', 1.7, leverIn - flat - 4.2, leverIn, 0, lift.radius, 10);
     l.into(lever);
-    const rodOut = leverIn - 4.8;
+    const rodOut = leverIn - flat - 0.8;
     liftRod = new Group();
     liftRod.name = 'lift-rod';
     gripper.add(liftRod);
@@ -910,35 +1045,51 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     r.plate(steel, 'side', roundedBar(lift.rodLength, 2.8), [], 2.4, rodOut - 2.4);
     r.into(liftRod);
 
-    // ---- the carriage that slides on the mast: this is what rises (the engine lifts it straight up)
+    // ---- the carriage that slides on the guide: this is what rises (the engine lifts it straight up)
     arm = new Group();
     arm.name = 'arm';
     gripper.add(arm);
     const a = new Batch(keep);
-    const railRear = front + 0.5;
-    const railDeep = clamp(fingerRear - 3.5 - railRear, 2, beam);
+    // the rail the fingers slide on: a thin strip with the holes of a Makeblock beam, right in front of the body.
+    // (It is the one part between the fingers, and a thing the robot has driven against stands where it is:
+    // so it is thin, and the colour sensor is let into it. RAIL_REACH says how far the two reach ahead of the body.)
+    const railRear = front + 0.2;
+    const railDeep = clamp(fingerRear - 0.6 - railRear, 0.8, RAIL_REACH - 0.6);
     const railFront = railRear + railDeep;
-    const railLow = g.fingerHeight / 2 - 4;
-    const railHalf = mastOuter + 2;
-    // the rail the fingers slide on, with the holes of a Makeblock beam
-    a.plate(blue, 'front', roundedRect(-railHalf, railLow, railHalf, railLow + beam, 1.5), holeRow(-railHalf + 5, railHalf - 5, pitch, railLow + beam / 2, 2, 'across'), railDeep, railFront);
-    // the two shoes that hold it on the uprights, and the pin on the left one that the rod pulls on
+    const railHigh = 8;
+    const railLow = g.fingerHeight / 2 - railHigh / 2;
+    const railHalf = Math.max(Math.max(g.clawOpenGap, g.clawClosedGap) / 2 + g.fingerThickness + 2, guideX + 4.5);
+    const clawSensor = colourSensor.enabled && !colourSensor.mount;
+    const railHoles = holeRow(-railHalf + 5, railHalf - 5, pitch, railLow + railHigh / 2, 2, 'across').filter(([x]) => !clawSensor || Math.abs(x) > 9);
+    a.plate(blue, 'front', roundedRect(-railHalf, railLow, railHalf, railLow + railHigh, 1.5), railHoles, railDeep, railFront);
+    // the two shoes that slide on the rods, and the pin on the left one that the rod of the lift pulls on
     for (const side of [-1, 1]) {
-      for (const x of [mastInner - 2, mastOuter]) a.box(black, side * x, side * (x + 2), 1, g.fingerHeight + 1, bodyFront + 0.3, railRear);
+      a.box(black, side * (guideX - 3.5), side * (guideX + 3.5), shoeLow, shoeHigh, guideF - 3.5, guideF + 3.5);
+      a.box(black, side * (guideX - 2.5), side * (guideX + 2.5), Math.max(railLow, shoeLow), Math.min(railLow + railHigh, shoeHigh), guideF + 3.5, railRear);
     }
-    a.rod(steel, 'x', 1.7, rodOut - 3.4, -mastOuter - 2, lift.pinUp, lift.pinF, 10);
-    // the claw servo, on the right, beside the body: it rides up and down with the carriage
-    // (it stands upright, its shaft and horn on top; its front ear is bolted to the end of the rail)
-    const clawIn = mastOuter + 2.5;
+    a.rod(steel, 'x', 1.7, rodOut - 3.4, -guideX, lift.pinUp, lift.pinF, 10);
+    // the claw servo, on the right, beside the body and outside the frame: it rides up and down with the carriage
+    // (it stands upright, its shaft and horn on top; its two lugs stand out of it to the front and to the rear, and the
+    // front one ends in the plate that holds it: a plate behind the end of the rail, as high as the rail and the lug)
+    const clawIn = Math.min(frameIn + flat + 1.5, halfWidth - 13);
     const clawRear = railRear - 27.5;
     const clawShaft = clawRear + 17;
+    const lugLow = 15;
+    const lugHigh = 17;
     a.box(black, clawIn, clawIn + 12, 1, 22, clawRear, clawRear + 23);
-    a.box(black, clawIn, clawIn + 12, 15, 17, clawRear - 4.5, railRear);
+    a.box(black, clawIn, clawIn + 12, lugLow, lugHigh, clawRear - 4.5, railRear);
+    a.box(black, guideX + 2.5, clawIn + 12, Math.min(railLow, lugLow), Math.max(railLow + railHigh, lugHigh), railRear - 2.2, railRear);
     a.rod(black, 'y', 4.6, 22, 23.2, clawIn + 6, clawShaft, 14);
-    // the colour sensor at the claw: on the rail, its eye where the fingers begin (where the engine has it look out)
-    if (colourSensor.enabled && !colourSensor.mount) {
-      a.box(white, -6.5, 6.5, g.fingerHeight / 2 - 5.5, g.fingerHeight / 2 + 5.5, railFront, fingerRear - 0.12);
-      sensorEyeAt(a, g.fingerHeight / 2, fingerRear - 0.06);
+    // the colour sensor at the claw: let into the rail, in the middle, at half the height of the fingers. It looks
+    // along the line the engine looks along; the engine starts to look where the fingers begin, a little further ahead.
+    // (A small dark board with a round lens: the black barrel of the lens, and in it the glass the sensor looks through.)
+    if (clawSensor) {
+      const eyeY = g.fingerHeight / 2;
+      a.box(board, -6.5, 6.5, eyeY - 5.5, eyeY + 5.5, railRear + 0.1, railFront + 0.2);
+      scratch.makeRotationY(Math.PI).setPosition(0, eyeY, -(railFront + 0.25));
+      a.add(black, new RingGeometry(LENS_RADIUS, LENS_RADIUS + 1.2, 20), scratch);
+      scratch.makeRotationY(Math.PI).setPosition(0, eyeY, -(railFront + 0.3));
+      a.add(lens, new CircleGeometry(LENS_RADIUS, 20), scratch);
     }
     a.into(arm);
 
@@ -948,8 +1099,9 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     arm.add(clawHorn);
     const h = new Batch(keep);
     h.rod(white, 'y', 3.4, 0, 1.6, 0, 0, 14);
-    h.box(white, -2.1, 2.1, 0, 1.6, -8.5, 8.5);
-    h.rod(steel, 'y', 1.5, 1.6, 2.2, 0, 0, 8);
+    // (short enough to stay inside the width of the robot however it is turned)
+    h.box(white, -2.1, 2.1, 0, 1.6, -6.5, 6.5);
+    h.rod(white, 'y', 1.5, 1.6, 2.2, 0, 0, 8);
     h.into(clawHorn);
 
     // ---- the fingers: exactly the engine's two boxes, as perforated plates; behind each the block that slides on the rail
@@ -965,7 +1117,8 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     const holeRadius = Math.min(2.6, H / 8, L / 14);
     const rows = H >= 14 ? [-H / 4, H / 4] : [0];
     for (const y of rows) for (const dot of holeRow(-L / 2 + 5.5, L / 2 - 5.5, pitch, y, holeRadius, 'across')) fingerHoles.push(dot);
-    const tip = Math.min(3, H / 4);
+    // (the plates of the real claw have round ends)
+    const tip = Math.min(6, H * 0.3);
     const web = Math.min(2.6, T / 2);
     const flange = Math.min(2.2, H / 6);
     fingerBatch.plate(blue, 'side', roundedRect(-L / 2, -H / 2, L / 2, H / 2, tip), fingerHoles, web, -T / 2);
@@ -976,12 +1129,12 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     fingerLeft = new Group();
     fingerLeft.name = 'finger-left';
     for (const mesh of plates) {
-      const mirrored = mesh.clone();
+      const mirrored = twin(mesh);
       mirrored.rotation.y = Math.PI;
       fingerLeft.add(mirrored);
     }
     const sliderBatch = new Batch(keep);
-    sliderBatch.box(black, -T / 2, T / 2, -H / 2 + 3, H / 2 - 3, railRear - g.gripForward - 0.2, -L / 2);
+    sliderBatch.box(black, -T / 2, T / 2, -H / 2 + 3, H / 2 - 3, railRear - g.gripForward - 0.1, -L / 2);
     for (const finger of [fingerLeft, fingerRight]) {
       finger.position.set(0, H / 2, -g.gripForward);
       arm.add(finger);
@@ -992,7 +1145,7 @@ export function createRobotModel(config: RobotConfig, kit: Kit): RobotModel {
     const blocks = sliderBatch.into(sliderRight);
     sliderLeft = new Group();
     sliderLeft.name = 'slider-left';
-    for (const mesh of blocks) sliderLeft.add(mesh.clone());
+    for (const mesh of blocks) sliderLeft.add(twin(mesh));
     for (const slider of [sliderLeft, sliderRight]) {
       slider.position.set(0, H / 2, -g.gripForward);
       arm.add(slider);

@@ -12,8 +12,9 @@
  *     written into the buffers that are there, new buffers only when the old ones are full, a
  *     full trail that drops its oldest points, a cleared trail;
  *   - Sensors: the beam starts at the sensor, at the sensor's height, looks where the robot looks
- *     and is as long as beamOf says; the dots of the line sensor; the reach of a colour sensor
- *     fixed to the front, which ends where its range ends; the distance, written beside the beam;
+ *     and is as long as beamOf says; the dots of the line sensor, on the mat under the robot; the
+ *     reach of a colour sensor fixed to the front, which ends where its range ends; the distance,
+ *     written beside the beam, as large as a label is and inside the picture;
  *   - the air of a fan: whenever it blows, whatever is switched on, cut off at the walls exactly
  *     as the view from above cuts it;
  *   - the start zone while the robot may be placed, the footprint of a refused start pose;
@@ -31,6 +32,8 @@ import { test } from 'node:test';
 import {
   BufferGeometry,
   Color,
+  GreaterDepth,
+  LessEqualDepth,
   Material,
   MeshBasicMaterial,
   Object3D,
@@ -44,7 +47,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { createEngineSimulation } from '../../core/engine';
-import { DEG, localToWorld, obbCorners, type Rect, type Vec2 } from '../../core/geometry';
+import { DEG, localToWorld, obbCorners, pointInOBB, type Rect, type Vec2 } from '../../core/geometry';
 import { robotShapesAt } from '../../core/robot';
 import { drive, forever, scripted, turn, type Script } from '../../core/test-helpers';
 import { PROBE_NAMES, type Game, type Pose, type SensorSnapshot, type Simulation } from '../../core/types';
@@ -288,15 +291,15 @@ test('a switch that goes off hides its part, and the same part is back when it g
   trail.add(100, 100);
   trail.add(200, 100);
   marks.sync(inputOf(match, ALL, { trail, placing: true }));
-  assert.deepEqual(shown(marks), ['beam', 'path', 'probes', 'start-zone', 'zones']);
-  const parts = ['zones', 'path', 'beam', 'probes', 'start-zone'].map((name) => part(marks, name));
+  assert.deepEqual(shown(marks), ['beam', 'beam/end', 'path', 'probes/dots', 'probes/dots-behind', 'start-zone', 'zones']);
+  const parts = ['zones', 'path', 'beam', 'beam/end', 'probes/dots', 'probes/dots-behind', 'start-zone'].map((name) => part(marks, name));
   const geometries = parts.map((mesh) => mesh.geometry);
 
   makesNothing(() => marks.sync(inputOf(match, OFF, { trail })), 'switching everything off makes nothing');
   assert.deepEqual(shown(marks), []);
 
   makesNothing(() => marks.sync(inputOf(match, ALL, { trail, placing: true })), 'switching everything on again makes nothing');
-  assert.deepEqual(shown(marks), ['beam', 'path', 'probes', 'start-zone', 'zones']);
+  assert.deepEqual(shown(marks), ['beam', 'beam/end', 'path', 'probes/dots', 'probes/dots-behind', 'start-zone', 'zones']);
   parts.forEach((mesh, i) => {
     assert.equal(part(marks, mesh.name), mesh, `${mesh.name} is the same object`);
     assert.equal(mesh.geometry, geometries[i], `${mesh.name} has the same geometry`);
@@ -308,7 +311,7 @@ test('a switch that goes off hides its part, and the same part is back when it g
   marks.sync(inputOf(match, PATH, { trail }));
   assert.deepEqual(shown(marks), ['path']);
   marks.sync(inputOf(match, SENSORS, { trail }));
-  assert.deepEqual(shown(marks), ['beam', 'probes']);
+  assert.deepEqual(shown(marks), ['beam', 'beam/end', 'probes/dots', 'probes/dots-behind']);
   marks.dispose();
 });
 
@@ -469,22 +472,32 @@ interface Written {
   font: string;
 }
 
+/** Something a painter did: the instruction, what it was given, and the colour it filled with at that moment. */
+interface Painted {
+  call: string;
+  args: unknown[];
+  fillStyle: unknown;
+}
+
 /**
- * A kit that "paints" on paper: its canvas takes every instruction and keeps what was written.
- * A letter is 0.6 of the font's height wide. Its pictures can be painted again, as the pictures
- * of a canvas can.
+ * A kit that "paints" on paper: its canvas takes every instruction and keeps what was written
+ * (`written`: the letters; `painted`: every instruction, in order). A letter is 0.6 of the font's
+ * height wide. Its pictures can be painted again, as the pictures of a canvas can.
  */
-function paperKit(): { kit: Kit; written: Written[]; pictures: Texture[] } {
+function paperKit(): { kit: Kit; written: Written[]; painted: Painted[]; pictures: Texture[] } {
   const written: Written[] = [];
+  const painted: Painted[] = [];
   const pictures: Texture[] = [];
   const state: Record<string, unknown> = { font: '10px sans-serif' };
   const fontSize = (): number => Number(/(\d+(?:\.\d+)?)px/.exec(String(state.font))?.[1] ?? 10);
   const context = new Proxy(state, {
     get(target, key) {
       if (key === 'measureText') return (text: string) => ({ width: text.length * fontSize() * 0.6 });
-      if (key === 'fillText') return (text: string, x: number, y: number) => void written.push({ text, x, y, font: String(target.font) });
       if (typeof key === 'string' && key in target) return target[key];
-      return () => undefined;
+      return (...args: unknown[]) => {
+        painted.push({ call: String(key), args, fillStyle: target.fillStyle });
+        if (key === 'fillText') written.push({ text: args[0] as string, x: args[1] as number, y: args[2] as number, font: String(target.font) });
+      };
     },
     set(target, key, value) {
       target[String(key)] = value;
@@ -502,7 +515,7 @@ function paperKit(): { kit: Kit; written: Written[]; pictures: Texture[] } {
       return picture;
     },
   };
-  return { kit, written, pictures };
+  return { kit, written, painted, pictures };
 }
 
 /** A camera that stands on one side of the table and looks at its middle from `tilt` degrees above it: 'near' = at the lower edge of the mat. */
@@ -621,6 +634,130 @@ test('a name is not written under a wall that runs along the edge of the mat', (
   assert.ok(walls.some((wall) => obbCorners(wall).some((corner) => corner.y > match.sim.game.mat.height - 60)), 'a wall runs along that edge');
   const corners = cornersOf(part(marks, 'zone-names')).slice(start * 4, start * 4 + 4);
   for (const corner of corners) assert.ok(corner.y < zone.rect.y, `the name is above the start zone (${corner.y})`);
+  marks.dispose();
+});
+
+/**
+ * The letters of one name of the marks: the box they lie in on the mat, and how high they are.
+ * (A name is a piece of floor 1.8 letter heights high with the letters in its middle, and 0.3 of
+ * a letter height of room at each end. `slot`: the number of its zone; for the viewer on the far
+ * side, the number of zones more.)
+ */
+function lettersOf(marks: MarksModel, slot: number): Rect & { size: number } {
+  const four = cornersOf(part(marks, 'zone-names')).slice(slot * 4, slot * 4 + 4);
+  const xs = four.map((c) => c.x);
+  const ys = four.map((c) => c.y);
+  const size = (Math.max(...ys) - Math.min(...ys)) / 1.8;
+  return { x: Math.min(...xs) + 0.3 * size, y: Math.min(...ys) + 0.4 * size, w: Math.max(...xs) - Math.min(...xs) - 0.6 * size, h: size, size };
+}
+
+/** Where every wall of a match stands on the mat - the rectangle along the edges of the mat that holds its foot - and how tall it is. */
+function feetOf(match: Match): Array<Rect & { tall: number }> {
+  return (match.sim.world.walls ?? []).map((wall) => {
+    const corners = obbCorners(wall);
+    const xs = corners.map((c) => c.x);
+    const ys = corners.map((c) => c.y);
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), tall: wall.h };
+  });
+}
+
+/**
+ * How far beyond the foot of a wall - on its side away from the middle of the mat - the floor is
+ * hidden from a viewer whose eye is `up` lengths of the mat above the table, over the middle of
+ * its width: where the line from the eye over the top of the wall comes down.
+ */
+function hiddenBy(wall: Rect & { tall: number }, mat: { width: number; height: number }, up: number): number {
+  return (Math.abs(wall.x + wall.w / 2 - mat.width / 2) * wall.tall) / (up * Math.max(mat.width, mat.height) - wall.tall);
+}
+
+const touches = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+test('a name that is wider than the room its area is in is made smaller and ends before the wall, where the wall does not hide it - no name lies across the foot of a wall', () => {
+  // Fire Chief: the living room is 300 mm wide, the wall on its right goes on below it, and its name is written there
+  const match = matchOn(FIRE_CHIEF);
+  const { kit } = paperKit();
+  const marks = createMarksModel(kit);
+  const input = inputOf(match, ZONES);
+  marks.sync(input);
+  const zones = input.overlays;
+  const feet = feetOf(match);
+  const living = zones.findIndex((zone) => zone.label === 'Living room (fire)');
+  const bedroom = zones.findIndex((zone) => zone.label === 'Bedroom');
+  assert.ok(living >= 0 && bedroom >= 0, 'the two rooms of Fire Chief have names');
+  const room = zones[living].rect;
+  const middle = room.x + room.w / 2;
+  const mat = match.sim.game.mat;
+
+  // a name that has room: as large as names are, in the middle of its area
+  const full = lettersOf(marks, bedroom);
+  // (a letter of the paper kit is 0.6 of its height wide)
+  const widthOf = (label: string): number => label.length * 0.6 * full.size;
+  close(full.w, widthOf('Bedroom'), 0.01, 'Bedroom: as wide as its letters are');
+  close(full.x + full.w / 2, zones[bedroom].rect.x + zones[bedroom].rect.w / 2, 0.01, 'Bedroom: in the middle of its area');
+  const gap = full.y - (zones[bedroom].rect.y + zones[bedroom].rect.h);
+  assert.ok(gap > 5 && gap < 25, `a name keeps a little away from its area (${gap})`);
+  // the room of the halo round the letters: a quarter of a letter height (3 dots of 12)
+  const halo = full.size / 4;
+  assert.ok(widthOf(zones[living].label) > room.w, 'the name of the living room is wider than the living room');
+
+  for (const slot of [living, zones.length + living]) {
+    const who = slot === living ? 'for a viewer at the lower edge' : 'for a viewer on the far side';
+    const letters = lettersOf(marks, slot);
+    const inStrip = feet.filter((foot) => foot.y < letters.y + letters.h && foot.y + foot.h > letters.y);
+    const wall = inStrip.filter((foot) => foot.x >= middle).sort((a, b) => a.x - b.x)[0];
+    assert.ok(wall, `${who}: a wall comes into the strip the name lies in`);
+    assert.ok(wall.x < middle + widthOf(zones[living].label) / 2, `${who}: as large as the others the name would lie across its foot (the wall stands at ${wall.x})`);
+    const edge = Math.max(...inStrip.filter((foot) => foot.x + foot.w <= middle).map((foot) => foot.x + foot.w));
+    // (the 'field' view has its eye 1.1 to 1.25 lengths of the mat above the table: the marks reckon with 1.2)
+    assert.ok(hiddenBy(wall, mat, 1.2) > halo, `${who}: the wall hides more of the floor behind it than the halo of the letters is wide`);
+    close(letters.x + letters.w, wall.x - hiddenBy(wall, mat, 1.2), 0.01, `${who}: the letters end before the wall, where the wall no longer hides the floor`);
+    assert.ok(letters.x + letters.w <= wall.x - hiddenBy(wall, mat, 1.25), `${who}: a viewer who has the whole field in the picture reads the name to its end`);
+    close(letters.x, edge + halo, 0.01, `${who}: and they begin after the wall at the edge of the field, by the room of their halo`);
+    assert.ok(letters.size < 0.9 * full.size && letters.size > 0.4 * full.size, `${who}: smaller than the others, and still to be read (${letters.size} of ${full.size})`);
+    close(letters.w / letters.size, widthOf(zones[living].label) / full.size, 1e-3, `${who}: as much less wide as less high`);
+    close(letters.y, room.y + room.h + gap, 0.01, `${who}: the edge next to its area stays where it was`);
+  }
+
+  // nothing of any name - its halo neither - is on the foot of a wall, and every other name is as large as names are
+  for (let slot = 0; slot < zones.length * 2; slot++) {
+    const letters = lettersOf(marks, slot);
+    const label = zones[slot % zones.length].label;
+    const reach = letters.size / 4 - 0.01;
+    const inked = { x: letters.x - reach, y: letters.y - reach, w: letters.w + 2 * reach, h: letters.h + 2 * reach };
+    for (const foot of feet) assert.ok(!touches(inked, foot), `${label}: not across the foot of a wall (the name on ${JSON.stringify(inked)}, the wall on ${JSON.stringify(foot)})`);
+    if (slot % zones.length !== living) close(letters.size, full.size, 1e-3, `${label}: as large as names are`);
+  }
+  marks.dispose();
+});
+
+test('a name that has room beside a wall is moved out from behind it and keeps its size; without a wall in its strip it stays in the middle of its area', () => {
+  const match = matchOn(FIRE_CHIEF);
+  const feet = feetOf(match);
+  const input = inputOf(match, ZONES);
+  const bedroom = input.overlays.find((zone) => zone.label === 'Bedroom');
+  assert.ok(bedroom);
+  // the wall that goes down from the corner of the living room
+  const wall = feet.filter((foot) => foot.h > foot.w && foot.y < 480 && foot.y + foot.h > 520 && foot.x > 150).sort((a, b) => a.x - b.x)[0];
+  assert.ok(wall && wall.x > 250 && wall.x < 350, 'a wall stands 300 mm from the left edge of the field');
+  // two small areas left of that wall, the first close to it; a third where no wall is near
+  const beside = { ...bedroom, id: 'zone:beside', label: 'Kitchen', rect: { x: wall.x - 70, y: 400, w: 60, h: 60 } };
+  const clear = { ...bedroom, id: 'zone:clear', label: 'Hall', rect: { x: 720, y: 700, w: 60, h: 60 } };
+  const { kit } = paperKit();
+  const marks = createMarksModel(kit);
+  marks.sync({ ...input, overlays: [beside, clear] });
+  for (const far of [0, 2]) {
+    const who = far ? 'for a viewer on the far side' : 'for a viewer at the lower edge';
+    const letters = lettersOf(marks, far);
+    const free = lettersOf(marks, far + 1);
+    const halo = free.size / 4;
+    close(free.x + free.w / 2, clear.rect.x + clear.rect.w / 2, 0.01, `${who}: a name with no wall near it is in the middle of its area`);
+    assert.ok(wall.y < letters.y && wall.y + wall.h > letters.y + letters.h, `${who}: the wall goes through the strip of the name`);
+    close(letters.size, free.size, 1e-3, `${who}: the name keeps its size`);
+    close(letters.w, 'Kitchen'.length * 0.6 * free.size, 0.01, `${who}: and its width`);
+    assert.ok(beside.rect.x + beside.rect.w / 2 + letters.w / 2 > wall.x, `${who}: in the middle of its area it would lie across the foot of the wall`);
+    assert.ok(halo < hiddenBy(wall, match.sim.game.mat, 1.2));
+    close(letters.x + letters.w, wall.x - hiddenBy(wall, match.sim.game.mat, 1.2), 0.01, `${who}: it is moved until it ends before the wall, where the wall no longer hides the floor`);
+  }
   marks.dispose();
 });
 
@@ -857,21 +994,36 @@ test('Path: a full trail drops its oldest point for every new one - the ribbon l
 // Sensors
 // =============================================================================================
 
-/** The corners at the end of the beam's fan (the first corner of the drawing is the sensor). */
-function beamOfMarks(marks: MarksModel): { sensor: Corner; end: Corner[]; drawn: number } {
+/**
+ * The beam of the marks. Its fan: the sensor (the first corner of the drawing) and the corners at
+ * its end. And the bands across its end, a drawing of their own that is a part of the fan: their
+ * corners, and how many triangles of them are drawn (none where the beam met nothing).
+ */
+function beamOfMarks(marks: MarksModel): { sensor: Corner; end: Corner[]; bands: Corner[]; drawn: number } {
   const mesh = part(marks, 'beam');
   const corners = cornersOf(mesh);
   const index = mesh.geometry.getIndex();
   assert.ok(index);
-  // the fan: triangles (sensor, end j, end j + 1)
+  // the fan: triangles (sensor, end j, end j + 1), and nothing else
   const end: Corner[] = [];
-  let fan = 0;
-  while (fan * 3 < index.count && index.getX(fan * 3) === 0) {
+  for (let fan = 0; fan * 3 < index.count; fan++) {
+    assert.equal(index.getX(fan * 3), 0, 'every triangle of the fan starts at the sensor');
     if (fan === 0) end.push(corners[index.getX(1)]);
     end.push(corners[index.getX(fan * 3 + 2)]);
-    fan++;
   }
-  return { sensor: corners[0], end, drawn: mesh.geometry.drawRange.count / 3 - fan };
+  assert.deepEqual({ ...mesh.geometry.drawRange }, { start: 0, count: Infinity }, 'all of the fan is drawn');
+  const across = part(marks, 'beam/end');
+  assert.equal(across.parent, mesh, 'the bands are a part of the fan: placed, turned and hidden with it');
+  const used = across.geometry.getIndex();
+  assert.ok(used);
+  // (the two drawings share their corners: those of the bands come after those of the fan)
+  const all = cornersOf(across);
+  const bands = new Set<Corner>();
+  for (let i = 0; i < used.count; i++) {
+    assert.ok(used.getX(i) > end.length, 'no triangle of the bands uses a corner of the fan');
+    bands.add(all[used.getX(i)]);
+  }
+  return { sensor: corners[0], end, bands: [...bands], drawn: across.visible ? used.count / 3 : 0 };
 }
 
 test('Sensors: the beam starts at the sensor, as high as the sensor is, and is as long as the distance it reads', () => {
@@ -890,7 +1042,7 @@ test('Sensors: the beam starts at the sensor, as high as the sensor is, and is a
   assert.ok(sensors.ultrasonicCm < 30, `the tower is in front of the sensor (${sensors.ultrasonicCm} cm)`);
   assert.ok(Math.abs(pose.heading) > 0.5, 'the robot is turned');
   marks.sync(input);
-  assert.deepEqual(shown(marks), ['beam', 'probes'], 'no number where nothing can paint letters');
+  assert.deepEqual(shown(marks), ['beam', 'beam/end', 'probes/dots', 'probes/dots-behind'], 'no number where nothing can paint letters');
 
   const reading = beamOf(match.sim, sensors);
   const beam = beamOfMarks(marks);
@@ -911,7 +1063,8 @@ test('Sensors: the beam starts at the sensor, as high as the sensor is, and is a
   assert.ok(apart(beam.end[16], edgeOf(1)) < 1e-2, 'its last ray half the opening to the right');
   // where it met something its end is marked: a band that lies flat and one that stands
   assert.equal(beam.drawn, 64, 'two bands of 16 steps across the end');
-  const bands = cornersOf(part(marks, 'beam')).slice(18);
+  const bands = beam.bands;
+  assert.equal(bands.length, 4 * 17, 'the inner and the outer edge of the flat band, the foot and the top of the standing one');
   assert.ok(bands.every((corner) => coloured(corner, '#0284c7', 1)), 'the end is drawn in the darker blue of the view from above');
   assert.ok(bands.every((corner) => apart(corner, origin) <= reading.range + 1e-2), 'nothing of the beam is beyond its end');
   assert.ok(bands.some((corner) => corner.height > u.height + 1) && bands.some((corner) => corner.height < u.height - 1), 'a band stands at the end, to be seen from the side');
@@ -950,7 +1103,94 @@ test('Sensors: a beam that meets nothing is as long as the view from above draws
   marks.dispose();
 });
 
-test('Sensors: the four dots of the line sensor ride over the robot, above where the probes are, in the colours of the view from above', () => {
+test('Sensors: for a viewer in front of the robot and low the flat of the beam is nearly taken away, in that very picture - from above, from the side and from behind it is all there', () => {
+  const match = matchOn(FIRE_RESCUE, function* (io) {
+    yield* drive(io, 60);
+    yield* turn(io, -52);
+    yield* drive(io, 40);
+  });
+  match.played();
+  const marks = createMarksModel(NO_KIT);
+  const input = inputOf(match, SENSORS);
+  marks.sync(input);
+  const mesh = part(marks, 'beam');
+  const across = part(marks, 'beam/end');
+  const pose = match.sim.world.robot.pose;
+  const u = match.sim.robotConfig.ultrasonic;
+  const origin = localToWorld(pose, u.forward, 0);
+  const sensor = new Vector3(origin.x, u.height, origin.y);
+  const facing = pose.heading / DEG;
+  const sent = (): number[] => [bufferOf(mesh, 'position').version, bufferOf(mesh, 'color').version, bufferOf(across, 'position').version, bufferOf(across, 'color').version];
+  const synced = sent();
+  /** what the stage does when it paints: the hook of the beam is called with the camera of the picture - and with nothing else */
+  const take = (camera: PerspectiveCamera): void => mesh.onBeforeRender(null as never, null as never, camera, null as never, mesh.material, null as never);
+  /**
+   * How much of the fan's colour is there in a picture taken `tilt` degrees above the beam and
+   * `round` degrees round the robot from straight in front of it: what its corners say, times
+   * what its material lets through.
+   */
+  const fanFrom = (tilt: number, round: number): number => {
+    take(cameraOn(sensor, 400, tilt, 180 - facing + round));
+    const beam = beamOfMarks(marks);
+    for (const corner of [beam.sensor, ...beam.end]) assert.ok(coloured(corner, '#0ea5e9', 0.26), 'the corners of the fan keep the colour of the beam');
+    return 0.26 * mesh.material.opacity;
+  };
+  close(fanFrom(55, 180), 0.26, 1e-6, 'from behind and above: all of it');
+  close(fanFrom(12, 180), 0.26, 1e-6, 'from behind and low: all of it - the robot is not behind it');
+  close(fanFrom(12, 90), 0.26, 1e-6, 'from the right-hand side and low: all of it');
+  close(fanFrom(12, -90), 0.26, 1e-6, 'from the left-hand side and low: all of it');
+  close(fanFrom(55, 0), 0.26, 1e-6, 'from in front and above: all of it');
+  const low = fanFrom(12, 0);
+  assert.ok(low < 0.26 * 0.35, `from in front and low: hardly there (${low})`);
+  const flat = fanFrom(4, 0);
+  close(flat, 0.26 * 0.1, 1e-6, 'from in front and along the beam: a tenth of it, so that it can still be found');
+  // the mark of its end stays as it is: that is what the reading is
+  assert.ok(beamOfMarks(marks).bands.every((corner) => coloured(corner, '#0284c7', 1)), 'the bands across its end are not taken away');
+  assert.notEqual(across.material, mesh.material, 'the bands have a material of their own');
+  assert.equal(across.material.opacity, 1, '... which lets all of them through');
+
+  // no step anywhere: it goes with the viewer, round the robot and up
+  let before = fanFrom(12, 0);
+  for (let round = 3; round <= 180; round += 3) {
+    const now = fanFrom(12, round);
+    assert.ok(now >= before - 1e-9 && now - before < 0.03, `round the robot at ${round} degrees: a little more of it (${before} -> ${now})`);
+    before = now;
+  }
+  before = fanFrom(2, 0);
+  for (let tilt = 4; tilt <= 60; tilt += 2) {
+    const now = fanFrom(tilt, 0);
+    assert.ok(now >= before - 1e-9 && now - before < 0.03, `up in front of the robot at ${tilt} degrees: a little more of it (${before} -> ${now})`);
+    before = now;
+  }
+
+  // It is for the picture that is being taken: only the material of the fan was changed. Numbers
+  // written into a buffer at that moment are sent to the graphics card for the next picture
+  // only - and the stage paints a view that stands still once.
+  assert.deepEqual(sent(), synced, 'no picture wrote into a buffer of the beam');
+  const camera = cameraOn(sensor, 400, 12, 180 - facing);
+  makesNothing(() => take(camera), 'a picture from in front');
+  close(0.26 * mesh.material.opacity, low, 1e-9, 'the same view, the same picture');
+  // the next reading is drawn for the viewer there was, until the next picture says otherwise
+  const sensors = input.sensors as SensorSnapshot;
+  marks.sync({ ...input, sensors: { ...sensors, ultrasonicCm: sensors.ultrasonicCm + 3 } });
+  assert.ok(sent().every((version, i) => version > synced[i]), 'a new reading is written into the buffers, before the picture is taken');
+  close(0.26 * mesh.material.opacity, low, 1e-9, 'a new reading is drawn as faint as the last picture was');
+  marks.dispose();
+
+  // a beam that met nothing fades the same way
+  const empty = matchOn(WAREHOUSE);
+  const other = createMarksModel(NO_KIT);
+  other.sync(inputOf(empty, SENSORS));
+  const beam = part(other, 'beam');
+  const start = localToWorld(empty.sim.world.robot.pose, empty.sim.robotConfig.ultrasonic.forward, 0);
+  const eye = new Vector3(start.x, empty.sim.robotConfig.ultrasonic.height, start.y);
+  beam.onBeforeRender(null as never, null as never, cameraOn(eye, 400, 4, 180 - empty.sim.world.robot.pose.heading / DEG), null as never, beam.material, null as never);
+  close(beamOfMarks(other).sensor.a * beam.material.opacity, 0.22 * 0.1, 1e-6, 'a tenth of what it is at the sensor');
+  assert.ok(beamOfMarks(other).end.every((corner) => corner.a === 0), 'and gone at its end as before');
+  other.dispose();
+});
+
+test('Sensors: the four dots of the line sensor lie on the mat where the probes read it, in the colours of the view from above, and show faintly through what hides them', () => {
   // a few centimetres ahead of the start pose the two inner probes are on the black line
   const match = matchOn(FIRE_RESCUE, function* (io) {
     yield* drive(io, 120);
@@ -962,8 +1202,24 @@ test('Sensors: the four dots of the line sensor ride over the robot, above where
   marks.sync(input);
   const config = match.sim.robotConfig;
   const pose = match.sim.world.robot.pose;
-  const mesh = part(marks, 'probes');
-  assert.equal(mesh.material.depthTest, false, 'the dots are painted over the robot');
+  const mesh = part(marks, 'probes/dots');
+  const behind = part(marks, 'probes/dots-behind');
+
+  // drawn as what they are - marks on the floor, which a thing in front of them hides ...
+  assert.equal(mesh.material.depthTest, true, 'what stands in front of the dots hides them');
+  assert.equal(mesh.material.depthFunc, LessEqualDepth);
+  assert.equal(mesh.material.opacity, 1);
+  assert.equal(mesh.material.polygonOffset, true, 'pulled towards the viewer, like every mark of the floor');
+  // ... and once more, faintly, only where something does hide them: the robot, seen from above and from behind
+  assert.equal(behind.geometry, mesh.geometry, 'the same shape, and so the same colours');
+  assert.equal(behind.material.depthTest, true);
+  assert.equal(behind.material.depthFunc, GreaterDepth, 'the second drawing shows only where something is in front of the dots');
+  assert.ok(behind.material.opacity >= 0.4 && behind.material.opacity <= 0.7, `faint, and still to be read (${behind.material.opacity})`);
+  assert.equal(behind.material.polygonOffset, true, 'the faint drawing never shows on the bare mat');
+  assert.ok(behind.renderOrder > mesh.renderOrder);
+  assert.equal(mesh.parent, behind.parent, 'the two are moved together');
+
+  const body = robotShapesAt(config, pose)[0];
   const triangles = trianglesOf(cornersOf(mesh));
   const perDisc = triangles.length / (PROBE_NAMES.length * 3);
   assert.ok(Number.isInteger(perDisc) && perDisc >= 12, 'three round discs for every probe');
@@ -971,7 +1227,9 @@ test('Sensors: the four dots of the line sensor ride over the robot, above where
   assert.ok(readings.some((reading) => reading.onLine) && readings.some((reading) => !reading.onLine), 'some probes are on the line and some are not');
   PROBE_NAMES.forEach((name, i) => {
     const reading = sensors.probes[name];
+    // where the engine reads the mat for this probe
     const spot = localToWorld(pose, config.quadRgb.forward, config.quadRgb.probeOffsets[i]);
+    assert.ok(pointInOBB(spot, body), `${name}: its place is under the robot`);
     const rgb = new Color().setRGB(reading.rgb.r / 255, reading.rgb.g / 255, reading.rgb.b / 255, SRGBColorSpace);
     const discs = [
       { radius: 6.6, css: '#0f172a' },
@@ -985,11 +1243,13 @@ test('Sensors: the four dots of the line sensor ride over the robot, above where
         close(apart(triangle[1], spot), disc.radius, 1e-2, `${name}: disc ${d} is as large as the view from above draws it`);
         for (const corner of triangle) {
           assert.ok(coloured(corner, disc.css, 1), `${name}: disc ${d} is ${disc.css}`);
-          assert.ok(corner.height > config.chassisHeight && corner.height < config.chassisHeight + 10, `${name}: just above the robot's top`);
+          assert.ok(corner.height > 0 && corner.height < 1, `${name}: on the mat, not in the air over the robot (${corner.height})`);
         }
       }
     });
   });
+  // the faint drawing is in the same place
+  assert.deepEqual(cornersOf(behind), cornersOf(mesh));
 
   // the next picture with the same reading writes nothing; another reading writes colours into the same buffer
   const colours = bufferOf(mesh, 'color');
@@ -1000,6 +1260,23 @@ test('Sensors: the four dots of the line sensor ride over the robot, above where
   makesNothing(() => marks.sync({ ...input, sensors: flipped }), 'another reading');
   assert.ok(colours.version > version, 'the new colours are written');
   marks.dispose();
+
+  // a robot that is turned: the dots turn with it
+  const turned = matchOn(FIRE_RESCUE, function* (io) {
+    yield* drive(io, 60);
+    yield* turn(io, -52);
+  });
+  turned.played();
+  const other = createMarksModel(NO_KIT);
+  other.sync(inputOf(turned, SENSORS));
+  const there = turned.sim.world.robot.pose;
+  assert.ok(Math.abs(there.heading) > 0.5, 'the robot is turned');
+  const dots = trianglesOf(cornersOf(part(other, 'probes/dots')));
+  PROBE_NAMES.forEach((name, i) => {
+    const spot = localToWorld(there, config.quadRgb.forward, config.quadRgb.probeOffsets[i]);
+    for (const triangle of dots.slice(i * 3 * perDisc, (i + 1) * 3 * perDisc)) assert.ok(apart(triangle[0], spot) < 1e-2, `${name}, turned: round the place of the probe`);
+  });
+  other.dispose();
 });
 
 test('Sensors: the reach of a colour sensor fixed to the front ends exactly where its range ends; a robot without such a sensor has none', () => {
@@ -1029,23 +1306,26 @@ test('Sensors: the reach of a colour sensor fixed to the front ends exactly wher
   const aside = (corner: Corner): number => (corner.x - pose.x) * Math.cos(pose.heading) + (corner.y - pose.y) * Math.sin(pose.heading);
   const edge = cornersOf(part(marks, 'colour-sight/edge'));
   const colour = cornersOf(part(marks, 'colour-sight/colour'));
-  close(Math.max(...edge.map(ahead)), mount.forward + sensor.rangeMm, 1e-3, 'the far side of the dark edge is the end of the range');
+  const end = mount.forward + sensor.rangeMm;
+  close(Math.max(...edge.map(ahead)), end, 1e-3, 'the far side of the dark line is the end of the range');
   close(Math.min(...edge.map(ahead)), mount.forward, 1e-3, 'it starts at the face of the sensor');
-  assert.ok(Math.max(...colour.map(ahead)) < mount.forward + sensor.rangeMm, 'the colour is inside its edge');
+  assert.ok(Math.max(...colour.map(ahead)) <= end + 1e-3, 'nothing of the colour is beyond the end of the range either');
   assert.ok(Math.min(...colour.map(ahead)) >= mount.forward - 1e-3);
   close(Math.max(...edge.map(aside)), -Math.min(...edge.map(aside)), 1e-3, 'it is in the middle of the robot');
-  assert.ok(Math.max(...edge.map(aside)) >= 6, 'the bar across the end is wide enough to be seen');
+  assert.ok(Math.max(...edge.map(aside)) >= 6, 'its end is wide enough to be seen');
   close((Math.max(...edge.map((c) => c.height)) + Math.min(...edge.map((c) => c.height))) / 2, mount.height, 1e-3, 'at the height of the sensor');
-  assert.ok(Math.max(...colour.map((c) => c.height)) < Math.max(...edge.map((c) => c.height)), 'the colour is inside its edge from every side');
+  assert.ok(Math.max(...colour.map((c) => c.height)) < Math.max(...edge.map((c) => c.height)), 'the colour is inside its dark line from every side');
+  assert.ok(Math.max(...colour.map(aside)) < Math.max(...edge.map(aside)));
 
-  // drawn as the thing it is, and once more, faintly, only where something hides it
-  for (const name of names) {
-    const mesh = part(marks, name);
-    const behind = name.endsWith('-behind');
-    assert.equal(mesh.material.opacity < 1, behind, `${name}: ${behind ? 'faint' : 'plain'}`);
-    assert.equal(mesh.geometry, part(marks, name.replace('-behind', '')).geometry, `${name}: the same shape`);
+  // drawn as the thing it is, and once more, fainter, only where something hides it
+  for (const name of names.filter((n) => n.endsWith('-behind'))) {
+    const plain = part(marks, name.replace('-behind', ''));
+    const behind = part(marks, name);
+    assert.ok(behind.material.opacity < plain.material.opacity * 0.6, `${name}: fainter than where nothing hides it`);
+    assert.equal(behind.geometry, plain.geometry, `${name}: the same shape`);
+    assert.equal(plain.material.depthFunc, LessEqualDepth, `${name.replace('-behind', '')}: what stands in front of it hides it`);
+    assert.equal(behind.material.depthFunc, GreaterDepth, `${name}: only where something is in front of it`);
   }
-  assert.notEqual(part(marks, 'colour-sight/edge').material.depthFunc, part(marks, 'colour-sight/edge-behind').material.depthFunc);
 
   // white while it reads none, the colour it reads otherwise - on the drawing that is there
   const tint = (name: string): string => `#${part(marks, name).material.color.getHexString()}`;
@@ -1056,6 +1336,73 @@ test('Sensors: the reach of a colour sensor fixed to the front ends exactly wher
   assert.equal(tint('colour-sight/colour'), SENSOR_COLOR_CSS.red);
   assert.equal(tint('colour-sight/colour-behind'), SENSOR_COLOR_CSS.red);
   assert.equal(tint('colour-sight/edge'), '#0f172a');
+  marks.dispose();
+});
+
+test('Sensors: the reach of the colour sensor is drawn as light, not as a part of the robot - flat, a thin line round it, see-through until a colour is seen', () => {
+  const match = matchOn(FIRE_CHIEF, function* (io) {
+    yield* drive(io, 200);
+    yield* turn(io, 35);
+  });
+  match.played();
+  const marks = createMarksModel(NO_KIT);
+  const input = inputOf(match, SENSORS);
+  const sensors = input.sensors as SensorSnapshot;
+  assert.equal(sensors.frontColor, 'none');
+  marks.sync(input);
+  const sensor = match.sim.robotConfig.frontColorSensor;
+  const mount = sensor.mount;
+  assert.ok(mount);
+  const pose = match.sim.world.robot.pose;
+  const ahead = (corner: Corner): number => (corner.x - pose.x) * Math.sin(pose.heading) - (corner.y - pose.y) * Math.cos(pose.heading);
+  const aside = (corner: Corner): number => (corner.x - pose.x) * Math.cos(pose.heading) + (corner.y - pose.y) * Math.sin(pose.heading);
+  const edge = cornersOf(part(marks, 'colour-sight/edge'));
+  const colour = cornersOf(part(marks, 'colour-sight/colour'));
+  const end = mount.forward + sensor.rangeMm;
+
+  // no box: a fan that lies level at the height of the sensor, and a band that stands across the end of the range
+  let level = 0;
+  let standing = 0;
+  for (const triangle of [...trianglesOf(edge), ...trianglesOf(colour)]) {
+    const lies = triangle.every((corner) => Math.abs(corner.height - mount.height) < 1e-3);
+    const stands = triangle.every((corner) => Math.abs(ahead(corner) - end) < 1e-3);
+    assert.ok(lies || stands, 'every piece lies level at the height of the sensor or stands across the end of the range');
+    if (lies) level++;
+    else standing++;
+  }
+  assert.ok(level >= 4 && standing >= 4, 'the fan and the band are both there');
+  // the fan opens from the eye of the sensor to its end
+  const widthAt = (corners: Corner[], where: number): number => Math.max(...corners.filter((c) => Math.abs(ahead(c) - where) < 1e-3).map(aside));
+  assert.ok(widthAt(edge, mount.forward) < widthAt(edge, end) - 2, 'narrow at the sensor, wide where the range ends');
+  const band = Math.max(...edge.map((c) => c.height)) - Math.min(...edge.map((c) => c.height));
+  assert.ok(band >= 4 && band <= 10, `the band at the end is low: it marks the end, it is no wall (${band} mm)`);
+
+  // the dark line is thin: a millimetre round the colour, and far less paint than the colour
+  const rim = Math.max(...edge.map(aside)) - Math.max(...colour.map(aside));
+  assert.ok(rim > 0.3 && rim <= 1.2, `a thin line at the sides (${rim} mm)`);
+  const above = Math.max(...edge.map((c) => c.height)) - Math.max(...colour.map((c) => c.height));
+  assert.ok(above > 0.3 && above <= 1.2, `a thin line round the band (${above} mm)`);
+  /** the area of a triangle wherever it lies */
+  const areaIn3D = ([a, b, c]: Triangle): number => {
+    const u = new Vector3(b.x - a.x, b.height - a.height, b.y - a.y);
+    const v = new Vector3(c.x - a.x, c.height - a.height, c.y - a.y);
+    return u.cross(v).length() / 2;
+  };
+  const dark = sum(trianglesOf(edge).map(areaIn3D));
+  const light = sum(trianglesOf(colour).map(areaIn3D));
+  assert.ok(dark < 0.5 * light, `far more colour than line (${dark} mm2 of line, ${light} mm2 of colour)`);
+  assert.ok(part(marks, 'colour-sight/edge').material.opacity < 1, 'and the line itself is not solid black');
+
+  // while the sensor reads none its colour is hardly there; a colour that is read is plain to see
+  const fill = part(marks, 'colour-sight/colour').material;
+  const fillBehind = part(marks, 'colour-sight/colour-behind').material;
+  assert.ok(fill.opacity >= 0.15 && fill.opacity <= 0.4, `see-through while nothing is seen (${fill.opacity})`);
+  const faint = fillBehind.opacity;
+  marks.sync({ ...input, sensors: { ...sensors, frontColor: 'red' } });
+  assert.ok(fill.opacity >= 0.85, `plain when a colour is seen (${fill.opacity})`);
+  assert.ok(fillBehind.opacity > faint && fillBehind.opacity < fill.opacity, 'and clearer than before also where it is hidden');
+  marks.sync(input);
+  assert.ok(fill.opacity <= 0.4, 'see-through again when the colour is gone');
   marks.dispose();
 });
 
@@ -1071,7 +1418,7 @@ test('Sensors: the distance is written beside the end of the beam, in the words 
   const input = inputOf(match, SENSORS);
   const sensors = input.sensors as SensorSnapshot;
   marks.sync(input);
-  assert.deepEqual(shown(marks), ['beam', 'distance', 'probes']);
+  assert.deepEqual(shown(marks), ['beam', 'beam/end', 'distance', 'probes/dots', 'probes/dots-behind']);
   assert.deepEqual(written.map((w) => w.text), [`${Math.round(sensors.ultrasonicCm)} cm`]);
   const sprite = marks.root.getObjectByName('distance') as Sprite;
   assert.equal(sprite.isSprite, true, 'the number always faces the viewer');
@@ -1107,50 +1454,335 @@ test('Sensors: the distance is written beside the end of the beam, in the words 
 
   // nothing in front of the sensor: no number (the view from above writes none)
   marks.sync({ ...input, sensors: { ...sensors, ultrasonicCm: u.maxRangeCm } });
-  assert.deepEqual(shown(marks), ['beam', 'probes']);
+  assert.deepEqual(shown(marks), ['beam', 'probes/dots', 'probes/dots-behind']);
   marks.dispose();
 });
 
-test('Sensors: the distance is never written smaller than the view from above writes it', () => {
-  const match = matchOn(FIRE_RESCUE);
-  const { kit } = paperKit();
+/** A camera with a 35 degree lens that looks at `at` from `far` mm away, `tilt` degrees above the table and `round` degrees round it (0: from the lower edge of the mat). */
+function cameraOn(at: Vector3, far: number, tilt = 55, round = 0): PerspectiveCamera {
+  const camera = new PerspectiveCamera(35, 1, 5, 20000);
+  const flat = far * Math.cos(tilt * DEG);
+  camera.position.set(at.x + flat * Math.sin(round * DEG), at.y + far * Math.sin(tilt * DEG), at.z + flat * Math.cos(round * DEG));
+  camera.lookAt(at);
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+/**
+ * The number of a match in which the sensor sees something, and pictures of it. `take` is what
+ * the stage does when it paints: the hook of the number is called with the camera of the picture
+ * (a square picture `side` dots wide) - and with nothing else: the match stands still.
+ */
+function distanceOf(game: Game<unknown>, play?: Script) {
+  const match = matchOn(game, play);
+  if (play) match.played();
+  const { kit, written } = paperKit();
   const marks = createMarksModel(kit);
   const input = inputOf(match, SENSORS);
-  assert.ok((input.sensors as SensorSnapshot).ultrasonicCm < 100, 'something is in front of the robot at the start');
+  const sensors = input.sensors as SensorSnapshot;
+  const u = match.sim.robotConfig.ultrasonic;
+  assert.ok(sensors.ultrasonicCm < u.maxRangeCm - 1, `${game.id}: something is in front of the sensor`);
   marks.sync(input);
   const sprite = marks.root.getObjectByName('distance') as Sprite;
-  marks.root.updateMatrixWorld(true);
-  const onMat = sprite.scale.y;
-  const lettersOnMat = (onMat * 48) / 88;
-
-  /** a picture `height` dots high, taken with a 35 degree lens from `far` mm away */
-  const take = (height: number, far: number): void => {
-    const camera = new PerspectiveCamera(35, 1, 10, 10000);
-    camera.position.set(sprite.position.x, sprite.position.y + far * Math.sin(55 * DEG), sprite.position.z + far * Math.cos(55 * DEG));
-    camera.lookAt(sprite.position);
-    camera.updateMatrixWorld(true);
-    const renderer = { getSize: (target: { x: number; y: number }) => Object.assign(target, { x: height, y: height }) } as unknown as WebGLRenderer;
+  const pose = match.sim.world.robot.pose;
+  const reading = beamOf(match.sim, sensors);
+  // where the beam ends at its right-hand edge, at the height the number has; and the direction to the robot's right
+  const edge = localToWorld(pose, u.forward + reading.range, reading.range * Math.tan(reading.half));
+  const end = new Vector3(edge.x, sprite.position.y, edge.y);
+  const right = new Vector3(Math.cos(pose.heading), 0, Math.sin(pose.heading));
+  const take = (camera: PerspectiveCamera, side: number): void => {
+    const renderer = { getSize: (target: { x: number; y: number }) => Object.assign(target, { x: side, y: side }) } as unknown as WebGLRenderer;
     sprite.onBeforeRender(renderer, null as never, camera, null as never, sprite.material, null as never);
   };
-  /** how high the letters come out in that picture, in dots */
-  const onScreen = (height: number, far: number): number => (((sprite.scale.y * 48) / 88) * (height / 2)) / Math.tan((35 * DEG) / 2) / far;
+  /** how many dots of a picture `side` dots high a millimetre is, `far` mm from a 35 degree lens */
+  const dotsPerMm = (side: number, far: number): number => side / 2 / Math.tan((35 * DEG) / 2) / far;
+  /** how high the letters are on the stage now (mm): 48 of the 88 dots of their picture */
+  const letters = (): number => (sprite.scale.y * 48) / 88;
+  /** how far to the right of the end of the beam the middle of the number is (mm) */
+  const aside = (): number => sprite.position.clone().sub(end).dot(right);
+  /** where a point of the stage is in a picture `side` dots wide (dots from its left and from its top) */
+  const inPicture = (camera: PerspectiveCamera, point: Vector3, side: number): Vec2 => {
+    const p = point.clone().project(camera);
+    return { x: ((p.x + 1) / 2) * side, y: ((1 - p.y) / 2) * side };
+  };
+  return { match, marks, input, sprite, end, right, written, take, dotsPerMm, letters, aside, inPicture };
+}
 
-  // a large picture from close by: the number is as large as it is on the mat
-  take(1200, 900);
-  close(sprite.scale.y, onMat, 1e-9, 'large enough as it is');
-  assert.ok(onScreen(1200, 900) > 12);
+test('Sensors: the distance is written on one plate that lies behind all of its letters - no letter has a halo of its own', () => {
+  const match = matchOn(FIRE_RESCUE);
+  const { kit, written, painted } = paperKit();
+  const marks = createMarksModel(kit);
+  const input = inputOf(match, SENSORS);
+  const sensors = input.sensors as SensorSnapshot;
+  // (the widest number there is, too: the sensor reads up to 300 cm)
+  for (const cm of [7, 12, 299]) {
+    written.length = 0;
+    painted.length = 0;
+    marks.sync({ ...input, sensors: { ...sensors, ultrasonicCm: cm } });
+    assert.deepEqual(written.map((w) => w.text), [`${cm} cm`]);
+    const letters = painted.findIndex((p) => p.call === 'fillText');
+    assert.equal(painted.some((p) => p.call === 'strokeText'), false, `${cm} cm: no outline round each letter (two of them leave a notch where they meet)`);
+    // the last shape that was filled before the letters: every point of its outline
+    const filled = painted.slice(0, letters).map((p) => p.call).lastIndexOf('fill');
+    assert.ok(filled >= 0, `${cm} cm: something is filled before the letters are written`);
+    const begun = painted.slice(0, filled).map((p) => p.call).lastIndexOf('beginPath');
+    const outline = painted.slice(begun, filled).filter((p) => p.call === 'moveTo' || p.call === 'lineTo' || p.call === 'arcTo');
+    assert.ok(outline.length >= 4 && painted.slice(begun, filled).some((p) => p.call === 'closePath'), `${cm} cm: a closed shape`);
+    assert.ok(painted.slice(begun, filled).some((p) => p.call === 'arcTo'), `${cm} cm: with round corners`);
+    assert.equal(painted[filled].fillStyle, 'rgba(255, 255, 255, 0.95)', `${cm} cm: in the white the view from above puts round its letters`);
+    assert.equal(painted[letters].fillStyle, '#075985', `${cm} cm: the letters in the blue of the view from above`);
+    const xs = outline.map((p) => p.args[0] as number);
+    const ys = outline.map((p) => p.args[1] as number);
+    // the letters: centred on where they are written, 0.6 of their height wide each (the paper kit), 48 dots high
+    const { text, x, y } = written[0];
+    const half = (text.length * 0.6 * 48) / 2;
+    assert.ok(Math.min(...xs) <= x - half - 8 && Math.max(...xs) >= x + half + 8, `${cm} cm: the plate goes on beyond the first and the last letter (${Math.min(...xs)} .. ${Math.max(...xs)} round ${x - half} .. ${x + half})`);
+    assert.ok(Math.min(...ys) <= y - 24 && Math.max(...ys) >= y + 24, `${cm} cm: and is higher than the letters (${Math.min(...ys)} .. ${Math.max(...ys)} round ${y})`);
+    // all of the plate is in its picture of 256 x 88 dots, with a little to spare (the edge of a picture is a hard cut)
+    assert.ok(Math.min(...xs) >= 2 && Math.max(...xs) <= 254 && Math.min(...ys) >= 2 && Math.max(...ys) <= 86, `${cm} cm: the plate is inside its picture`);
+  }
+  marks.dispose();
+});
+
+test('Sensors: the distance is never written smaller than the view from above writes it, and never larger than a label is', () => {
+  const { marks, sprite, end, take, dotsPerMm, letters } = distanceOf(FIRE_RESCUE);
+  const onMat = sprite.scale.y;
+  const lettersOnMat = letters();
+
+  // a stage of the usual size, the viewer two steps away: the number is as large as it is on the mat
+  take(cameraOn(end, 1800), 600);
+  close(sprite.scale.y, onMat, 1e-9, 'well to read as it is');
+  assert.ok(letters() * dotsPerMm(600, 1800) > 12 && letters() * dotsPerMm(600, 1800) < 22);
+
   // a small stage that shows the whole field: the number is made larger, to 12 dots
-  take(400, 2600);
-  assert.ok(lettersOnMat * (200 / Math.tan((35 * DEG) / 2) / 2600) < 12, 'on the mat it would be too small to read');
-  close(onScreen(400, 2600), 12, 0.1, 'it is written 12 dots high');
+  take(cameraOn(end, 2600), 400);
+  assert.ok(lettersOnMat * dotsPerMm(400, 2600) < 12, 'on the mat it would be too small to read');
+  close(letters() * dotsPerMm(400, 2600), 12, 0.1, 'it is written 12 dots high');
   close(sprite.scale.x / sprite.scale.y, 256 / 88, 1e-6, 'the picture is not squeezed');
-  // and where it grew, it keeps further away from the beam it is written beside
-  const before = sprite.position.clone();
-  marks.sync(input);
-  assert.ok(sprite.position.distanceTo(before) > 10, 'the larger number moved away from the end of the beam');
-  // back to a large picture: back to its size on the mat
-  take(1200, 900);
+  // ... but never more than six times its size on the mat, however far away the viewer goes
+  take(cameraOn(end, 19000), 300);
+  close(sprite.scale.y, 6 * onMat, 1e-6, 'six times at most');
+
+  // the viewer comes close (a hand's width from the end of the beam, low over the table): on the
+  // mat the letters would be a sixth of the picture high - they are written 22 dots high
+  for (const far of [300, 120]) {
+    take(cameraOn(end, far, 16), 772);
+    assert.ok(lettersOnMat * dotsPerMm(772, far) > 120, `from ${far} mm the letters would be huge`);
+    close(letters() * dotsPerMm(772, far), 22, 0.2, `from ${far} mm it is written 22 dots high`);
+    assert.ok(sprite.scale.y < onMat, 'smaller than on the mat');
+    close(sprite.scale.x / sprite.scale.y, 256 / 88, 1e-6, 'the picture is not squeezed');
+  }
+
+  // back to where it is well to read: back to its size on the mat
+  take(cameraOn(end, 1800), 600);
   close(sprite.scale.y, onMat, 1e-9, 'as on the mat again');
+  marks.dispose();
+});
+
+test('Sensors: the distance is put beside the end of the beam again in the very picture its size changes in', () => {
+  const { marks, input, sprite, end, right, take, aside } = distanceOf(FIRE_RESCUE);
+  const onMat = sprite.scale.y;
+  const clear = aside();
+  assert.ok(clear > 30 && clear < 120, `as large as on the mat, it is a few centimetres beside the end of the beam (${clear})`);
+
+  // the viewer goes away and the match stands still (no sync): the number grows, and keeps that much further from the beam
+  const before = sprite.position.clone();
+  take(cameraOn(end, 2600), 400);
+  const grown = sprite.scale.y / onMat;
+  assert.ok(grown > 1.5, `the number grew (${grown})`);
+  assert.ok(sprite.position.distanceTo(before) > 10, 'the larger number moved away from the end of the beam in that very picture');
+  close(aside(), clear * grown, 1e-6, 'as many times further from the beam as it is larger');
+  assert.ok(sprite.position.clone().sub(end).cross(right).length() < 1e-6, 'straight to the robot\'s right of where the beam ends');
+  // (the stage draws with the matrix of the number: it is the new place that is drawn)
+  close(sprite.matrixWorld.elements[12], sprite.position.x, 1e-9, 'the picture is taken with the new place');
+  close(sprite.matrixWorld.elements[14], sprite.position.z, 1e-9, 'the picture is taken with the new place');
+  // the next tick of the match finds it where it belongs
+  const there = sprite.position.clone();
+  marks.sync(input);
+  assert.ok(sprite.position.distanceTo(there) < 1e-9, 'the next sync has nothing to put right');
+
+  // the viewer comes close: the number is smaller than on the mat, and nearer to the beam
+  take(cameraOn(end, 300, 16), 772);
+  const shrunk = sprite.scale.y / onMat;
+  assert.ok(shrunk < 0.5, `the number shrank (${shrunk})`);
+  close(aside(), clear * shrunk, 1e-6, 'as many times nearer to the beam as it is smaller');
+  marks.dispose();
+});
+
+test('Sensors: on a field with walls the distance stays on the stage when it grows, without waiting for the match to go on', () => {
+  // Fire Chief, out of the START cell and turned to the right: the beam ends at the wall along the right edge of the mat
+  const { match, marks, input, sprite, end, take } = distanceOf(FIRE_CHIEF, function* (io) {
+    yield* drive(io, 330);
+    yield* turn(io, 90);
+    yield* drive(io, 300);
+  });
+  const mat = match.sim.game.mat;
+  const onStage = (what: string): void => {
+    assert.ok(sprite.position.x + sprite.scale.x / 2 <= mat.width + STAGE_MARGIN + 1e-6, `${what}: all of the number is on the stage (its right end is at ${sprite.position.x + sprite.scale.x / 2})`);
+    assert.ok(sprite.position.z <= mat.height + STAGE_MARGIN + 1e-6, `${what}: its middle is on the stage (${sprite.position.z})`);
+  };
+  assert.ok(end.x > mat.width - 60, 'the beam ends at the right edge of the field');
+  onStage('as large as on the mat');
+  close(sprite.position.x + sprite.scale.x / 2, mat.width + STAGE_MARGIN, 1e-6, 'it is held at the edge of the stage');
+  const before = sprite.position.x;
+  take(cameraOn(new Vector3(mat.width / 2, 0, mat.height / 2), 4200), 360);
+  assert.ok(sprite.scale.x > 1.5 * 256 * ((11 * (mat.width + 2 * STAGE_MARGIN)) / 460 / 48), 'the number grew');
+  onStage('grown, in the picture it grew in');
+  assert.ok(sprite.position.x < before - 20, 'it moved in from the edge by what it grew');
+  const there = sprite.position.clone();
+  marks.sync(input);
+  assert.ok(sprite.position.distanceTo(there) < 1e-9, 'the next sync has nothing to put right');
+  marks.dispose();
+});
+
+test('Sensors: a distance that would be cut off by the edge of the picture is brought into it, and slides along the edge without a jump', () => {
+  const { marks, sprite, end, right, written, take, dotsPerMm, aside, inPicture } = distanceOf(FIRE_RESCUE);
+  const side = 772;
+  const far = 500;
+  /** the camera of the 'close' way of looking, aimed `off` mm to the robot's right of where the beam ends */
+  const aimed = (off: number): PerspectiveCamera => cameraOn(end.clone().addScaledVector(right, off), far, 16);
+  /** half the width of the letters in the picture (dots): the paper kit writes a letter 0.6 of its height wide */
+  const halfLetters = (): number => ((written[0].text.length * 0.6 * 48) / 2 / 88) * sprite.scale.y * dotsPerMm(side, far);
+
+  // the end of the beam in the middle of the picture: the number stands beside it, untouched
+  take(aimed(0), side);
+  const beside = aside();
+  assert.ok(sprite.position.clone().sub(end).cross(right).length() < 1e-6, 'in the picture as it is: straight to the right of where the beam ends');
+
+  // the viewer looks further and further to the left and to the right: the end of the beam leaves the picture, the number does not
+  let last: Vec2 | null = null;
+  let lastEnd: Vec2 | null = null;
+  let held = 0;
+  for (let off = -700; off <= 700; off += 10) {
+    const camera = aimed(off);
+    take(camera, side);
+    const at = inPicture(camera, sprite.position, side);
+    const endAt = inPicture(camera, end, side);
+    const half = halfLetters();
+    assert.ok(at.x - half >= 3 && at.x + half <= side - 3, `aimed ${off} mm aside: all letters are in the picture (${at.x - half} .. ${at.x + half})`);
+    assert.ok(at.y >= 12 && at.y <= side - 12, `aimed ${off} mm aside: not cut off above or below (${at.y})`);
+    const out = endAt.x < 0 || endAt.x > side;
+    if (out) held++;
+    else if (Math.abs(off) < 100) close(aside(), beside, 1e-6, `aimed ${off} mm aside: the number is in the picture as it is and stays beside the beam`);
+    // (the number is as far from the viewer as it would be beside the beam: it is moved across the picture, never towards the viewer)
+    const depthOf = (point: Vector3): number => point.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    close(depthOf(sprite.position), depthOf(end.clone().addScaledVector(right, aside() > 0 && !out ? aside() : (sprite.scale.y / 88) * 48 * (24 / 11))), 1e-6, `aimed ${off} mm aside: moved across the picture only`);
+    if (last && lastEnd) {
+      const moved = Math.hypot(at.x - last.x, at.y - last.y);
+      const endMoved = Math.hypot(endAt.x - lastEnd.x, endAt.y - lastEnd.y);
+      assert.ok(moved <= endMoved + 2, `aimed ${off} mm aside: the number moved ${moved} dots while the end of the beam moved ${endMoved}`);
+    }
+    last = at;
+    lastEnd = endAt;
+  }
+  assert.ok(held > 40, `the end of the beam was outside the picture in ${held} of the pictures`);
+
+  // the viewer looks higher and lower: the end of the beam leaves the picture below and above, the number does not
+  let heldBelow = 0;
+  let heldAbove = 0;
+  last = null;
+  lastEnd = null;
+  for (let off = -500; off <= 500; off += 10) {
+    const camera = cameraOn(end.clone().setY(end.y + off), far, 16);
+    take(camera, side);
+    const at = inPicture(camera, sprite.position, side);
+    const endAt = inPicture(camera, end, side);
+    // half the height of the plate in the picture (dots): the plate is 1.25 letter heights high, and the number is as far from the viewer as it is
+    const away = -sprite.position.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const half = ((1.25 * 48) / 2 / 88) * sprite.scale.y * dotsPerMm(side, away);
+    assert.ok(at.y - half >= 3 && at.y + half <= side - 3, `aimed ${off} mm higher: all of the plate is in the picture (${at.y - half} .. ${at.y + half})`);
+    if (endAt.y > side) heldBelow++;
+    if (endAt.y < 0) heldAbove++;
+    if (last && lastEnd) {
+      const moved = Math.hypot(at.x - last.x, at.y - last.y);
+      const endMoved = Math.hypot(endAt.x - lastEnd.x, endAt.y - lastEnd.y);
+      assert.ok(moved <= endMoved + 2, `aimed ${off} mm higher: the number moved ${moved} dots while the end of the beam moved ${endMoved}`);
+    }
+    last = at;
+    lastEnd = endAt;
+  }
+  assert.ok(heldBelow > 10 && heldAbove > 10, `the end of the beam was below the picture in ${heldBelow} of the pictures and above it in ${heldAbove}`);
+  marks.dispose();
+});
+
+test('Sensors: the distance keeps out of a strip of the picture that buttons lie on, as it keeps out of the edge', () => {
+  const { marks, input, sprite, end, right, written, take, dotsPerMm, inPicture } = distanceOf(FIRE_RESCUE);
+  const side = 772;
+  const far = 500;
+  const aimed = (off: number): PerspectiveCamera => cameraOn(end.clone().addScaledVector(right, off), far, 16);
+  /** half the width of the plate in the picture (dots): the letters (0.6 of their height wide each, the paper kit) and 0.3 of a letter height beyond them at each end */
+  const halfPlate = (): number => (((written[0].text.length * 0.6 + 0.6) * 48) / 2 / 88) * sprite.scale.y * dotsPerMm(side, far);
+  /** the left and the right end of the plate in a picture aimed `off` mm to the robot's right of where the beam ends */
+  const ends = (off: number): [left: number, right: number] => {
+    const camera = aimed(off);
+    take(camera, side);
+    const at = inPicture(camera, sprite.position, side);
+    return [at.x - halfPlate(), at.x + halfPlate()];
+  };
+
+  // no strip: a number whose beam ends beyond the right (left) edge of the picture is held a few dots inside that edge
+  close(ends(-700)[1], side - 4, 0.5, 'held 4 dots inside the right edge');
+  close(ends(700)[0], 4, 0.5, 'held 4 dots inside the left edge');
+
+  // the camera buttons lie on the 30 dots at the right edge: the number is held left of them, and nothing changes at the left edge
+  marks.sync({ ...input, covered: { right: 30 } });
+  for (let off = -700; off <= 700; off += 50) {
+    const [from, to] = ends(off);
+    assert.ok(to <= side - 34 + 0.5, `aimed ${off} mm aside: the number ends before the buttons (${to})`);
+    assert.ok(from >= 4 - 0.5, `aimed ${off} mm aside: and begins in the picture (${from})`);
+  }
+  close(ends(-700)[1], side - 34, 0.5, 'held 4 dots before the strip');
+  close(ends(700)[0], 4, 0.5, 'the left edge is as it was');
+
+  // a strip at every edge: the number is in what is left of the picture
+  marks.sync({ ...input, covered: { left: 50, right: 30, top: 60, bottom: 40 } });
+  close(ends(700)[0], 54, 0.5, 'held 4 dots after a strip at the left');
+  for (const off of [-500, 500]) {
+    const camera = cameraOn(end.clone().setY(end.y + off), far, 16);
+    take(camera, side);
+    const at = inPicture(camera, sprite.position, side);
+    const away = -sprite.position.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const half = ((1.25 * 48) / 2 / 88) * sprite.scale.y * dotsPerMm(side, away);
+    assert.ok(at.y - half >= 64 - 0.5 && at.y + half <= side - 44 + 0.5, `aimed ${off} mm higher: between the strips above and below (${at.y - half} .. ${at.y + half})`);
+  }
+
+  // the strip is gone again (left out): the whole picture is the number's again
+  marks.sync(input);
+  close(ends(-700)[1], side - 4, 0.5, 'without a strip: at the edge again');
+  marks.dispose();
+});
+
+test('Sensors: a distance whose beam ends behind the viewer is not in the picture - it does not stay where the picture before left it', () => {
+  const { marks, sprite, end, right, take, inPicture } = distanceOf(FIRE_RESCUE);
+  const side = 772;
+  /** is the number seen in a picture of this viewer: drawn at all, in front of the viewer, its middle in the picture */
+  const seen = (camera: PerspectiveCamera): boolean => {
+    const away = -sprite.position.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const at = inPicture(camera, sprite.position, side);
+    return sprite.material.opacity > 0 && away > camera.near && at.x > 0 && at.x < side && at.y > 0 && at.y < side;
+  };
+
+  // a viewer who looks 700 mm to the right of where the beam ends: the number is brought into the picture, far from the end of the beam
+  const aside = cameraOn(end.clone().addScaledVector(right, 700), 500, 16);
+  take(aside, side);
+  assert.ok(seen(aside), 'the beam ends in front of this viewer: its number is in the picture');
+  const left = sprite.position.clone();
+  assert.ok(left.distanceTo(end) > 300, `the number was moved ${left.distanceTo(end)} mm from where the beam ends`);
+
+  // the next viewer stands half way between that place and the end of the beam and looks at the place: the beam ends behind this viewer
+  const between = new PerspectiveCamera(35, 1, 5, 20000);
+  between.position.copy(end).lerp(left, 0.5);
+  between.lookAt(left);
+  between.updateMatrixWorld(true);
+  assert.ok(end.clone().applyMatrix4(between.matrixWorldInverse).z > 0, 'the end of the beam is behind this viewer');
+  take(between, side);
+  assert.ok(!seen(between), 'no number in this picture: not where the picture before left it, in the middle of this one');
+
+  // back to the first viewer: the number is in the picture again, where it was
+  take(aside, side);
+  assert.ok(seen(aside), 'in the picture again');
+  assert.ok(sprite.position.distanceTo(left) < 1e-6, 'where it was');
+  assert.equal(sprite.material.opacity, 1, 'and as plain as it was');
   marks.dispose();
 });
 
@@ -1412,7 +2044,7 @@ test('a match that runs with everything switched on makes nothing after its firs
   match.ticks(3);
   trail.add(pose.x, pose.y);
   marks.sync(inputOf(match, ALL, { trail }));
-  assert.deepEqual(shown(marks), ['beam', 'colour-sight/colour', 'colour-sight/colour-behind', 'colour-sight/edge', 'colour-sight/edge-behind', 'distance', 'fan-air', 'path', 'probes', 'zone-names', 'zones']);
+  assert.deepEqual(shown(marks), ['beam', 'beam/end', 'colour-sight/colour', 'colour-sight/colour-behind', 'colour-sight/edge', 'colour-sight/edge-behind', 'distance', 'fan-air', 'path', 'probes/dots', 'probes/dots-behind', 'zone-names', 'zones']);
   const parts = marks.root.children.slice();
   const before = made();
   let pictureCount = 0;

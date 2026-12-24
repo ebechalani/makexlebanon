@@ -57,6 +57,7 @@ import {
   startOf,
   turned,
   viewOf,
+  type Covered,
   zoomed,
   ZOOM_STEP,
   type CameraMode,
@@ -132,8 +133,9 @@ const SLOW_FRAMES = 40;
 const FRAME_GAP_MS = 250;
 /** The mat picture until the real one has loaded: the drawn mat, this many pixels wide. */
 const DRAWN_MAT_PIXELS = 1024;
-/** The strip of the stage the camera buttons lie on (pixels from its right edge): the whole-mat camera keeps the mat out of it. */
+/** The strip of the stage the camera buttons lie on (pixels from its right edge): the whole-mat camera keeps the mat out of it, and the distance the sensor reads is not written under it. */
 const BUTTON_STRIP = 30;
+const COVERED: Covered = { right: BUTTON_STRIP };
 
 export class World3D {
   /** where the camera stands (read by the button that changes it) */
@@ -374,7 +376,7 @@ export class World3D {
       width: this.width,
       height: this.height,
       robotConfig: sim.robotConfig,
-      covered: { right: BUTTON_STRIP },
+      covered: COVERED,
       tall: this.tall,
       load: this.load,
     });
@@ -411,6 +413,7 @@ export class World3D {
         placing: input.placing,
         ghost: input.ghost,
         sensors: input.options.sensors ? sim.readSensors() : null,
+        covered: COVERED,
       });
     }
 

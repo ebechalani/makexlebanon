@@ -45,16 +45,27 @@
  * moves what has moved.
  *
  * TALL WALLS. A wall taller than 100 mm (the maze of Fire Chief: 150 mm) hides the field behind
- * it. seeOverWalls(eye) turns such a wall into a see-through pane - its foot and its top edge stay
- * solid, so that one still sees where it stands and how high it is - whenever it hides more than a
- * hand's breadth of the mat from where the camera is. It still casts its shadow.
+ * it. seeOverWalls(eye) gives such a wall one of three looks, by where the camera is:
+ *
+ *   a wall    all of wood - as long as it hides no more than a hand's breadth of the mat;
+ *   a pane    its foot stays a line of wood on the mat and its top edge a thin line, so that one
+ *             still sees where it stands and how high it is; between the two, its face is no more
+ *             than a breath of its colour, and the mat behind it keeps its own colours;
+ *   a frame   the two lines and no face at all - when the eye is very near to it (its face would
+ *             lie over much of the picture), and when it stands in front of the robot (where the
+ *             robot is, sync() has read): the robot and the floor round it are always seen in
+ *             their true colours.
+ *
+ * The thin line of the top fades out where it comes near to the eye: a hand's breadth in front of
+ * the lens the thinnest line is a bar across the picture. In all three looks a wall casts its
+ * whole shadow.
  *
  * Buildable under Node: nothing here touches window, document or a canvas; everything that needs
  * one goes through the kit.
  */
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, RepeatWrapping, ShapeUtils, Vector2, type Material, type Texture } from 'three';
-import type { Body, FixedWall, RefereeProp } from '../../core/types';
-import { parseHex, rgbCss, shade } from '../format';
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, RepeatWrapping, ShapeUtils, Vector2, type Material, type Texture } from 'three';
+import type { Body, FixedWall, RefereeProp, RobotConfig } from '../../core/types';
+import { inkOn, parseHex, rgbCss, shade } from '../format';
 import { SEE_THROUGH_FROM } from '../relief';
 import { bodyInk } from '../relief-list';
 import { CUBE_KIND, FIRE_KIND, FONT, drawBody, haloText } from '../render';
@@ -102,18 +113,56 @@ const FLAME_HEART = '#fbbf24';
 
 /** A prop thinner than this is a card: it has two faces and no top to write on. */
 const CARD_THICKNESS = 5;
-/** How see-through a pane (a tall wall the camera looks over) and the glass of a box on the robot are. */
-const PANE_OPACITY = 0.3;
-const GLASS_OPACITY = 0.34;
+/**
+ * How see-through the glass of a box on the robot is: a tint of its colour and no more. (A low
+ * camera sees it before the dark round the table: a third of orange on that is brown, and the box
+ * a block.)
+ */
+const GLASS_OPACITY = 0.2;
+/**
+ * How see-through the face of a pane (a tall wall the camera looks over) is: a breath of the
+ * wall's colour. Through two panes, one behind the other, a white mat is still white.
+ */
+const PANE_OPACITY = 0.1;
+/** What is left of the top edge of a pane: a line this high (mm). */
+const TOP_LINE = 3;
+/**
+ * That line fades out near the eye: nothing of it is left LINE_GONE mm from the eye, and all of
+ * it from LINE_WHOLE on. (The camera that stands close to the robot is as high as the walls of
+ * Fire Chief: without this, the line of a wall it passes would be a bar across the picture.)
+ */
+const LINE_GONE = 50;
+const LINE_WHOLE = 180;
 /**
  * A tall wall becomes a pane when it hides more than HIDES_FROM mm of the mat behind it, and a
- * wall again when it hides less than HIDES_UNTIL (two numbers, so that a camera that rests at the
- * limit does not make the wall flicker).
+ * wall again when it hides less than HIDES_UNTIL (two numbers, here and below, so that a camera
+ * that rests at a limit does not make the wall flicker).
  */
 const HIDES_FROM = 45;
 const HIDES_UNTIL = 30;
 /** "Behind the wall" is looked at this far from its face: is that still on the mat? */
 const BEHIND = 40;
+/**
+ * A tall wall is a frame - no face at all - while the eye is nearer to it than NEAR_FROM mm
+ * (NEAR_UNTIL to have its face again). An eye that is lower than its top cannot look over it, and
+ * sees all that is behind it through its face: for such an eye the limits are LOW_FROM and
+ * LOW_UNTIL.
+ */
+const NEAR_FROM = 250;
+const NEAR_UNTIL = 290;
+const LOW_FROM = 420;
+const LOW_UNTIL = 460;
+/**
+ * ... and while it stands in front of the robot: it hides some of the robot, or of the floor
+ * within ROOM_FROM mm of it (ROOM_UNTIL to have its face again).
+ */
+const ROOM_FROM = 15;
+const ROOM_UNTIL = 45;
+/**
+ * An eye that is no higher than the top of a wall cannot look over it: what that wall hides of the
+ * floor has no end. (For the arithmetic it ends this many times as far from the eye as the wall is.)
+ */
+const NO_END = 1e4;
 
 const DEG = Math.PI / 180;
 
@@ -750,8 +799,8 @@ function supportShape(w: number, l: number, h: number): BufferGeometry {
 }
 
 /**
- * A wall. A low one is one piece (slot 0). A tall one is three: slot 0 its foot, slot 1 the wall
- * itself - what becomes a pane -, slot 2 its top edge.
+ * A wall. A low one is one piece (slot 0). A tall one is three: slot 0 its foot, slot 1 its face -
+ * what a pane and a frame see through -, slot 2 the thin line of its top edge.
  */
 function wallShape(w: number, l: number, h: number, tall: boolean): BufferGeometry {
   const form = new Form();
@@ -764,7 +813,7 @@ function wallShape(w: number, l: number, h: number, tall: boolean): BufferGeomet
     block(form, { w, l, y0: 0, y1: h, corner, round, foot: Math.min(1, thick * 0.1), side: 0, top: 0, sideLay: side, topLay: top });
   } else {
     const foot = Math.min(4, h * 0.03);
-    const edge = Math.min(7, h * 0.05);
+    const edge = Math.min(TOP_LINE, h * 0.05);
     block(form, { w, l, y0: 0, y1: foot, corner, round: 0, foot: 0, side: 0, top: 0, sideLay: side, topLay: top });
     block(form, { w, l, y0: foot, y1: h - edge, corner, round: 0, foot: 0, side: 1, top: 1, sideLay: side, topLay: top, lids: 'none' });
     block(form, { w, l, y0: h - edge, y1: h, corner, round, foot: 0, side: 2, top: 2, sideLay: side, topLay: top });
@@ -776,6 +825,12 @@ function wallShape(w: number, l: number, h: number, tall: boolean): BufferGeomet
  * A glass box (what rides on top of the robot): slot 0 its frame - the four round corners and a
  * rail round the bottom and the top -, slot 1 the glass of its four sides, slot 2 its lid (glass
  * too, with its name on it).
+ *
+ * The frame has an inside as well as an outside, and the box has no floor: through the glass of
+ * the near sides one sees the far corners and rails, from every height - a cage of glass. (Glass
+ * with nothing behind it but the dark round the table looks like a block of its own colour.) The
+ * glass itself is seen from outside only, so that the far sides lay no second tint, and no name
+ * the wrong way round, over what is in the box.
  */
 function glassShape(w: number, l: number, h: number): BufferGeometry {
   const form = new Form();
@@ -786,11 +841,14 @@ function glassShape(w: number, l: number, h: number): BufferGeometry {
   // (each face is half a corner, the flat of the face, half a corner)
   const corners: Run[] = runs.flatMap((run) => [run.slice(0, CORNER_STEPS + 1), run.slice(CORNER_STEPS + 1)]);
   const flats: Run[] = runs.map((run) => [run[CORNER_STEPS], run[CORNER_STEPS + 1]]);
-  form.loft(0, runs, [{ inset: 0, y: 0, tilt: 0 }, { inset: 0, y: rail, tilt: 0 }], side);
-  form.loft(0, corners, [{ inset: 0, y: rail, tilt: 0 }, { inset: 0, y: h - rail, tilt: 0 }], side);
-  form.loft(0, runs, [{ inset: 0, y: h - rail, tilt: 0 }, { inset: 0, y: h, tilt: 0 }], side);
+  for (const facing of [1, -1] as const) {
+    form.loft(0, runs, [{ inset: 0, y: 0, tilt: 0 }, { inset: 0, y: rail, tilt: 0 }], side, facing);
+    form.loft(0, corners, [{ inset: 0, y: rail, tilt: 0 }, { inset: 0, y: h - rail, tilt: 0 }], side, facing);
+    form.loft(0, runs, [{ inset: 0, y: h - rail, tilt: 0 }, { inset: 0, y: h, tilt: 0 }], side, facing);
+  }
+  // the rim of the top, seen from above, and the rim of the bottom, seen from below
   form.loft(0, runs, [{ inset: 0, y: h, tilt: 1 }, { inset: rail, y: h, tilt: 1 }], side);
-  form.lid(0, runs, 0, 0, -1, side);
+  form.loft(0, runs, [{ inset: 0, y: 0, tilt: -1 }, { inset: rail, y: 0, tilt: -1 }], side);
   form.loft(1, flats, [{ inset: 0, y: rail, tilt: 0 }, { inset: 0, y: h - rail, tilt: 0 }], side);
   form.lid(2, runs, rail, h, 1, top);
   return form.geometry();
@@ -844,6 +902,9 @@ type AnyPool = Pool<BufferGeometry> | Pool<Material> | Pool<Texture>;
 /** What one thing took from the pools: given back when the thing goes. */
 type Taken = Array<{ pool: AnyPool; key: string }>;
 
+/** The three looks of a tall wall (see the head of this file). */
+type WallLook = 'wall' | 'pane' | 'frame';
+
 /** How a tall wall stands to the camera (see seeOverWalls). */
 interface Sight {
   /** the middle of the wall, and the direction across its thin side (length 1) */
@@ -851,17 +912,36 @@ interface Sight {
   z: number;
   nx: number;
   nz: number;
-  /** half its thickness, and its height */
+  /** half its thickness, half its length, and its height */
   half: number;
+  along: number;
   h: number;
   /** is there mat behind it, for someone who stands on its +n side - and on its -n side */
   matBehindFromPlus: boolean;
   matBehindFromMinus: boolean;
-  pane: boolean;
-  /** the wall in the picture, and its two looks: all of one material (one draw), or its middle of glass */
+  /** what the camera found the last time: the wall hides the mat, the eye is very near to it, it stands in front of the robot */
+  hides: boolean;
+  near: boolean;
+  inFront: boolean;
+  /** ... and the look that follows from the three */
+  look: WallLook;
+  /** the wall in the picture, and its three looks: all of one material (one draw), or foot, face and top line each of its own */
   mesh: Mesh;
   solidLook: Material;
   paneLook: Material[];
+  frameLook: Material[];
+}
+
+/**
+ * The fragment program of a line that fades out near the eye, made from the one three.js has for
+ * a standard material: before the colour is written, it is made see-through by how near to the
+ * eye the point is, and where nothing of it is left, nothing is written at all - no depth either,
+ * so that it cuts nothing out of what is behind it. (In that program vViewPosition is where the
+ * point is, seen from the eye.)
+ */
+export function fadingNearTheEye(fragmentProgram: string): string {
+  const fade = `diffuseColor.a *= smoothstep( ${LINE_GONE.toFixed(1)}, ${LINE_WHOLE.toFixed(1)}, length( vViewPosition ) );\n\tif ( diffuseColor.a < 0.02 ) discard;`;
+  return fragmentProgram.replace('#include <opaque_fragment>', `${fade}\n\t#include <opaque_fragment>`);
 }
 
 /** One thing of the field and its object in the picture. */
@@ -913,7 +993,7 @@ class Things implements ThingsModel {
   private readonly bodies = new Map<string, Entry>();
   private readonly walls = new Map<string, Entry>();
   private readonly props = new Map<string, Entry>();
-  /** the walls that can become panes */
+  /** the walls that can become panes and frames */
   private tall: Sight[] = [];
   /** the list of walls and the mat that `walls` was made from */
   private wallList: readonly FixedWall[] | null = null;
@@ -922,6 +1002,14 @@ class Things implements ThingsModel {
   /** where the camera was when it was last told (seeOverWalls): walls that appear later are looked at from there */
   private readonly eye: [number, number, number] = [0, 0, 0];
   private eyeKnown = false;
+  /** the robot at the last sync(): which one, and its pose; from them, the four corners in the picture (X, Z of each) of the box the robot fills on the floor */
+  private robotConfig: RobotConfig | null = null;
+  private poseX = Number.NaN;
+  private poseY = Number.NaN;
+  private poseHeading = Number.NaN;
+  private readonly robotBox = new Float64Array(8);
+  /** room for the arithmetic of standsInFront(): eight points in the frame of a wall */
+  private readonly outline = new Float64Array(16);
   private stamp = 0;
 
   constructor(
@@ -956,6 +1044,29 @@ class Things implements ThingsModel {
     }
     if (this.bodies.size !== bodies.length) changed = this.forget(this.bodies, stamp) || changed;
 
+    // ---- where the robot is: a tall wall that stands in front of it is seen through
+    const pose = world.robot.pose;
+    const config = sim.robotConfig;
+    const moved = config !== this.robotConfig || pose.x !== this.poseX || pose.y !== this.poseY || pose.heading !== this.poseHeading;
+    if (moved) {
+      this.robotConfig = config;
+      this.poseX = pose.x;
+      this.poseY = pose.y;
+      this.poseHeading = pose.heading;
+      // the box of the robot on the floor: from its rear to its front or to the tips of its claw, and as wide as its chassis or its wheels
+      const front = config.gripper.enabled ? Math.max(config.chassisFront, config.gripper.gripForward + config.gripper.fingerLength / 2) : config.chassisFront;
+      const side = Math.max(config.chassisWidth, config.trackWidth) / 2;
+      const sin = Math.sin(pose.heading);
+      const cos = Math.cos(pose.heading);
+      // (its corners in the picture, one after the other round it: placeAhead of ./space.ts, without making a point)
+      for (let corner = 0; corner < 4; corner++) {
+        const forward = corner < 2 ? front : -config.chassisRear;
+        const right = corner === 1 || corner === 2 ? side : -side;
+        this.robotBox[corner * 2] = pose.x + forward * sin + right * cos;
+        this.robotBox[corner * 2 + 1] = pose.y - forward * cos + right * sin;
+      }
+    }
+
     // ---- the walls: they never move, and the engine makes a new list when one goes
     const walls = world.walls ?? NO_WALLS;
     const mat = sim.game.mat;
@@ -981,11 +1092,12 @@ class Things implements ThingsModel {
       }
       if (this.walls.size !== walls.length) changed = this.forget(this.walls, stamp) || changed;
       if (this.eyeKnown) for (const sight of this.tall) this.lookOver(sight);
+    } else if (moved && this.eyeKnown) {
+      for (let i = 0; i < this.tall.length; i++) this.lookOver(this.tall[i]);
     }
 
     // ---- what the referee holds: the engine sets the list again at every tick, so it is read every time
     const props = world.props ?? NO_PROPS;
-    const pose = world.robot.pose;
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
       let entry = this.props.get(prop.id);
@@ -1036,6 +1148,7 @@ class Things implements ThingsModel {
     }
     this.tall = [];
     this.wallList = null;
+    this.robotConfig = null;
     this.geometries.clear();
     this.materials.clear();
     this.pictures.clear();
@@ -1123,6 +1236,26 @@ class Things implements ThingsModel {
     });
   }
 
+  /** A plain material in a colour that fades out near the eye (fadingNearTheEye): further away it is as firm as paint(). */
+  private fading(taken: Taken, colour: string, finish: Finish): Material {
+    const key = `fading|${colour}|${finish}`;
+    taken.push({ pool: this.materials, key });
+    return this.materials.take(key, () => {
+      const material = new MeshStandardMaterial({ color: colour, roughness: ROUGHNESS[finish], metalness: 0, transparent: true });
+      material.onBeforeCompile = (program) => {
+        program.fragmentShader = fadingNearTheEye(program.fragmentShader);
+      };
+      return material;
+    });
+  }
+
+  /** What is not seen and still throws its shadow: it writes no colour and no depth. (A material that is switched off would throw no shadow.) */
+  private unseen(taken: Taken): Material {
+    const key = 'unseen';
+    taken.push({ pool: this.materials, key });
+    return this.materials.take(key, () => new MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  }
+
   /**
    * A material that shows a picture, `wide` x `high` mm, drawn in millimetres by `draw`. Null
    * where the kit has no canvas: the caller then paints the surface plain. (The shapes lay a
@@ -1176,6 +1309,13 @@ class Things implements ThingsModel {
         ctx.translate(w / 2, l / 2);
         drawBody(ctx, { ...body, x: 0, y: 0, angle: 0 }, 0);
       }) ?? this.paint(taken, plain, finish);
+    /**
+     * The ink of a letter that is written on the colour of the thing itself (the letter plates of a
+     * drawing, the wall of a bucket): dark on a light colour, white on every other. The view from
+     * above writes the letter of a bucket in white, on the dark of its inside; white on the yellow
+     * bucket of Fire Rescue itself could not be read.
+     */
+    const ink = inkOn(parseHex(fill));
     /** the sides, with the letter on each face: `high` mm high, its middle `at` mm above the base */
     const lettered = (finish: Finish, high = Math.min(size, h) * 0.44, at = h / 2): Material => {
       if (!body.label) return this.paint(taken, fill, finish);
@@ -1204,7 +1344,7 @@ class Things implements ThingsModel {
             this.print(taken, `plate|${look}|${plate}`, plate, plate, 'plastic', (ctx) => {
               ctx.fillStyle = fill;
               ctx.fillRect(0, 0, plate, plate);
-              letter(ctx, body.label, plate / 2, plate / 2, plate * 0.82, '#ffffff');
+              letter(ctx, body.label, plate / 2, plate / 2, plate * 0.82, ink);
             }) ?? plain,
           ]
         : [plain];
@@ -1234,7 +1374,7 @@ class Things implements ThingsModel {
             ctx.fillStyle = fill;
             ctx.fillRect(0, 0, round, h);
             // (four times round it: on the faces that look up, down, left and right of its footprint)
-            for (let k = 0; k <= 4; k++) letter(ctx, body.label, (k / 4) * round, h * 0.47, size * 0.4, '#ffffff');
+            for (let k = 0; k <= 4; k++) letter(ctx, body.label, (k / 4) * round, h * 0.47, size * 0.4, ink);
           })
         : null;
       materials = [wall ?? this.paint(taken, fill, 'plastic'), top('wet')];
@@ -1273,8 +1413,27 @@ class Things implements ThingsModel {
     const solid = this.paint(taken, fill, 'wood');
     const entry = this.entry(`wall:${wall.id}`, taken, geometry, solid, { kind: '', w, l, h, fill, label: '', flags: 0, labelMm: -1 });
     if (tall) {
-      const pane = this.paint(taken, fill, 'wood', PANE_OPACITY);
-      entry.sight = { x: 0, z: 0, nx: 1, nz: 0, half: Math.min(w, l) / 2, h, matBehindFromPlus: false, matBehindFromMinus: false, pane: false, mesh: entry.object, solidLook: solid, paneLook: [solid, pane, solid] };
+      const face = this.paint(taken, fill, 'wood', PANE_OPACITY);
+      const line = this.fading(taken, fill, 'wood');
+      entry.sight = {
+        x: 0,
+        z: 0,
+        nx: 1,
+        nz: 0,
+        half: Math.min(w, l) / 2,
+        along: Math.max(w, l) / 2,
+        h,
+        matBehindFromPlus: false,
+        matBehindFromMinus: false,
+        hides: false,
+        near: false,
+        inFront: false,
+        look: 'wall',
+        mesh: entry.object,
+        solidLook: solid,
+        paneLook: [solid, face, line],
+        frameLook: [solid, this.unseen(taken), line],
+      };
     }
     return entry;
   }
@@ -1298,21 +1457,116 @@ class Things implements ThingsModel {
   }
 
   /**
-   * Is this wall a pane for the camera where it is now? A wall of height h hides, of the floor
-   * behind it, a strip that is h x (how far the camera is in front of it) / (how far the camera
-   * is above its top) deep. It becomes a pane when that strip is deeper than HIDES_FROM and lies
-   * on the mat.
+   * Which look has this wall for the camera where it is now?
+   *
+   * A wall of height h hides, of the floor behind it, a strip that is h x (how far the camera is
+   * in front of it) / (how far the camera is above its top) deep. It is a pane when that strip is
+   * deeper than HIDES_FROM and lies on the mat. It is a frame, without a face, when it stands in
+   * front of the robot, and when the eye is very near to it - whatever it hides: seen from a
+   * hand's breadth, a strip of wood fills the picture.
    */
   private lookOver(sight: Sight): void {
-    const side = (this.eye[0] - sight.x) * sight.nx + (this.eye[2] - sight.z) * sight.nz;
-    const matBehind = side > 0 ? sight.matBehindFromPlus : sight.matBehindFromMinus;
-    const away = Math.abs(side) - sight.half;
-    const above = this.eye[1] - sight.h;
-    const hidden = away <= 0 ? 0 : above <= 0 ? Number.POSITIVE_INFINITY : (sight.h * away) / above;
-    const pane = matBehind && hidden > (sight.pane ? HIDES_UNTIL : HIDES_FROM);
-    if (pane === sight.pane) return;
-    sight.pane = pane;
-    sight.mesh.material = pane ? sight.paneLook : sight.solidLook;
+    const eye = this.eye;
+    const side = (eye[0] - sight.x) * sight.nx + (eye[2] - sight.z) * sight.nz;
+    let look: WallLook = 'wall';
+    if (side > 0 ? sight.matBehindFromPlus : sight.matBehindFromMinus) {
+      // how far the eye is from the box of the wall: in front of its face, beside its ends, above its top
+      const away = Math.max(Math.abs(side) - sight.half, 0);
+      const beside = Math.max(Math.abs((eye[2] - sight.z) * sight.nx - (eye[0] - sight.x) * sight.nz) - sight.along, 0);
+      const above = eye[1] - sight.h;
+      const far = Math.hypot(away, beside, Math.max(above, 0));
+      sight.near = far < (above <= 0 ? (sight.near ? LOW_UNTIL : LOW_FROM) : sight.near ? NEAR_UNTIL : NEAR_FROM);
+      const hidden = away <= 0 ? 0 : above <= 0 ? Number.POSITIVE_INFINITY : (sight.h * away) / above;
+      sight.hides = hidden > (sight.hides ? HIDES_UNTIL : HIDES_FROM);
+      sight.inFront = this.standsInFront(sight, sight.inFront ? ROOM_UNTIL : ROOM_FROM);
+      look = sight.near || sight.inFront ? 'frame' : sight.hides ? 'pane' : 'wall';
+    } else {
+      sight.near = false;
+      sight.hides = false;
+      sight.inFront = false;
+    }
+    if (look === sight.look) return;
+    sight.look = look;
+    sight.mesh.material = look === 'wall' ? sight.solidLook : look === 'pane' ? sight.paneLook : sight.frameLook;
+  }
+
+  /**
+   * Does this wall stand in front of the robot: does it hide, from the eye, any of the box of the
+   * robot, or any of the floor within `room` mm of that box? (No robot yet: no.)
+   *
+   * What a wall hides of the floor is its own footprint, the same footprint drawn larger from the
+   * point under the eye - as far as the lines that pass over its top come down - and all that lies
+   * between the two. (What it hides higher up, of the robot itself, stands on that part of the
+   * floor: no more need be asked.) Turned round: the wall hides some of the robot when its
+   * footprint meets the box of the robot, the same box drawn towards the eye by as much, or what
+   * lies between the two. Two shapes without a hollow do not meet when, seen along one of their
+   * edges, they lie apart: that is what is asked here, edge by edge.
+   */
+  private standsInFront(sight: Sight, room: number): boolean {
+    if (!this.robotConfig) return false;
+    const eye = this.eye;
+    const reach = eye[1] > sight.h ? Math.min(eye[1] / (eye[1] - sight.h), NO_END) : NO_END;
+    // in the frame of the wall, from its middle - `a` along it, `b` across it: the eye, and the corners of the robot
+    const ea = (eye[2] - sight.z) * sight.nx - (eye[0] - sight.x) * sight.nz;
+    const eb = (eye[0] - sight.x) * sight.nx + (eye[2] - sight.z) * sight.nz;
+    const side = eb > sight.half ? 1 : eb < -sight.half ? -1 : 0;
+    const box = this.robotBox;
+    const outline = this.outline;
+    let before = Number.POSITIVE_INFINITY;
+    for (let corner = 0; corner < 4; corner++) {
+      const x = box[corner * 2] - sight.x;
+      const z = box[corner * 2 + 1] - sight.z;
+      outline[corner * 2] = z * sight.nx - x * sight.nz;
+      outline[corner * 2 + 1] = x * sight.nx + z * sight.nz;
+      before = Math.min(before, outline[corner * 2 + 1] * side);
+    }
+    // A wall the whole robot stands before hides none of it, however near to it the robot is: such
+    // a wall is behind the robot. (Half a millimetre is forgiven: a robot that pushes against it.)
+    if (side !== 0 && before >= sight.half - 0.5) return false;
+    // the directions to the right of the robot and ahead of it (length 1)
+    let ra = outline[2] - outline[0];
+    let rb = outline[3] - outline[1];
+    let fa = outline[0] - outline[6];
+    let fb = outline[1] - outline[7];
+    const wide = Math.hypot(ra, rb) || 1;
+    const long = Math.hypot(fa, fb) || 1;
+    ra /= wide;
+    rb /= wide;
+    fa /= long;
+    fb /= long;
+    // `room` round the box: every corner goes out along both of its edges; and the same corner drawn towards the eye
+    for (let corner = 0; corner < 4; corner++) {
+      const right = corner === 1 || corner === 2 ? room : -room;
+      const ahead = corner < 2 ? room : -room;
+      const a = outline[corner * 2] + right * ra + ahead * fa;
+      const b = outline[corner * 2 + 1] + right * rb + ahead * fb;
+      outline[corner * 2] = a;
+      outline[corner * 2 + 1] = b;
+      outline[8 + corner * 2] = ea + (a - ea) / reach;
+      outline[9 + corner * 2] = eb + (b - eb) / reach;
+    }
+    // seen along the wall and across it, along the robot and across it, and along each line from the eye to a corner
+    if (this.apart(sight, 1, 0) || this.apart(sight, 0, 1) || this.apart(sight, ra, rb) || this.apart(sight, fa, fb)) return false;
+    for (let corner = 0; corner < 4; corner++) {
+      if (this.apart(sight, eb - outline[corner * 2 + 1], outline[corner * 2] - ea)) return false;
+    }
+    return true;
+  }
+
+  /** Measured in the direction (a, b) of the frame of a wall: do the eight points of `outline` lie apart from the footprint of the wall? (A direction without a length parts nothing.) */
+  private apart(sight: Sight, a: number, b: number): boolean {
+    const length = Math.hypot(a, b);
+    if (length < 1e-9) return false;
+    const outline = this.outline;
+    let low = Number.POSITIVE_INFINITY;
+    let high = Number.NEGATIVE_INFINITY;
+    for (let k = 0; k < 16; k += 2) {
+      const at = outline[k] * a + outline[k + 1] * b;
+      if (at < low) low = at;
+      if (at > high) high = at;
+    }
+    const wall = sight.along * Math.abs(a) + sight.half * Math.abs(b);
+    return low > wall || high < -wall;
   }
 
   // ---------------------------------------------------------------------------------------------

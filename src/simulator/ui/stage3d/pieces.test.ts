@@ -29,19 +29,21 @@ import { createThingsModel } from './things-model';
 
 const NO_CANVAS: Kit = { picture: () => null, anisotropy: 1 };
 
-/** A kit without a canvas that gives pictures all the same, and writes down every text painted on them. */
-function writingKit(): { kit: Kit; texts: string[]; sizes: Array<[number, number]> } {
+/** A kit without a canvas that gives pictures all the same, and writes down every text painted on them - and, picture by picture, the ink of each text. */
+function writingKit(): { kit: Kit; texts: string[]; sizes: Array<[number, number]>; inks: Map<Texture, string[]> } {
   const texts: string[] = [];
   const sizes: Array<[number, number]> = [];
+  const inks = new Map<Texture, string[]>();
   const kit: Kit = {
     anisotropy: 4,
     picture(width, height, draw) {
       const kept: Record<string | symbol, unknown> = {};
+      const used: string[] = [];
       const ctx = new Proxy(kept, {
         get(target, key) {
           if (key in target) return target[key];
           if (key === 'measureText') return (text: string) => ({ width: text.length * 6 });
-          if (key === 'fillText') return (text: string) => void texts.push(text);
+          if (key === 'fillText') return (text: string) => void (texts.push(text), used.push(String(target.fillStyle)));
           return () => ({ addColorStop: () => undefined });
         },
         set(target, key, value) {
@@ -51,10 +53,12 @@ function writingKit(): { kit: Kit; texts: string[]; sizes: Array<[number, number
       });
       draw(ctx as unknown as CanvasRenderingContext2D);
       sizes.push([width, height]);
-      return new Texture();
+      const picture = new Texture();
+      inks.set(picture, used);
+      return picture;
     },
   };
-  return { kit, texts, sizes };
+  return { kit, texts, sizes, inks };
 }
 
 function matchOn(game: Game<unknown>): Simulation<unknown> {
@@ -321,6 +325,30 @@ test('the letter of a drawn element is printed on its plates when there is a can
   assert.equal([unlettered.material].flat().length, 1);
   assert.equal(unlettered.geometry.getAttribute('position').count, bucketPiece().geometry.getAttribute('position').count);
   bare.dispose();
+  disposePieces();
+});
+
+test('the letter on a plate is written in an ink that can be read on the colour of the element: dark on the yellow bucket, white on every other', () => {
+  const sim = matchOn(fireRescueGame as Game<unknown>);
+  const { kit, inks } = writingKit();
+  const model = createThingsModel(kit, DRAWINGS());
+  model.sync(sim);
+  /** the ink of the letter on the plates of an element */
+  const inkOf = (id: string): string => {
+    const plates = ([objectOf(model, `body:${id}`).material].flat() as MeshStandardMaterial[])[1]!;
+    const used = inks.get(plates.map as Texture) as string[];
+    assert.equal(used.length, 1, `${id}: one letter on a plate`);
+    return used[0]!;
+  };
+  const buckets = sim.world.bodies.filter((b) => b.kind === KIND_BUCKET);
+  const people = sim.world.bodies.filter((b) => b.kind === KIND_PERSON);
+  assert.deepEqual([buckets.map((b) => b.label).sort(), people.map((b) => b.label).sort()], [['B', 'G', 'R', 'Y'], ['B', 'G', 'R', 'Y']]);
+  // the yellow bucket is light (#ffe600): white on it is read at 1.3 to 1, the dark ink at 14 to 1
+  const yellow = buckets.find((b) => b.label === 'Y')!;
+  assert.equal(yellow.fill, '#ffe600');
+  assert.equal(inkOf(yellow.id), '#111827', 'the yellow bucket: dark');
+  for (const body of [...buckets.filter((b) => b !== yellow), ...people]) assert.equal(inkOf(body.id), '#ffffff', `${body.id} (${body.fill}): white`);
+  model.dispose();
   disposePieces();
 });
 

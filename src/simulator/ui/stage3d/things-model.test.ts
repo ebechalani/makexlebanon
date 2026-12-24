@@ -12,6 +12,9 @@
  *     another setup or another game replaces them and leaves nothing behind;
  *   - a wall taller than 100 mm becomes a see-through pane when the camera looks at it from where
  *     it hides the mat, and a wall again when it does not; a low wall never does;
+ *   - of a pane only two thin lines are of wood, its foot and its top, and its face is a breath of
+ *     its colour; a pane the eye is very near to, or that stands in front of the robot, has no
+ *     face at all - from wherever the camera looks, the robot is seen in its true colours;
  *   - dispose() leaves nothing: an empty root, and every geometry, material and picture that was
  *     ever made is disposed of once;
  *   - what a thing looks like is read from its kind and its flags, in the order of the view from
@@ -25,7 +28,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BufferGeometry, Material, Object3D, Texture, Vector3, type Mesh, type MeshStandardMaterial } from 'three';
+import { BufferGeometry, Material, Object3D, ShaderLib, Texture, Vector3, type Mesh, type MeshStandardMaterial } from 'three';
 import { createEngineSimulation } from '../../core/engine';
 import { worldToLocal, type OBB } from '../../core/geometry';
 import { drive, forever, makeBody, scripted, turn, type Script } from '../../core/test-helpers';
@@ -41,8 +44,8 @@ import { robotEnFeteGame } from '../../robot-en-fete/game';
 import { warehouseSortGame } from '../../warehouse-sort/game';
 import { SEE_THROUGH_FROM } from '../relief';
 import { CUBE_KIND, FIRE_KIND, flamePath, propBox } from '../render';
-import type { Kit, ThingsModel } from './contract';
-import { FLAME_CURVES, FLAME_START, PERSON_KIND, SUPPORT_KIND, createThingsModel } from './things-model';
+import type { Kit, Sim3D, ThingsModel } from './contract';
+import { FLAME_CURVES, FLAME_START, PERSON_KIND, SUPPORT_KIND, createThingsModel, fadingNearTheEye } from './things-model';
 
 // =============================================================================================
 // The eight fields
@@ -89,15 +92,16 @@ const NO_CANVAS: Kit = { picture: () => null, anisotropy: 1 };
 interface Drawn {
   width: number;
   height: number;
-  /** every text that was written on it */
+  /** every text that was written on it, and the ink of each */
   texts: string[];
+  inks: string[];
   picture: Texture;
 }
 
 /**
  * A kit that has no canvas either but gives pictures all the same: it lets the painter paint on
  * a context that keeps what is set on it, answers any call with nothing, and writes down the
- * texts. So the lettering can be looked at under Node.
+ * texts and the ink of each. So the lettering can be looked at under Node.
  */
 function writingKit(): { kit: Kit; drawn: Drawn[] } {
   const drawn: Drawn[] = [];
@@ -105,12 +109,13 @@ function writingKit(): { kit: Kit; drawn: Drawn[] } {
     anisotropy: 4,
     picture(width, height, draw) {
       const texts: string[] = [];
+      const inks: string[] = [];
       const kept: Record<string | symbol, unknown> = {};
       const ctx = new Proxy(kept, {
         get(target, key) {
           if (key in target) return target[key];
           if (key === 'measureText') return (text: string) => ({ width: text.length * 6 });
-          if (key === 'fillText') return (text: string) => void texts.push(text);
+          if (key === 'fillText') return (text: string) => void (texts.push(text), inks.push(String(target.fillStyle)));
           return () => ({ addColorStop: () => undefined });
         },
         set(target, key, value) {
@@ -120,7 +125,7 @@ function writingKit(): { kit: Kit; drawn: Drawn[] } {
       });
       draw(ctx as unknown as CanvasRenderingContext2D);
       const picture = new Texture();
-      drawn.push({ width, height, texts, picture });
+      drawn.push({ width, height, texts, inks, picture });
       return picture;
     },
   };
@@ -290,7 +295,39 @@ const trianglesOf = (model: ThingsModel): number => model.root.children.reduce((
 const lowSouthOf = (sim: Simulation<unknown>): [number, number, number] => [sim.game.mat.width / 2 + 77, 320, sim.game.mat.height + 600];
 const highAbove = (sim: Simulation<unknown>): [number, number, number] => [sim.game.mat.width / 2, 6000, sim.game.mat.height / 2];
 
-const isPane = (model: ThingsModel, wall: FixedWall): boolean => Array.isArray((objectOf(model, `wall:${wall.id}`) as Mesh).material);
+/**
+ * The three looks of a tall wall: all of one material (a wall), or its foot, its face and the line
+ * of its top each of its own - the face a breath of colour (a pane) or nothing one sees (a frame).
+ */
+type Look = 'wall' | 'pane' | 'frame';
+function lookOf(model: ThingsModel, wall: FixedWall): Look {
+  const material = (objectOf(model, `wall:${wall.id}`) as Mesh).material;
+  if (!Array.isArray(material)) return 'wall';
+  return material[1].colorWrite ? 'pane' : 'frame';
+}
+const isPane = (model: ThingsModel, wall: FixedWall): boolean => lookOf(model, wall) !== 'wall';
+
+/** From where to where above its base (mm) the part of a shape reaches that is painted with its k-th material. */
+function heightsOf(mesh: Mesh, k: number): [number, number] {
+  const index = mesh.geometry.getIndex();
+  const position = mesh.geometry.getAttribute('position');
+  const range: [number, number] = [Infinity, -Infinity];
+  for (const group of mesh.geometry.groups) {
+    if (group.materialIndex !== k || !index) continue;
+    for (let i = group.start; i < group.start + group.count; i++) {
+      const y = position.getY(index.getX(i));
+      range[0] = Math.min(range[0], y);
+      range[1] = Math.max(range[1], y);
+    }
+  }
+  return range;
+}
+
+/** Where a camera stands that looks at `at` from `distance` mm away, `round` degrees round it (0 = from the lower edge of the mat, 90 = from its right edge) and `tilt` degrees above the table. */
+function eyeRound(at: readonly [number, number, number], round: number, tilt: number, distance: number): [number, number, number] {
+  const flat = distance * Math.cos((tilt * Math.PI) / 180);
+  return [at[0] + flat * Math.sin((round * Math.PI) / 180), at[1] + distance * Math.sin((tilt * Math.PI) / 180), at[2] + flat * Math.cos((round * Math.PI) / 180)];
+}
 
 // =============================================================================================
 // One object per thing, inside its box
@@ -579,7 +616,7 @@ test('a tall wall is a see-through pane for a camera it hides the mat from, and 
   const model = createThingsModel(NO_CANVAS);
   model.sync(sim);
   const solid = (objectOf(model, `wall:${walls[0].id}`) as Mesh).material as Material;
-  for (const wall of walls) assert.equal(isPane(model, wall), false, 'no camera yet: walls');
+  for (const wall of walls) assert.equal(lookOf(model, wall), 'wall', 'no camera yet: walls');
   for (const wall of walls) assert.equal((objectOf(model, `wall:${wall.id}`) as Mesh).material, solid, 'all walls of one colour share one material');
 
   // the four walls round the field: the ones whose middle lies on an edge of the mat
@@ -596,6 +633,8 @@ test('a tall wall is a see-through pane for a camera it hides the mat from, and 
     return ahead ? wall.w > wall.l : wall.l > wall.w;
   };
   assert.ok(inner.some(acrossMat) && inner.some((w) => !acrossMat(w)));
+  // (the robot stands in the south, in front of all of them: none of them stands in front of it)
+  for (const wall of inner.filter(acrossMat)) assert.ok(wall.y < sim.world.robot.pose.y - 200);
 
   // ---- from low in the south, outside the field
   const eye = lowSouthOf(sim);
@@ -604,44 +643,68 @@ test('a tall wall is a see-through pane for a camera it hides the mat from, and 
   assert.equal(isPane(model, north), false, 'the far outer wall hides nothing of the mat');
   assert.equal(isPane(model, west), false, 'nor does an outer wall seen from inside');
   assert.equal(isPane(model, east), false);
-  for (const wall of inner.filter(acrossMat)) assert.equal(isPane(model, wall), true, `${wall.id} stands across the view`);
-  // a pane: its foot and its top edge stay of wood, its middle is glass that still throws its shadow
-  const pane = objectOf(model, `wall:${south.id}`) as Mesh;
+  for (const wall of inner.filter(acrossMat)) assert.equal(lookOf(model, wall), 'pane', `${wall.id} stands across the view`);
+
+  // ---- a pane: two lines of wood, its foot on the mat and its top, and between them a breath of its colour
+  const across = inner.find(acrossMat) as FixedWall;
+  const pane = objectOf(model, `wall:${across.id}`) as Mesh;
   const look = pane.material as Material[];
   assert.equal(look.length, 3);
   assert.equal(pane.geometry.groups.length, 3);
-  assert.deepEqual([look[0], look[2]], [solid, solid]);
-  assert.ok(look[1].transparent && look[1].opacity < 0.5 && !look[1].depthWrite, 'see-through, and it cuts nothing out of what is behind it');
+  assert.equal(look[0], solid, 'its foot is of the wood of the wall');
+  const [foot, face, top] = [heightsOf(pane, 0), heightsOf(pane, 1), heightsOf(pane, 2)];
+  assert.ok(foot[0] === 0 && foot[1] >= 2 && foot[1] <= 5, `its foot is a line on the mat: ${foot}`);
+  assert.ok(top[1] === across.h && top[1] - top[0] >= 2 && top[1] - top[0] <= 4, `its top is a line of a few millimetres, not a band: ${top}`);
+  assert.deepEqual(face, [foot[1], top[0]], 'and its face is all that is between them');
+  assert.ok(look[1].transparent && !look[1].depthWrite, 'the face is see-through, and it cuts nothing out of what is behind it');
+  assert.ok(look[1].opacity >= 0.08 && look[1].opacity <= 0.12, `a breath of colour: the white mat behind it stays white (${look[1].opacity})`);
   assert.equal(pane.castShadow, true);
+  assert.ok(look.every((m) => m.visible), 'every part of it throws its shadow');
   assertFits(sim, model, 'with panes');
+
+  // ---- the line of its top is of wood where it is far from the eye, and fades out near the eye
+  const line = look[2] as MeshStandardMaterial;
+  assert.notEqual(line, solid);
+  assert.ok(line.color.equals((solid as MeshStandardMaterial).color) && line.opacity === 1 && line.depthWrite, 'far from the eye it is as firm as the wall');
+  const program = { fragmentShader: ShaderLib.standard.fragmentShader };
+  line.onBeforeCompile(program as never, undefined as never);
+  assert.equal(program.fragmentShader, fadingNearTheEye(ShaderLib.standard.fragmentShader));
+  assert.notEqual(program.fragmentShader, ShaderLib.standard.fragmentShader, 'the program of three.js still has the place where the fading is written in');
+  const fade = /smoothstep\( ([\d.]+), ([\d.]+), length\( vViewPosition \) \);\s*if \( diffuseColor\.a < [\d.]+ \) discard;\s*#include <opaque_fragment>/.exec(program.fragmentShader);
+  assert.ok(fade, 'by how far the point is from the eye, before the colour is written; where nothing is left of it, nothing is written');
+  // (a line of 3 mm is 3 degrees high from 60 mm away: it must be gone before it is a bar, and whole before it is too far to matter)
+  assert.ok(Number(fade[1]) >= 30 && Number(fade[1]) <= 80 && Number(fade[2]) >= Number(fade[1]) + 60 && Number(fade[2]) <= 250, `gone at ${fade[1]} mm, whole at ${fade[2]} mm`);
+  assert.ok(line.transparent, 'so it is drawn with what is see-through');
 
   // ---- from the north the two outer walls change their parts
   model.seeOverWalls([eye[0], eye[1], -600]);
-  assert.equal(isPane(model, north), true);
-  assert.equal(isPane(model, south), false);
+  assert.equal(lookOf(model, north), 'pane');
+  assert.equal(lookOf(model, south), 'wall');
 
   // ---- from high above nothing is hidden: all walls
   model.seeOverWalls(highAbove(sim));
-  for (const wall of walls) assert.equal(isPane(model, wall), false, `${wall.id} from above`);
+  for (const wall of walls) assert.equal(lookOf(model, wall), 'wall', `${wall.id} from above`);
 
-  // ---- from below the top of the walls (a camera on the mat): what has mat behind it is a pane
+  // ---- from below the top of the walls (a camera on the mat): what has mat behind it is seen through
   model.seeOverWalls([mat.width / 2 + 77, 100, mat.height + 600]);
   assert.equal(isPane(model, south), true);
   assert.equal(isPane(model, north), false);
+  model.seeOverWalls([mat.width / 2 + 77, 100, -600]);
+  assert.equal(lookOf(model, north), 'frame', 'and from so low, it stands in front of the robot, far behind it as the robot is');
 
   // ---- a camera that rests at the limit does not make a wall flicker: 45 mm hidden to become a pane, 30 to be a wall again
-  const half = Math.min(south.w, south.l) / 2;
-  /** an eye from which the south wall hides `hidden` mm of the mat: as far in front of it as that, and as high above its top as the wall is high */
-  const hiding = (hidden: number): [number, number, number] => [mat.width / 2, 2 * south.h, south.y + half + hidden];
+  const half = Math.min(north.w, north.l) / 2;
+  /** an eye from which the north wall hides `hidden` mm of the mat: 400 mm above its top (not near it), and as far in front of it as that asks for */
+  const hiding = (hidden: number): [number, number, number] => [mat.width / 2, north.h + 400, north.y - half - (hidden * 400) / north.h];
   model.seeOverWalls(highAbove(sim));
   model.seeOverWalls(hiding(40));
-  assert.equal(isPane(model, south), false, '40 mm from a wall: a wall');
+  assert.equal(lookOf(model, north), 'wall', '40 mm from a wall: a wall');
   model.seeOverWalls(hiding(50));
-  assert.equal(isPane(model, south), true, '50 mm: a pane');
+  assert.equal(lookOf(model, north), 'pane', '50 mm: a pane');
   model.seeOverWalls(hiding(40));
-  assert.equal(isPane(model, south), true, '40 mm from a pane: a pane');
+  assert.equal(lookOf(model, north), 'pane', '40 mm from a pane: a pane');
   model.seeOverWalls(hiding(25));
-  assert.equal(isPane(model, south), false, '25 mm: a wall again');
+  assert.equal(lookOf(model, north), 'wall', '25 mm: a wall again');
 
   // ---- it is called at every picture in which the camera moved: it makes nothing
   assert.deepEqual(
@@ -662,6 +725,306 @@ test('a tall wall is a see-through pane for a camera it hides the mat from, and 
   assert.equal(isPane(late, south), true, 'told before the first sync');
   assert.equal(isPane(late, north), false);
   late.dispose();
+  model.dispose();
+});
+
+test('a pane the eye is very near to has no face: of a wall next to the camera only its two lines are left', () => {
+  const sim = matchOn(FIRE_CHIEF);
+  const mat = sim.game.mat;
+  const walls = sim.world.walls ?? [];
+  const model = createThingsModel(NO_CANVAS);
+  model.sync(sim);
+  // a wall in the north of the maze, far from the robot: its middle, and the direction across it
+  const wall = walls.find((w) => w.id === 'wall:C1-C2') as FixedWall;
+  assert.ok(wall && wall.w > wall.l && wall.y < 400 && sim.world.robot.pose.y > 1200, 'a wall that runs east-west, and the robot far south of it');
+  const half = wall.l / 2;
+  /** an eye `away` mm in front of the face of the wall (south of it), `height` mm above the mat */
+  const from = (away: number, height: number): [number, number, number] => [wall.x, height, wall.y + half + away];
+
+  // ---- as high as the camera that stands close to the robot: just above the top of the wall
+  const high = wall.h + 4;
+  model.seeOverWalls(from(600, high));
+  assert.equal(lookOf(model, wall), 'pane', 'two cells away: a pane');
+  model.seeOverWalls(from(150, high));
+  assert.equal(lookOf(model, wall), 'frame', 'half a cell away: its face would lie over half of the picture');
+  // a frame: the foot and the line of the top as a pane has them, and a face that is not seen
+  const frame = objectOf(model, `wall:${wall.id}`) as Mesh;
+  const look = frame.material as Material[];
+  model.seeOverWalls(from(600, high));
+  const pane = (objectOf(model, `wall:${wall.id}`) as Mesh).material as Material[];
+  assert.deepEqual([look[0], look[2]], [pane[0], pane[2]]);
+  assert.ok(!look[1].colorWrite && !look[1].depthWrite, 'the face writes no colour, and it cuts nothing out of what is behind it');
+  assert.ok(frame.castShadow && look[1].visible, 'and still it throws the shadow of the wall (a material that is switched off would throw none)');
+  assertFits(sim, model, 'with a frame');
+
+  // ---- the limit: nearer than 250 mm to lose its face, further than 290 mm to have it again
+  for (const [away, look] of [[300, 'pane'], [260, 'pane'], [240, 'frame'], [270, 'frame'], [300, 'pane'], [270, 'pane'], [5, 'frame'], [0, 'frame'], [-half, 'frame']] as const) {
+    model.seeOverWalls(from(away, high));
+    assert.equal(lookOf(model, wall), look, `${away} mm in front of it`);
+  }
+  // (through the wall and out on its other side: the mat is behind it from there too)
+  model.seeOverWalls([wall.x, high, wall.y - half - 100]);
+  assert.equal(lookOf(model, wall), 'frame', 'on its other side');
+  // beside its end, the distance is counted from the end
+  model.seeOverWalls([wall.x + wall.w / 2 + 200, high, wall.y + half + 100]);
+  assert.equal(lookOf(model, wall), 'frame', '224 mm from its end');
+  model.seeOverWalls([wall.x + wall.w / 2 + 300, high, wall.y + half + 100]);
+  assert.equal(lookOf(model, wall), 'pane', '316 mm from its end');
+
+  // ---- an eye that is lower than its top cannot look over it: it loses its face from further away
+  model.seeOverWalls(from(600, 80));
+  assert.equal(lookOf(model, wall), 'pane');
+  for (const [away, look] of [[440, 'pane'], [400, 'frame'], [440, 'frame'], [480, 'pane'], [440, 'pane']] as const) {
+    model.seeOverWalls(from(away, 80));
+    assert.equal(lookOf(model, wall), look, `${away} mm in front of it, lower than its top`);
+  }
+
+  // ---- far above it, an eye is not near it, however little it stands to its side: the rule of what it hides holds
+  model.seeOverWalls(from(60, wall.h + 400));
+  assert.equal(lookOf(model, wall), 'wall', '400 mm above its top, it hides 22 mm of the mat');
+  model.seeOverWalls(from(200, wall.h + 400));
+  assert.equal(lookOf(model, wall), 'pane', 'and 75 mm from further to its side');
+  // ... but near above it, it is a frame also where it would hide little: seen from so near, a strip of wood fills the picture
+  model.seeOverWalls(from(20, wall.h + 100));
+  assert.equal(lookOf(model, wall), 'frame', '100 mm above its top, 20 mm in front of it');
+
+  // ---- an outer wall seen from inside the field has no mat behind it: it stays a wall, however near the eye is
+  const south = walls.find((w) => mat.height - w.y < 5) as FixedWall;
+  model.seeOverWalls([300, high, mat.height - 40]);
+  assert.equal(lookOf(model, south), 'wall');
+  model.seeOverWalls([300, high, mat.height + 40]);
+  assert.equal(lookOf(model, south), 'frame', 'and from outside, next to it, it is a frame');
+
+  // ---- nothing is made by all this
+  assert.deepEqual(
+    madeBy(() => {
+      for (let i = 0; i < 50; i++) model.seeOverWalls(from(i % 2 ? 150 : 600, high));
+    }),
+    NOTHING,
+  );
+  model.dispose();
+});
+
+test('a pane that stands in front of the robot has no face, wherever the camera is - and has it again when the robot has gone', () => {
+  const sim = matchOn(FIRE_CHIEF);
+  const mat = sim.game.mat;
+  const walls = sim.world.walls ?? [];
+  const pose = sim.world.robot.pose;
+  const south = walls.find((w) => mat.height - w.y < 5) as FixedWall;
+  const west = walls.find((w) => w.id === 'wall:B5-C5') as FixedWall;
+  const east = walls.find((w) => w.id === 'wall:C5-D5') as FixedWall;
+  assert.ok(west && east && west.x < pose.x && pose.x < east.x && Math.abs(west.y - pose.y) < 5, 'the robot starts between two walls, the outer wall behind it');
+  const model = createThingsModel(NO_CANVAS);
+  model.sync(sim);
+
+  // ---- far away and high: the camera that shows the whole mat, from the south, the west and the east
+  const far = (round: number): [number, number, number] => eyeRound([mat.width / 2, 0, mat.height / 2], round, 45, 3200);
+  model.seeOverWalls(far(0));
+  assert.equal(lookOf(model, south), 'frame', 'from the south the outer wall stands in front of the robot');
+  assert.deepEqual([lookOf(model, west), lookOf(model, east)], ['wall', 'wall'], 'the walls beside the robot do not: seen along their length they hide nothing');
+  model.seeOverWalls(far(-90));
+  assert.deepEqual([lookOf(model, west), lookOf(model, east)], ['frame', 'pane'], 'from the west, the wall on its west side does');
+  model.seeOverWalls(far(90));
+  assert.deepEqual([lookOf(model, west), lookOf(model, east)], ['pane', 'frame']);
+
+  // ---- the robot drives away to the north: at the next sync the walls it has left have their faces again
+  const still = far(-90);
+  model.seeOverWalls(still);
+  assert.equal(lookOf(model, west), 'frame');
+  pose.y -= 600;
+  assert.deepEqual(madeBy(() => model.sync(sim)), NOTHING);
+  assert.equal(lookOf(model, west), 'pane', 'the camera did not move, the robot did');
+  pose.y += 600;
+  model.sync(sim);
+  assert.equal(lookOf(model, west), 'frame');
+
+  // ---- a robot that rests at the limit does not make the wall flicker: 15 mm of floor round the robot to lose its face, 45 mm to have it again
+  // (an eye 600 mm in front of the wall and 600 mm above its top: of the floor behind the wall it hides a strip a quarter as deep as the eye is far from the far face)
+  const over: [number, number, number] = [west.x - west.w / 2 - 600, west.h + 600, west.y];
+  const hidden = ((600 + west.w) * west.h) / 600;
+  /** the robot behind the wall, facing up the mat, with `gap` mm of floor that is seen between what the wall hides and its side */
+  const standing = (gap: number): void => {
+    pose.x = west.x + west.w / 2 + hidden + gap + sim.robotConfig.chassisWidth / 2;
+    model.sync(sim);
+    model.seeOverWalls(over);
+  };
+  pose.heading = 0;
+  for (const [gap, look] of [[60, 'pane'], [30, 'pane'], [10, 'frame'], [30, 'frame'], [60, 'pane'], [30, 'pane']] as const) {
+    standing(gap);
+    assert.equal(lookOf(model, west), look, `${gap} mm of floor between what the wall hides and the robot`);
+  }
+
+  // ---- a wall the robot stands before is behind the robot: it keeps its face, however near to it the robot is
+  const east5: [number, number, number] = [west.x + west.w / 2 + 600, west.h + 600, west.y];
+  model.seeOverWalls(east5);
+  for (const gap of [200, 40, 5, 0]) {
+    pose.x = west.x + west.w / 2 + gap + sim.robotConfig.chassisWidth / 2;
+    model.sync(sim);
+    assert.equal(lookOf(model, west), 'pane', `seen from the east, the robot ${gap} mm east of the wall`);
+  }
+
+  // ---- the end of a wall hides a corner of a robot that stands round it: what is asked is the whole box of the robot
+  // (the robot stands north of the north end of the wall, across its line; the eye looks from the south-east, over that end)
+  pose.x = west.x - 40;
+  pose.y = west.y - west.l / 2 - 80;
+  model.sync(sim);
+  model.seeOverWalls([west.x + 260, 400, west.y + west.l / 2 + 300]);
+  assert.equal(lookOf(model, west), 'frame', 'the rear of the robot is behind the end of the wall');
+  pose.x = west.x + 100;
+  model.sync(sim);
+  assert.equal(lookOf(model, west), 'pane', 'a robot that stands wholly on the side of the eye is not');
+
+  // ---- a wall beside the way from the eye to the robot keeps its face, low as the eye is
+  // (an eye lower than the top of the wall, east of it; the robot far in the north-west: the eye looks past the north end of the wall)
+  pose.x = 150;
+  pose.y = 600;
+  model.sync(sim);
+  model.seeOverWalls([west.x + 500, 100, west.y - 100]);
+  assert.equal(lookOf(model, west), 'pane', 'the lines from the eye to the robot pass 230 mm north of its end');
+  pose.y = 1400;
+  model.sync(sim);
+  assert.equal(lookOf(model, west), 'frame', 'and with the robot in the south-west they pass through it');
+
+  // ---- a wall that hides little is a wall - but not in front of the robot
+  const wall = walls.find((w) => w.id === 'wall:C3-D3') as FixedWall;
+  assert.ok(wall && wall.l > wall.w);
+  pose.x = wall.x + 200;
+  pose.y = wall.y;
+  model.sync(sim);
+  /** an eye 500 mm above the top of that wall, `aside` mm to the west of it */
+  const above = (aside: number): [number, number, number] => [wall.x - wall.w / 2 - aside, wall.h + 500, wall.y];
+  model.seeOverWalls(above(60));
+  assert.equal(lookOf(model, wall), 'wall', 'it hides 18 mm of the mat, and the robot stands further from it');
+  pose.x = wall.x + 80;
+  model.sync(sim);
+  assert.equal(lookOf(model, wall), 'frame', 'the side of the robot would be behind it');
+
+  // ---- a robot with a claw reaches as far ahead as the tips of its claw: a wall that hides them stands in front of it
+  // (the robot east of that wall and facing it, the eye 300 mm west of the wall: the body of the robot ends 60 mm short of what the wall hides, and the claw reaches 62 mm further than the body)
+  const config = sim.robotConfig;
+  const reach = config.gripper.gripForward + config.gripper.fingerLength / 2 - config.chassisFront;
+  assert.ok(!config.gripper.enabled && reach > 60 && reach < 75, `the robot of Fire Chief has no claw; one with a claw is ${reach} mm longer`);
+  const withClaw: Sim3D = { world: sim.world, game: sim.game, status: sim.status, readSensors: () => sim.readSensors(), robotConfig: { ...config, gripper: { ...config.gripper, enabled: true } } };
+  pose.heading = -Math.PI / 2;
+  pose.x = wall.x + wall.w / 2 + ((300 + wall.w) * wall.h) / 500 + 60 + config.chassisFront;
+  model.sync(sim);
+  model.seeOverWalls(above(300));
+  assert.equal(lookOf(model, wall), 'pane', 'without a claw: 60 mm of floor between what the wall hides and the robot');
+  model.sync(withClaw);
+  assert.equal(lookOf(model, wall), 'frame', 'the tips of the claw are behind the wall');
+  model.sync(sim);
+  assert.equal(lookOf(model, wall), 'pane', 'and the same robot without its claw is not');
+
+  // ---- before the first sync there is no robot: a camera alone makes panes
+  const late = createThingsModel(NO_CANVAS);
+  late.seeOverWalls(far(0));
+  late.sync(matchOn(FIRE_CHIEF));
+  assert.equal(lookOf(late, south), 'frame', 'the robot is read in the same sync as the walls');
+  late.dispose();
+  model.dispose();
+});
+
+test('round the robot in Fire Chief - at its start, along the outer wall, turned in a cell - from every side and from four heights: nothing but two lines between the camera and the robot, and no wall loses its face for nothing', () => {
+  const sim = matchOn(FIRE_CHIEF);
+  const walls = sim.world.walls ?? [];
+  const config = sim.robotConfig;
+  const pose = sim.world.robot.pose;
+  const model = createThingsModel(NO_CANVAS);
+  /** Does the straight line from the eye to a point pass into this wall - or into the wall made `grown` mm larger to every side? (An eye that is in the wall sees nothing of it.) */
+  const through = (wall: FixedWall, eye: readonly [number, number, number], to: readonly [number, number, number], grown = 0): boolean => {
+    // (the walls of the maze run along x or along y: a box, from the mat to its top)
+    const box = { x0: wall.x - wall.w / 2 - grown, x1: wall.x + wall.w / 2 + grown, z0: wall.y - wall.l / 2 - grown, z1: wall.y + wall.l / 2 + grown };
+    let enter = -Infinity;
+    let leave = 1;
+    for (const [from, along, low, high] of [[eye[0], to[0] - eye[0], box.x0, box.x1], [eye[1], to[1] - eye[1], 0, wall.h], [eye[2], to[2] - eye[2], box.z0, box.z1]]) {
+      if (Math.abs(along) < 1e-9) {
+        if (from < low || from > high) return false;
+        continue;
+      }
+      const a = (low - from) / along;
+      const b = (high - from) / along;
+      enter = Math.max(enter, Math.min(a, b));
+      leave = Math.min(leave, Math.max(a, b));
+    }
+    return enter > 0 && enter < leave;
+  };
+  /** how far the eye is from the box of a wall */
+  const farFrom = (wall: FixedWall, eye: readonly [number, number, number]): number =>
+    Math.hypot(Math.max(Math.abs(eye[0] - wall.x) - wall.w / 2, 0), Math.max(Math.abs(eye[2] - wall.y) - wall.l / 2, 0), Math.max(eye[1] - wall.h, 0));
+  /** a point of the robot: `forward` mm ahead of its axle, `right` mm to its right, `height` mm above the mat */
+  const pointOf = (forward: number, right: number, height: number): [number, number, number] => [
+    pose.x + forward * Math.sin(pose.heading) + right * Math.cos(pose.heading),
+    height,
+    pose.y - forward * Math.cos(pose.heading) + right * Math.sin(pose.heading),
+  ];
+  /** the robot: the corners and the middle of its chassis, on the floor and at its top */
+  const robotPoints = (): Array<[number, number, number]> => {
+    const points: Array<[number, number, number]> = [];
+    for (const forward of [-config.chassisRear, 0, config.chassisFront]) {
+      for (const right of [-config.chassisWidth / 2, 0, config.chassisWidth / 2]) {
+        for (const height of [0, config.chassisHeight]) points.push(pointOf(forward, right, height));
+      }
+    }
+    return points;
+  };
+  /** the floor under the robot and `room` mm round it: a point every 5 mm */
+  const floorRound = (room: number): Array<[number, number, number]> => {
+    const points: Array<[number, number, number]> = [];
+    for (let forward = -config.chassisRear - room; forward <= config.chassisFront + room; forward += 5) {
+      for (let right = -config.chassisWidth / 2 - room; right <= config.chassisWidth / 2 + room; right += 5) points.push(pointOf(forward, right, 0));
+    }
+    return points;
+  };
+  // the cameras that go with the robot (./camera.ts): close to it, 430 mm from a point at its front, 6 and 16 degrees above the table (80 and 150 mm high); behind it, 740 mm away and 40 degrees above (520 mm high) - and one that looks at it from far and high
+  const cameras = [
+    { name: 'close, low', ahead: 80, at: 35, distance: 430, tilt: 6, high: 80 },
+    { name: 'close', ahead: 80, at: 35, distance: 430, tilt: 16, high: 154 },
+    { name: 'behind', ahead: 75, at: 45, distance: 740, tilt: 40, high: 521 },
+    { name: 'far', ahead: 0, at: 0, distance: 2400, tilt: 50, high: 1839 },
+  ];
+  // where the robot stands: at the start; along the east, the north and the west outer wall; turned, in two cells of the maze; and turned, across the line of a wall, south of its end
+  const places = [
+    { x: pose.x, y: pose.y, heading: pose.heading },
+    { x: 1390, y: 760, heading: 0 },
+    { x: 760, y: 110, heading: Math.PI / 2 },
+    { x: 110, y: 1040, heading: Math.PI },
+    { x: 450, y: 760, heading: 0.6 },
+    { x: 1050, y: 450, heading: 2.3 },
+    { x: 900, y: 1050, heading: 0.8 },
+  ];
+  const seen: Record<Look, number> = { wall: 0, pane: 0, frame: 0 };
+  let between = 0;
+  let forTheRobot = 0;
+  for (const place of places) {
+    Object.assign(pose, place);
+    model.sync(sim);
+    const robot = robotPoints();
+    // (a wall that has lost its face has it again when 45 mm of floor round the robot are seen: 50 mm here, and the wall 5 mm larger, for the 5 mm between two points)
+    const floor = floorRound(50);
+    for (const camera of cameras) {
+      const target: [number, number, number] = [pose.x + camera.ahead * Math.sin(pose.heading), camera.at, pose.y - camera.ahead * Math.cos(pose.heading)];
+      for (let round = 0; round < 360; round += 15) {
+        const eye = eyeRound(target, round, camera.tilt, camera.distance);
+        assert.ok(Math.abs(eye[1] - camera.high) < 1);
+        model.seeOverWalls(eye);
+        const what = `robot at ${place.x}, ${place.y}, camera '${camera.name}' from ${round} degrees`;
+        for (const wall of walls) {
+          const look = lookOf(model, wall);
+          seen[look]++;
+          if (robot.some((point) => through(wall, eye, point))) {
+            between++;
+            assert.equal(look, 'frame', `${what}: ${wall.id} stands between the camera and the robot`);
+          } else if (look === 'frame' && farFrom(wall, eye) > 460) {
+            // (the eye is not near to it: it has lost its face for the robot)
+            forTheRobot++;
+            assert.ok(floor.some((point) => through(wall, eye, point, 5)), `${what}: ${wall.id} hides nothing of the robot and of the floor round it, and has no face`);
+          }
+        }
+      }
+    }
+  }
+  // (so that this is not said of nothing: walls were between, some lost their faces for the floor round the robot alone, and the maze was not all frames)
+  assert.ok(between > 300 && forTheRobot > 20 && seen.pane > 1000 && seen.wall > 1000 && seen.frame > between, `${between} times a wall was between, ${forTheRobot} times near to that; ${JSON.stringify(seen)}`);
   model.dispose();
 });
 
@@ -695,11 +1058,13 @@ test('dispose leaves nothing: every geometry, material and picture that was made
       const made = madeBy(() => {
         model = createThingsModel(withPictures ? kit : NO_CANVAS);
         model.sync(sim);
-        // (a pane is of another material than a wall: both looks are looked at, so that all that was made is seen)
+        // (a pane is of other materials than a wall, and a frame again: all three looks are looked at, so that all that was made is seen)
         stockOf(model, stock);
         model.seeOverWalls(lowSouthOf(sim));
         stockOf(model, stock);
         model.seeOverWalls([sim.game.mat.width + 600, 320, sim.game.mat.height / 2 + 77]);
+        stockOf(model, stock);
+        model.seeOverWalls([sim.game.mat.width / 2, 120, sim.game.mat.height / 2 + 77]);
         stockOf(model, stock);
       });
       const what = `${f.game.id}${withPictures ? ', lettered' : ''}`;
@@ -763,6 +1128,16 @@ test('without a canvas nothing is lettered; with one, a thing carries its letter
   const bucket = rescue.sim.world.bodies.find((b) => b.grippable && b.kind !== KIND_PERSON && !b.platform) as Body;
   const round = rescue.drawn.find((d) => d.texts.filter((t) => t === bucket.label).length >= 4);
   assert.ok(round, 'the letter of a bucket is written round its wall, to be read from every side');
+  // ... in an ink that can be read on the colour of the bucket: dark on the yellow one, white on the three others
+  const buckets = rescue.sim.world.bodies.filter((b) => b.grippable && b.kind !== KIND_PERSON && !b.platform);
+  assert.deepEqual(buckets.map((b) => b.label).sort(), ['B', 'G', 'R', 'Y']);
+  for (const b of buckets) {
+    const wall = (objectOf(rescue.model, `body:${b.id}`) as Mesh).material as MeshStandardMaterial[];
+    const picture = rescue.drawn.find((d) => d.picture === wall[0].map) as Drawn;
+    assert.ok(picture && picture.texts.length >= 4 && picture.texts.every((t) => t === b.label), `bucket ${b.label}: the picture of its wall`);
+    assert.deepEqual([...new Set(picture.inks)], [b.label === 'Y' ? '#111827' : '#ffffff'], `bucket ${b.label} (${b.fill})`);
+  }
+  assert.equal(buckets.find((b) => b.label === 'Y')?.fill, '#ffe600');
   rescue.model.dispose();
 
   // ---- Locker Room: the tokens their letter on the top and on the sides, the Team Box its name on its lid and on its glass
@@ -803,6 +1178,82 @@ test('without a canvas nothing is lettered; with one, a thing carries its letter
 // =============================================================================================
 // What a thing is
 // =============================================================================================
+
+test('the box on the robot is a cage of glass from every height: its frame is seen from inside too, it has no floor, and its glass is a tint that is seen from outside only', () => {
+  const sim = matchOn(LOCKER_ROOM);
+  loose(sim).props = [teamBoxProp()];
+  const box = (sim.world.props ?? [])[0] as RefereeProp;
+  const model = createThingsModel(NO_CANVAS);
+  model.sync(sim);
+  const mesh = objectOf(model, `prop:${box.id}`) as Mesh;
+  const [frame, glass, lid] = mesh.material as MeshStandardMaterial[];
+  assert.equal(mesh.geometry.groups.length, 3, 'its frame, the glass of its sides, its lid');
+
+  // ---- the frame is firm, the glass a tint: before the dark round the table a third of orange would be brown, and the box a block
+  assert.ok(!frame.transparent && frame.opacity === 1 && frame.depthWrite);
+  for (const sheet of [glass, lid]) {
+    assert.ok(sheet.transparent && !sheet.depthWrite, 'glass cuts nothing out of what is behind it');
+    assert.ok(sheet.opacity >= 0.15 && sheet.opacity <= 0.25, `a tint: ${sheet.opacity}`);
+  }
+  assert.equal(mesh.castShadow, false);
+
+  /** the triangles of the part that is painted with the k-th material: three corners, the middle, and the way the face looks (length 1) */
+  const facesOf = (k: number): Array<{ corners: Vector3[]; middle: Vector3; looks: Vector3 }> => {
+    const index = mesh.geometry.getIndex();
+    const position = mesh.geometry.getAttribute('position');
+    const faces: Array<{ corners: Vector3[]; middle: Vector3; looks: Vector3 }> = [];
+    for (const group of mesh.geometry.groups) {
+      if (group.materialIndex !== k || !index) continue;
+      for (let i = group.start; i < group.start + group.count; i += 3) {
+        const corners = [0, 1, 2].map((c) => new Vector3().fromBufferAttribute(position, index.getX(i + c)));
+        const looks = corners[1].clone().sub(corners[0]).cross(corners[2].clone().sub(corners[0])).normalize();
+        faces.push({ corners, middle: corners[0].clone().add(corners[1]).add(corners[2]).divideScalar(3), looks });
+      }
+    }
+    return faces;
+  };
+  /** does a face look away from the middle of the box (seen from above)? */
+  const outwards = (face: { middle: Vector3; looks: Vector3 }): boolean => face.looks.x * face.middle.x + face.looks.z * face.middle.z > 0;
+
+  // ---- the frame: in each quarter of the box, at the bottom, half-way up and at the top, it has faces that look out and faces that look in
+  const upright = facesOf(0).filter((face) => Math.abs(face.looks.y) < 0.5);
+  for (const [name, low, high] of [['the bottom rail', 0, 4], ['the corners', 10, box.h - 10], ['the top rail', box.h - 4, box.h]] as const) {
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const here = upright.filter((face) => face.middle.y >= low && face.middle.y <= high && face.middle.x * sx > 0 && face.middle.z * sz > 0);
+      assert.ok(here.some(outwards), `${name}, quarter ${sx}, ${sz}: seen from outside`);
+      assert.ok(here.some((face) => !outwards(face)), `${name}, quarter ${sx}, ${sz}: seen from inside, through the glass of the near sides`);
+    }
+  }
+  // ... and between the corners, half-way up, there is no frame: only glass
+  assert.ok(!upright.some((face) => face.middle.y > 10 && face.middle.y < box.h - 10 && Math.abs(face.middle.x) < box.w / 2 - 8 && Math.abs(face.middle.z) < box.l / 2 - 8));
+
+  // ---- the glass of the sides is seen from outside only: the far sides lay no second tint over what is in the box
+  const panes = facesOf(1);
+  assert.ok(panes.length >= 8 && panes.every(outwards), 'every pane looks outwards');
+  for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) assert.ok(panes.some((face) => face.looks.x * sx + face.looks.z * sz > 0.99), `a pane on the side ${sx}, ${sz}`);
+
+  // ---- no floor: a line straight up through the box meets its lid and nothing else
+  const meets = (x: number, z: number): number[] => {
+    const slots: number[] = [];
+    for (const k of [0, 1, 2]) {
+      for (const { corners } of facesOf(k)) {
+        // (seen from above: is the point inside the triangle?)
+        const [a, b, c] = corners;
+        const d1 = (x - b.x) * (a.z - b.z) - (a.x - b.x) * (z - b.z);
+        const d2 = (x - c.x) * (b.z - c.z) - (b.x - c.x) * (z - c.z);
+        const d3 = (x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z);
+        const inside = !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+        const flat = Math.abs((b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)) > 1e-6;
+        if (inside && flat) slots.push(k);
+      }
+    }
+    return slots;
+  };
+  for (const [x, z] of [[0.3, 0.2], [box.w / 4, box.l / 4], [-box.w / 3, box.l / 3], [box.w / 2 - 8, -box.l / 2 + 8]]) {
+    assert.deepEqual(meets(x, z), [2], `straight up through (${x}, ${z}): the lid only`);
+  }
+  model.dispose();
+});
 
 test('the look is read from the kind and the flags of a thing, in the order of the view from above', () => {
   const sim = matchOn(WAREHOUSE);
