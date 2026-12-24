@@ -1084,11 +1084,12 @@ match runs it watches how long its frames take, and when they take too long it s
 times at most: fewer pixels and smaller shadows, then no shadows, then fewer pixels still. It
 does not step up again while the 3D picture stays open; after the view from above or the simple
 picture it starts again from the best look. The steps and the numbers that decide them are at
-the top of `src/simulator/ui/stage3d/world3d.ts` (`QUALITY`, `SLOW_FRAME_MS`, `SLOW_FRAMES`).
+the top of `src/simulator/ui/stage3d/world3d.ts` (`QUALITY`, `SLOW_FRAME_MS`, `SLOW_FRAMES`, and
+`LONG_GAPS` for a device so slow that every frame takes more than a quarter of a second).
 
 **What it loads.** The 3D picture is drawn with three.js (a free library, MIT licence; the line
 `"three"` in `package.json`, fixed to one version). It and the models are fetched only when a
-student first looks at the 3D view: one download of about 190 KB (720 KB once
+student first looks at the 3D view: one download of about 195 KB (725 KB once
 unpacked). No other page, and no student who stays in the view from above, downloads any of it;
 a test keeps it so for the simulator screens (`wiring.test.ts`).
 

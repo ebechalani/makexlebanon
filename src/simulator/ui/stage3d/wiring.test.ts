@@ -185,7 +185,11 @@ test('the stage asks the layer in every place that asks which view is shown, and
   // the 3D view is only ever shown in place of the tilted one
   assert.match(stage, /return layer && layer\.shown\(\) && reliefNow\(\) !== null \? layer : null;/);
   // a held robot stops the camera, and lets it go again; a press on nothing turns it
-  assert.equal(stage.split('stage3dRef.current?.hold(true)').length - 1, 1);
+  // (the camera is told when the robot is taken hold of, and again when the view changes under a held robot: a layer that came onto the stage meanwhile was not there to hear it)
+  assert.equal(stage.split('stage3dRef.current?.hold(true)').length - 1, 2);
+  assert.match(stage, /const sameView = \(drag: HeldRobot\): void => \{\s*if \(viewKind\(\) === drag\.view\) return;\s*stage3dRef\.current\?\.hold\(true\);\s*holdFrom\(drag\);/);
+  // (a press on the robot gives the stage the keyboard, as a press beside it does: the arrow keys go on from the drag)
+  assert.match(stage, /event\.preventDefault\(\);\s*canvas\.focus\(\{ preventScroll: true \}\);\s*canvas\.setPointerCapture\(event\.pointerId\);/);
   assert.equal(stage.split('stage3dRef.current?.hold(false)').length - 1, 1);
   assert.equal(stage.split('turnCamera(event)').length - 1, 1);
   // (the turn ends when the button is let go, when the browser takes the pointer away, and when the button was let go out of sight)

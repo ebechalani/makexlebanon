@@ -507,6 +507,8 @@ function StageCanvasImpl(props: StageCanvasProps) {
       return;
     }
     event.preventDefault();
+    // (preventDefault also keeps the focus where it was - on a button, very often: the stage takes it, so that the arrow keys and Q / E go on from here)
+    canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(event.pointerId);
     canvas.style.cursor = 'grabbing';
     // (a camera that follows the robot stands still while the robot is held: see Stage3DHandle.hold)
@@ -555,7 +557,10 @@ function StageCanvasImpl(props: StageCanvasProps) {
    * pointer from there. (While the view stays the same nothing is changed here.)
    */
   const sameView = (drag: HeldRobot): void => {
-    if (viewKind() !== drag.view) holdFrom(drag);
+    if (viewKind() === drag.view) return;
+    // (a 3D layer that came onto the stage after the robot was taken hold of does not know that it is held: it is told, so that its camera stands still too)
+    stage3dRef.current?.hold(true);
+    holdFrom(drag);
   };
 
   /**

@@ -15,7 +15,8 @@
  * costs nothing.
  *
  * Slow devices: the stage watches how long its frames take while a match runs. When they take
- * too long it steps down through QUALITY below: fewer pixels and smaller shadows, then no
+ * too long (on average over a second or so - or a few frames in a row that each take a quarter
+ * of a second) it steps down through QUALITY below: fewer pixels and smaller shadows, then no
  * shadows, then fewer pixels still. It never goes back up while this stage lives, so the picture
  * does not flicker between two looks; a new stage (after the view from above, or after the simple
  * picture) starts at the best look again.
@@ -129,8 +130,10 @@ const QUALITY: ReadonlyArray<{ pixels: number; shadow: number }> = [
 const SLOW_FRAME_MS = 36;
 /** ... and after this many frames in a row whose average is slow, the stage steps down. */
 const SLOW_FRAMES = 40;
-/** Two calls of frame() further apart than this (ms) are not "in a row": the tab was hidden, the page was busy with something else. */
+/** Two calls of frame() further apart than this (ms) are not "in a row": the tab was hidden, the page was busy with something else ... */
 const FRAME_GAP_MS = 250;
+/** ... unless it happens this many times one after the other while a match runs: then the stage itself needs that long for every frame, and it steps down at once. */
+const LONG_GAPS = 3;
 /** The mat picture until the real one has loaded: the drawn mat, this many pixels wide. */
 const DRAWN_MAT_PIXELS = 1024;
 /** The strip of the stage the camera buttons lie on (pixels from its right edge): the whole-mat camera keeps the mat out of it, and the distance the sensor reads is not written under it. */
@@ -186,7 +189,7 @@ export class World3D {
   private resized = true;
   private lastFrame = 0;
   private quality = 0;
-  private slow = { frames: 0, total: 0 };
+  private slow = { frames: 0, total: 0, long: 0 };
   private closed = false;
 
   constructor(holder: HTMLElement, options: World3DOptions) {
@@ -390,6 +393,7 @@ export class World3D {
       // (frames that were not painted are not frames in a row)
       this.slow.frames = 0;
       this.slow.total = 0;
+      this.slow.long = 0;
       return;
     }
     // (a new size or a new step of QUALITY empties the canvas: it is set here, in the call that paints it again)
@@ -626,21 +630,35 @@ export class World3D {
   /**
    * Counts slow frames while a match runs, and steps the look down when they go on (see QUALITY).
    * `gap`: the time since the call of frame() before this one (ms).
+   *
+   * One gap longer than FRAME_GAP_MS is a pause (a hidden tab, a busy page) and is left out. A
+   * few of them one after the other are no pause: that is a stage that needs so long for every
+   * frame - the slowest devices, the ones the steps are for - and it steps down at once.
    */
   private watchSpeed(gap: number, running: boolean): void {
     const slow = this.slow;
-    if (!running || gap > FRAME_GAP_MS || this.quality >= QUALITY.length - 1) {
+    if (!running || !Number.isFinite(gap) || this.quality >= QUALITY.length - 1) {
       slow.frames = 0;
       slow.total = 0;
+      slow.long = 0;
       return;
     }
-    slow.frames++;
-    slow.total += gap;
-    if (slow.frames < SLOW_FRAMES) return;
-    const average = slow.total / slow.frames;
+    let down: boolean;
+    if (gap > FRAME_GAP_MS) {
+      // (a pause is left out of the count, which goes on after it: frames that take now a little less and now a little more than this are slow frames all the same)
+      down = ++slow.long >= LONG_GAPS;
+      if (!down) return;
+    } else {
+      slow.long = 0;
+      slow.frames++;
+      slow.total += gap;
+      if (slow.frames < SLOW_FRAMES) return;
+      down = slow.total / slow.frames > SLOW_FRAME_MS;
+    }
     slow.frames = 0;
     slow.total = 0;
-    if (average > SLOW_FRAME_MS) {
+    slow.long = 0;
+    if (down) {
       // (the next frame sets it, and paints)
       this.quality++;
       this.resized = true;
