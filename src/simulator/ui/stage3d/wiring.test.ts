@@ -23,6 +23,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Box3 } from 'three';
 import ts from 'typescript';
+import { KIND_BUCKET, KIND_PERSON } from '../../fire-rescue/game';
 import { EN_TEXT } from '../text/en';
 import { FR_TEXT } from '../text/fr';
 import { canShow3D } from './availability';
@@ -125,6 +126,11 @@ test('no page downloads three.js or a 3D model before the 3D view is looked at: 
   assert.ok(stage.has(STAGE3D + 'Stage3DLayer.tsx') && stage.has(STAGE3D + 'availability.ts'));
   const layer = importsOf(path.join(HERE, 'Stage3DLayer.tsx'));
   assert.deepEqual(layer.later, ['./world3d']);
+  // ... and that import() stands where the layer has found that the student wants the 3D picture: nowhere before
+  const layerCode = code(read(STAGE3D + 'Stage3DLayer.tsx'));
+  assert.equal(layerCode.split('import(').length - 1, 1);
+  assert.match(layerCode, /if \(!wanted \|\| !holder\) return;[\s\S]{0,300}?import\('\.\/world3d'\)/);
+  assert.ok(layerCode.indexOf('export function Stage3DLayer') < layerCode.indexOf("import('./world3d')"));
   const all = reachedFrom('src/simulator/ui/StageCanvas.tsx', true);
   for (const file of HEAVY) assert.ok(all.files.has(file), `${file} is not part of the 3D stage`);
   assert.ok([...all.packages].some(isThree));
@@ -172,15 +178,28 @@ test('the stage asks the layer in every place that asks which view is shown, and
   const stage = code(read('src/simulator/ui/StageCanvas.tsx'));
   // the point of the floor under the pointer, the robot under the pointer, and the painter
   assert.match(stage, /const layer = stage3dNow\(\);\s*if \(layer\) return layer\.floorPoint\(clientX - rect\.left, clientY - rect\.top\);/);
-  assert.match(stage, /const layer = stage3dNow\(\);\s*if \(layer\) return layer\.robotHit\(pose, point, tolerance\);/);
+  // (the robot is asked for by the pixel: seen from low down its upper part has no floor under the pointer)
+  assert.match(stage, /const layer = stage3dNow\(\);\s*if \(layer && canvas\) \{\s*const rect = canvas\.getBoundingClientRect\(\);\s*return layer\.robotAt\(pose, clientX - rect\.left, clientY - rect\.top, tolerance\);/);
+  assert.match(stage, /const foot = layer\.footPixel\(\{ x: drag\.x, y: drag\.y, heading: drag\.heading \}\);\s*if \(!foot\) return false;/);
   assert.match(stage, /if \(stage3dNow\(\)\) return;\s*const p = propsRef\.current;\s*const scene: StageScene = \{/);
   // the 3D view is only ever shown in place of the tilted one
   assert.match(stage, /return layer && layer\.shown\(\) && reliefNow\(\) !== null \? layer : null;/);
   // a held robot stops the camera, and lets it go again; a press on nothing turns it
   assert.equal(stage.split('stage3dRef.current?.hold(true)').length - 1, 1);
   assert.equal(stage.split('stage3dRef.current?.hold(false)').length - 1, 1);
-  assert.equal(stage.split('turnCamera(event)').length - 1, 2);
-  assert.equal(stage.split('stage3dRef.current?.turnEnd(event.pointerId)').length - 1, 2);
+  assert.equal(stage.split('turnCamera(event)').length - 1, 1);
+  // (the turn ends when the button is let go, when the browser takes the pointer away, and when the button was let go out of sight)
+  assert.equal(stage.split('stage3dRef.current?.turnEnd(event.pointerId)').length - 1, 3);
+  // a mouse that turns the camera does nothing else: it is asked first
+  assert.match(stage, /const onPointerMove = [\s\S]{0,400}?if \(stage3dRef\.current\?\.turnMove\(event\.pointerId, event\.clientX, event\.clientY\)\) return;\s*const drag = dragRef\.current;/);
+  // a held robot is always let go, and the match is always told - also where the pointer has no floor under it, and when the browser takes the pointer away
+  assert.equal(stage.split('letGo(drag, event.currentTarget, ').length - 1, 2);
+  assert.match(stage, /stage3dRef\.current\?\.hold\(false\);[\s\S]{0,120}?propsRef\.current\.onPlace\(place \?\? \{ x: drag\.x, y: drag\.y, heading: drag\.heading \}, 'end'\);/);
+  // the arrow keys follow the side the camera looks from
+  assert.match(stage, /const quarter = stage3dNow\(\)\?\.quarter\(\) \?\? 0;/);
+  // a browser that cannot make the picture after all loses the layer
+  assert.match(stage, /const onFailed3d = useCallback\(\(\) => setCan3d\(false\), \[\]\);/);
+  assert.match(stage, /onFailed=\{onFailed3d\}/);
   // the canvas is named after the picture that is shown
   for (const key of ['mat3dPlacing', 'mat3dWatching', 'matReliefPlacing', 'matReliefWatching', 'matPlacing', 'matWatching', 'matRuler']) assert.ok(stage.includes(`text.${key}`), key);
 });
@@ -197,6 +216,18 @@ test('the layer: every button has a name from the word table, in both languages;
     assert.match(tag, /aria-label=\{(?:text\.\w+|modeName)\}/, tag);
     assert.match(tag, /title=\{text\.\w+\}/, tag);
   }
+  // each button says what it does
+  for (const [act, name] of [
+    ['press((w) => w.turnBy(-1))', 'cameraLeft'],
+    ['press((w) => w.turnBy(1))', 'cameraRight'],
+    ['press((w) => w.zoomStep(-1))', 'cameraCloser'],
+    ['press((w) => w.zoomStep(1))', 'cameraFurther'],
+    ['setWanted(false)', 'plainPicture'],
+    ['setWanted(true)', 'fullPicture'],
+  ] as const) {
+    assert.ok(layer.includes(`onClick={${act}} aria-label={text.${name}}`), name);
+  }
+  assert.ok(layer.includes("const modeName = mode === 'field' ? text.cameraWhole : mode === 'follow' ? text.cameraBehind : text.cameraNear;"));
   // (no word of its own: what is said comes from the table)
   assert.doesNotMatch(layer, /(?:aria-label|title)="[^"]/);
   const words = [...new Set([...layer.matchAll(/text\.(\w+)/g)].map((m) => m[1] as string))].sort();
@@ -213,6 +244,8 @@ test('the layer: every button has a name from the word table, in both languages;
   assert.equal(FR_TEXT.mat3dPlacing.split('. ').slice(1).join('. '), FR_TEXT.matPlacing.split('. ').slice(1).join('. '));
   // the holder of the WebGL canvas: nothing presses it, nothing reads it
   assert.match(layer, /aria-hidden="true"\s*className=\{`pointer-events-none absolute inset-0/);
+  // ... and the WebGL canvas itself, which the 3D stage makes, asks for neither
+  assert.doesNotMatch(code(read(STAGE3D + 'world3d.ts')), /pointerEvents|aria-label|tabIndex/);
 });
 
 // =============================================================================================
@@ -220,6 +253,10 @@ test('the layer: every button has a name from the word table, in both languages;
 // =============================================================================================
 
 test("the organiser's pieces: the bucket and the person have the measures of the drawing, and stand on the table", () => {
+  // the stage hands the two drawings to the game elements under the kinds Fire Rescue gives its bucket and its person
+  assert.equal(KIND_BUCKET, 'bucket');
+  assert.equal(KIND_PERSON, 'person');
+  assert.ok(code(read(STAGE3D + 'world3d.ts')).includes('createThingsModel(this.kit, { bucket: bucketPiece(), person: personPiece() })'));
   const bucket = bucketPiece();
   const person = personPiece();
   try {

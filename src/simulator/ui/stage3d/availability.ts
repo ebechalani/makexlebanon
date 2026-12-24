@@ -7,10 +7,11 @@
  *   - canShow3D(): can this browser draw the 3D stage at all? The stage is drawn with WebGL 2.
  *     Where the browser does not know it (an old tablet, a browser with the graphics card switched
  *     off, the tests of this repository) the answer is false, and the screen keeps the views it
- *     always had. The browser is asked once; the answer is remembered for the visit. When the 3D
- *     stage fails later after all - the graphics card took its picture away and did not give it
- *     back, the renderer could not be made - the stage says so (report3DFailed) and the answer is
- *     false from then on.
+ *     always had. The browser is asked once; the answer is remembered for the visit. When the
+ *     browser turns out not to be able to after all - the renderer could not be made, a frame
+ *     could not be painted - the stage says so (report3DFailed) and the answer is false from then
+ *     on. (A picture that the graphics card takes away, or 3D code that could not be fetched, is
+ *     not such a failure: the student can ask for the picture again - see Stage3DLayer.tsx.)
  *   - the student's choice, remembered between visits: whether the 3D stage is wanted when the
  *     browser can show it, and which way of looking was used last. It belongs to the DEVICE, not
  *     to a game - a tablet that is too slow for it is too slow in every game - so it has one key
@@ -22,7 +23,7 @@
  * else wrote under the key, a browser without matchMedia - each gives the careful answer.
  */
 import { isRecord, loadJson, saveJson } from '../storage';
-import { DEFAULT_CAMERA_MODE, isCameraMode, type CameraMode } from './camera';
+import { DEFAULT_CAMERA_MODE, isCameraMode, type CameraMode } from './camera-modes';
 
 // =============================================================================================
 // Can the browser draw it?
@@ -65,9 +66,9 @@ export function canShow3D(): boolean {
 }
 
 /**
- * The 3D stage failed after all (its picture was lost and did not come back, or its renderer
- * could not be made): from now on canShow3D answers false, for this visit. The next visit asks
- * the browser afresh.
+ * The browser cannot make the 3D stage after all (its renderer could not be made, or a frame
+ * could not be painted): from now on canShow3D answers false, for this visit. The next visit
+ * asks the browser afresh.
  */
 export function report3DFailed(): void {
   answer = false;

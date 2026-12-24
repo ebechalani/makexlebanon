@@ -15,8 +15,10 @@
  * costs nothing.
  *
  * Slow devices: the stage watches how long its frames take while a match runs. When they take
- * too long it paints fewer pixels, then smaller shadows, then no shadows (QUALITY below); it
- * never goes back up during a visit, so the picture does not flicker between two looks.
+ * too long it steps down through QUALITY below: fewer pixels and smaller shadows, then no
+ * shadows, then fewer pixels still. It never goes back up while this stage lives, so the picture
+ * does not flicker between two looks; a new stage (after the view from above, or after the simple
+ * picture) starts at the best look again.
  */
 import {
   BoxGeometry,
@@ -49,8 +51,9 @@ import {
   dragged,
   eased,
   floorAt,
-  floorPointOnRobot,
   lookingAs,
+  pixelOf,
+  pointerOnRobot,
   startOf,
   turned,
   viewOf,
@@ -84,7 +87,7 @@ export interface World3DOptions {
   mode: CameraMode;
   /** the system asks for less motion: the camera goes to its place at once instead of gliding there */
   reducedMotion: boolean;
-  /** the graphics card took the picture away and did not give it back */
+  /** the graphics card took the picture away (the stage does not wait for it to come back: Stage3DLayer offers the student a new one) */
   onLost: () => void;
 }
 
@@ -125,7 +128,7 @@ const QUALITY: ReadonlyArray<{ pixels: number; shadow: number }> = [
 const SLOW_FRAME_MS = 36;
 /** ... and after this many frames in a row whose average is slow, the stage steps down. */
 const SLOW_FRAMES = 40;
-/** Two frames further apart than this (ms) are not "in a row": the tab was hidden, the match stood still. */
+/** Two calls of frame() further apart than this (ms) are not "in a row": the tab was hidden, the page was busy with something else. */
 const FRAME_GAP_MS = 250;
 /** The mat picture until the real one has loaded: the drawn mat, this many pixels wide. */
 const DRAWN_MAT_PIXELS = 1024;
@@ -162,6 +165,8 @@ export class World3D {
   private matKey = '';
   /** the height of the tallest thing of this field as it starts (mm): the whole-mat camera keeps it in the picture */
   private tall = 0;
+  /** the height of the top of what rides on the robot now (mm; 0 = nothing): the close camera keeps it in the picture */
+  private load = 0;
 
   // ---- the camera
   private state: CameraState;
@@ -175,9 +180,11 @@ export class World3D {
   private height = 1;
   private dirty = true;
   private jump = true;
+  /** the size of the stage, or the step of QUALITY, is not what the canvas was last set to: the next painted frame sets it (see applyQuality) */
+  private resized = true;
   private lastFrame = 0;
   private quality = 0;
-  private slow = { frames: 0, total: 0, last: 0 };
+  private slow = { frames: 0, total: 0 };
   private closed = false;
 
   constructor(holder: HTMLElement, options: World3DOptions) {
@@ -271,13 +278,15 @@ export class World3D {
 
   /** Two fingers moved apart or together: the distance of the camera times `factor` (above 1 = further away). */
   zoomBy(factor: number): void {
-    if (!(factor > 0) || !Number.isFinite(factor)) return;
+    // (while the robot is held the camera stays where it is: a second finger must not move the floor under the first)
+    if (this.held || !(factor > 0) || !Number.isFinite(factor)) return;
     this.state = zoomed(this.state, -Math.log(factor) / Math.log(ZOOM_STEP));
     this.dirty = true;
   }
 
   /** The pointer (or two fingers) dragged the field by this many pixels: the camera turns and tilts. */
   dragBy(dx: number, dy: number): void {
+    if (this.held) return;
     this.state = dragged(this.state, dx, dy);
     // (the field goes with the hand: no gliding behind it)
     this.jump = true;
@@ -290,6 +299,15 @@ export class World3D {
     this.dirty = true;
   }
 
+  /**
+   * From which side of the mat the camera looks, in quarter turns: 0 = from its lower edge (as the
+   * view from above shows it), 1 = from its right edge, 2 = from its upper edge, 3 = from its
+   * left edge. The arrow keys move the robot the way the student sees the arrows point.
+   */
+  quarter(): number {
+    return this.shown ? ((Math.round(this.shown.round / 90) % 4) + 4) % 4 : 0;
+  }
+
   // =============================================================================================
   // The pointer
   // =============================================================================================
@@ -299,12 +317,22 @@ export class World3D {
     return this.shown ? floorAt(this.shown, x, y) : null;
   }
 
-  /** Is a robot at `pose` under the pointer, when the pointer is over the point `point` of the floor? */
-  robotHit(config: RobotConfig, pose: Pose, point: Vec2, tolerance: number): boolean {
+  /**
+   * Is a robot at `pose` under a point of the stage (pixels from its top-left corner)? Asked by
+   * the pixel and not by the point of the floor under it: a camera that looks from low down shows
+   * the upper part of the robot against the sky, where the pointer has no floor under it.
+   */
+  robotAt(config: RobotConfig, pose: Pose, x: number, y: number, tolerance: number): boolean {
     if (!this.shown) return false;
     const gripper = this.sim?.world.robot.gripper;
-    return floorPointOnRobot(this.shown, point, { config, pose, gripper: gripper ? { height: gripper.height, gap: gripper.gap } : undefined }, tolerance);
+    return pointerOnRobot(this.shown, x, y, { config, pose, gripper: gripper ? { height: gripper.height, gap: gripper.gap } : undefined }, tolerance);
   }
+
+  /** The point of the stage (pixels from its top-left corner) where a robot at `pose` stands on the floor, or null when that place is behind the camera. */
+  footPixel(pose: Pose): Vec2 | null {
+    return this.shown ? pixelOf(this.shown, pose.x, pose.y) : null;
+  }
+
 
   // =============================================================================================
   // A frame
@@ -317,7 +345,9 @@ export class World3D {
   frame(input: FrameInput, changed: boolean): void {
     if (this.closed) return;
     const now = performance.now();
-    const seconds = this.lastFrame === 0 ? 0 : Math.min(0.25, (now - this.lastFrame) / 1000);
+    // (the time since the last call, painted or not: a stage that only waits for the student is not a slow stage)
+    const gap = this.lastFrame === 0 ? Infinity : now - this.lastFrame;
+    const seconds = this.lastFrame === 0 ? 0 : Math.min(0.25, gap / 1000);
     this.lastFrame = now;
 
     const sim = input.sim;
@@ -326,6 +356,12 @@ export class World3D {
     if (input.margin !== this.margin) {
       this.margin = input.margin;
       this.dirty = true;
+    }
+    if (changed || fresh) {
+      // (what the referee put on the robot: the Team Box of Locker Room)
+      let load = 0;
+      for (const prop of sim.world.props ?? []) if (prop.frame === 'robot') load = Math.max(load, prop.z + prop.h);
+      this.load = load;
     }
 
     // ---- where the camera is wanted, and where it is shown
@@ -340,12 +376,22 @@ export class World3D {
       robotConfig: sim.robotConfig,
       covered: { right: BUTTON_STRIP },
       tall: this.tall,
+      load: this.load,
     });
     const before = this.shown;
     const view = this.held && before && !this.jump ? before : eased(before, wanted, seconds, this.jump || this.reducedMotion);
     this.jump = false;
-    const cameraChanged = !before || (view !== before && (cameraMoving(before, view) || view.width !== before.width || view.height !== before.height));
-    if (!changed && !fresh && !this.dirty && !cameraChanged) return;
+    // (a camera on its way is painted until it has arrived: its last, smallest step too, or it would stop just short of its place)
+    const gliding = view !== before && view !== wanted;
+    const cameraChanged = !before || gliding || (view !== before && (cameraMoving(before, view) || view.width !== before.width || view.height !== before.height));
+    if (!changed && !fresh && !this.dirty && !cameraChanged) {
+      // (frames that were not painted are not frames in a row)
+      this.slow.frames = 0;
+      this.slow.total = 0;
+      return;
+    }
+    // (a new size or a new step of QUALITY empties the canvas: it is set here, in the call that paints it again)
+    if (this.resized) this.applyQuality();
     this.dirty = false;
     this.shown = view;
 
@@ -354,7 +400,8 @@ export class World3D {
       const robot = this.robot!;
       robot.root.position.set(pose.x, 0, pose.y);
       robot.root.rotation.y = turnOf(pose.heading);
-      robot.update(sim.world.robot, now / 1000);
+      // (the time of the match, as in the view from above: a fan turns as fast as the match runs)
+      robot.update(sim.world.robot, sim.world.time);
       this.things.sync(sim);
       this.marks.sync({
         sim,
@@ -382,7 +429,7 @@ export class World3D {
     this.things.seeOverWalls(view.eye);
 
     this.renderer.render(this.scene, camera);
-    this.watchSpeed(now, changed);
+    this.watchSpeed(gap, changed);
   }
 
   /** Closes the stage: everything it made is let go of, and its canvas is taken off the page. */
@@ -537,16 +584,20 @@ export class World3D {
     if (this.closed) return;
     const rect = this.holder.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
+    const pixels = Math.min(window.devicePixelRatio || 1, QUALITY[this.quality]!.pixels);
+    if (rect.width === this.width && rect.height === this.height && pixels === this.renderer.getPixelRatio()) return;
     this.width = rect.width;
     this.height = rect.height;
-    this.applyQuality();
+    // (the canvas itself is set by the next frame, which paints it at once: set here, it would be shown empty until then)
+    this.resized = true;
     // (a stage of another size is another picture at once: nothing glides there)
     this.jump = true;
     this.dirty = true;
   };
 
-  /** Sets what the present step of QUALITY says: how many pixels are painted, and the shadows. */
+  /** Sets what the present step of QUALITY says: how many pixels are painted, and the shadows. Called where a frame is painted right after it. */
   private applyQuality(): void {
+    this.resized = false;
     const quality = QUALITY[this.quality]!;
     const renderer = this.renderer;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.pixels));
@@ -569,11 +620,12 @@ export class World3D {
     this.dirty = true;
   }
 
-  /** Counts slow frames while a match runs, and steps the look down when they go on (see QUALITY). */
-  private watchSpeed(now: number, running: boolean): void {
+  /**
+   * Counts slow frames while a match runs, and steps the look down when they go on (see QUALITY).
+   * `gap`: the time since the call of frame() before this one (ms).
+   */
+  private watchSpeed(gap: number, running: boolean): void {
     const slow = this.slow;
-    const gap = now - slow.last;
-    slow.last = now;
     if (!running || gap > FRAME_GAP_MS || this.quality >= QUALITY.length - 1) {
       slow.frames = 0;
       slow.total = 0;
@@ -586,13 +638,15 @@ export class World3D {
     slow.frames = 0;
     slow.total = 0;
     if (average > SLOW_FRAME_MS) {
+      // (the next frame sets it, and paints)
       this.quality++;
-      this.applyQuality();
+      this.resized = true;
+      this.dirty = true;
     }
   }
 
   private readonly lost = (event: Event): void => {
-    // (the browser may give the picture back, but until then the stage would be black: the tilted picture is shown instead)
+    // (the stage would be black from here on: the tilted picture is shown instead, and a new 3D picture is made when the student asks for it)
     event.preventDefault();
     if (this.closed) return;
     this.onLost();

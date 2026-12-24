@@ -90,9 +90,9 @@ export const FR_STAGE_TEXT: StageText = {
   mat3dPlacing: `Le tapis de compétition en vue 3D${NB}; la caméra se déplace avec les boutons posés sur le tapis. Le robot peut être placé${NB}: fais-le glisser, ou utilise les flèches pour le déplacer et Q ou E pour le tourner.`,
   mat3dWatching: `Le tapis de compétition en vue 3D, avec le robot et les éléments du jeu${NB}; la caméra se déplace avec les boutons posés sur le tapis.`,
   cameraTools: 'Caméra',
-  cameraWhole: `Caméra${NB}: tout le tapis`,
-  cameraBehind: `Caméra${NB}: derrière le robot`,
-  cameraNear: `Caméra${NB}: près du robot`,
+  cameraWhole: `Caméra${NB}: tout le tapis. Appuie pour la place suivante`,
+  cameraBehind: `Caméra${NB}: derrière le robot. Appuie pour la place suivante`,
+  cameraNear: `Caméra${NB}: près du robot. Appuie pour la place suivante`,
   cameraNextHint: `Changer la place de la caméra${NB}: tout le tapis, derrière le robot, près du robot`,
   cameraLeft: 'Tourner la caméra vers la gauche',
   cameraRight: 'Tourner la caméra vers la droite',
@@ -100,7 +100,7 @@ export const FR_STAGE_TEXT: StageText = {
   cameraCloser: 'Rapprocher la caméra',
   cameraFurther: 'Éloigner la caméra',
   plainPicture: 'Afficher l’image 3D simple (plus légère pour une tablette ou un ordinateur lent)',
-  fullPicture: 'Afficher l’image 3D complète, avec une caméra qui se déplace',
+  fullPicture: 'Afficher l’image 3D complète, avec une caméra que tu peux déplacer',
 };
 
 // =============================================================================================

@@ -1043,8 +1043,11 @@ printing, a lamp throws shadows, and the camera can be moved round the field.
 Nothing has to be chosen and nothing can go wrong by it: the tilted drawing of the section above
 stays under the 3D picture and is what the student sees while the 3D code is still on its way,
 in a browser that cannot draw it, and from the moment the graphics card takes its picture away.
-Only the picture changes. The physics, the sensors, the referee and the score do not know which
-view is shown.
+After such a loss, and when the 3D code could not be fetched, the stage does not try again by
+itself: the camera buttons go, and the last button of the column stays to ask for a new 3D
+picture. A browser that says it can draw with the graphics card and then cannot is not asked
+again until the page is loaded anew. Only the picture changes. The physics, the sensors, the
+referee and the score do not know which view is shown.
 
 **Which games have it.** The eight games that have the tilted view. Not Fire Cadet and not the
 Drone.
@@ -1053,7 +1056,7 @@ Drone.
 
 | Button | What it does |
 | --- | --- |
-| The first one | Moves the camera to its next place: **whole mat** (the field from its lower edge, as large as the stage allows), **behind the robot** (it follows the robot and turns with it), **close to the robot** (low, from the front, to watch the claw). Its name says where the camera stands now. |
+| The first one | Moves the camera to its next place: **whole mat** (the field from its lower edge, as large as the stage allows), **behind the robot** (it follows the robot and turns with it), **close to the robot** (low, from the front, to watch the claw). Its name says where the camera stands now, and that a press moves it on. |
 | The two arrows | Turn the camera round what it looks at, 15 degrees a press. |
 | Plus and minus | Move the camera closer and further away. |
 | The last one | Goes back to the simple, tilted picture — for a tablet or a computer that is too slow — and brings the 3D picture back. |
@@ -1063,32 +1066,51 @@ the robot can be placed, a press on the robot still drags the robot.) On a touch
 fingers do the same, and two fingers moved apart or together bring the camera closer or further
 away. One finger does what it always did: on the robot it drags the robot, anywhere else it
 scrolls the page. The robot is placed as in the other views: drag it, turn it with the mouse
-wheel or with Q and E, move it with the arrow keys.
+wheel or with Q and E, move it with the arrow keys. In the 3D picture the arrow keys move it
+the way the arrows point on the screen, from whichever side of the mat the camera looks (the
+nearest quarter turn); and while the robot is held, the camera stands still.
 
-Where the camera stands, and whether the simple picture was asked for, is remembered in the
-student's browser — once for the device, not for each game (the key `mbot2-sim:stage3d`): a
-tablet that is too slow in one game is too slow in every game.
+Which of its three places the camera stands in, and whether the simple picture was asked for, is
+remembered in the student's browser — once for the device, not for each game (the key
+`mbot2-sim:stage3d`): a tablet that is too slow in one game is too slow in every game. How far
+the camera was turned, tilted or moved closer is not remembered: it starts afresh in another
+place, after the view from above or the simple picture, and when the page is loaded again.
 
 **The ruler.** While the ruler is on the field is seen from above, as in the tilted view; the 3D
 picture comes back when the ruler goes off.
 
 **Slow devices.** The stage paints a frame only when there is something new to see. While a
-match runs it watches how long its frames take, and when they take too long it steps down: fewer
-pixels, then smaller shadows, then no shadows. It does not step up again during a visit. The
-steps and the numbers that decide them are at the top of `src/simulator/ui/stage3d/world3d.ts`
-(`QUALITY`, `SLOW_FRAME_MS`, `SLOW_FRAMES`).
+match runs it watches how long its frames take, and when they take too long it steps down, three
+times at most: fewer pixels and smaller shadows, then no shadows, then fewer pixels still. It
+does not step up again while the 3D picture stays open; after the view from above or the simple
+picture it starts again from the best look. The steps and the numbers that decide them are at
+the top of `src/simulator/ui/stage3d/world3d.ts` (`QUALITY`, `SLOW_FRAME_MS`, `SLOW_FRAMES`).
 
 **What it loads.** The 3D picture is drawn with three.js (a free library, MIT licence; the line
 `"three"` in `package.json`, fixed to one version). It and the models are fetched only when a
-student first looks at the 3D view. No other page, and no student who stays in the view from
-above, downloads any of it; a test keeps it so (`wiring.test.ts`).
+student first looks at the 3D view: one download of about 190 KB (720 KB once
+unpacked). No other page, and no student who stays in the view from above, downloads any of it;
+a test keeps it so for the simulator screens (`wiring.test.ts`).
 
 **The organiser's game elements.** The bucket and the person of Fire Rescue are the organiser's
 own drawing (the file "Super Juttuli", 23 December 2026). Its numbers are in
-`src/simulator/ui/stage3d/pieces-data.ts`. To take a new drawing: save it as a binary STL file,
-run `node scripts/stl-to-piece.mjs FILE.stl`, and put what it prints in the place of the entry
-in that file. The physics is not changed by a drawing: it still works with the boxes of the rule
-book (`BUCKET_SIZE`, `BUCKET_HEIGHT`, `PERSON_SIZE`, `PERSON_HEIGHT` in
+`src/simulator/ui/stage3d/pieces-data.ts`; the file itself is not kept in the repository. To
+take a new drawing:
+
+1. Save it as a binary STL file in which the piece stands as it stands on the table
+   (millimetres, height = z).
+2. Run `node scripts/stl-to-piece.mjs FILE.stl`. It prints one entry for every separate solid of
+   the file, the smallest first, with its measures above it.
+3. Copy the entry of the piece — from `{` to `}`, without the comma after it — over the old one
+   in `pieces-data.ts`.
+4. Set the places of its letter in `pieces.ts` (`BUCKET_LETTERING`, `PERSON_LETTERING`), and put
+   its measures and its number of triangles in `pieces.test.ts` and `wiring.test.ts` and in
+   "Its limits" below.
+5. Run `npm run test:sim`, and look at the piece in the 3D view.
+
+A drawing whose foot is larger than the box of the rule book is not shown: the stage then draws
+its own shape. The physics is not changed by a drawing: it still works with the boxes of the
+rule book (`BUCKET_SIZE`, `BUCKET_HEIGHT`, `PERSON_SIZE`, `PERSON_HEIGHT` in
 `src/simulator/fire-rescue/field.ts`). Where the drawing and the box differ, the picture shows
 the drawing — see the limits below.
 
@@ -1099,6 +1121,7 @@ the drawing — see the limits below.
 | `Stage3DLayer.tsx` | The layer over the stage: it fetches the 3D code, shows the camera buttons, and answers the stage's questions about the pointer |
 | `world3d.ts` | The 3D stage itself: the table, the mat, the light, the camera, when a frame is painted, the steps for slow devices |
 | `camera.ts` | Where the camera stands in each of its three places, how far it can be turned, tilted and moved, and which point of the floor is under the pointer — plain numbers, each with what it does, at the top of the file |
+| `camera-modes.ts` | The names of the three places of the camera: the only part of the camera every simulator page loads |
 | `robot-model.ts` | The robot: the mBot2, its gripper or its fan |
 | `things-model.ts` | The game elements, the walls and what the referee holds |
 | `marks-model.ts` | What the three switches under the mat show (zones, sensors, path), the start zone and the red outline of a refused start pose |
@@ -1111,27 +1134,38 @@ stays the one that is pressed, focused and named, so the pointer and the keyboar
 picture through the code they always used.
 
 **What is tested, and what is not.** `npm test` checks the arithmetic of the camera and of the
-pointer, that every model stands where the physics has its thing, the words in both languages,
-and that the 3D code reaches no page that does not show it. It cannot check the picture: Node
-has no graphics card. After a change to how something looks, open the simulator in a browser and
-look at it in the 3D view.
+pointer, that every model — the robot, the game elements, the walls, the marks — stands where
+the physics has its thing, the words in both languages, and that the 3D code reaches no
+simulator screen that does not show it. It does not run `world3d.ts`, which puts the parts
+together with the graphics card, and it cannot check the picture: Node has no graphics card.
+After a change to how something looks, open the simulator in a browser and look at it in the 3D
+view.
 
 **Its limits.**
 
 - **The physics is the physics of the view from above.** Every thing is still an upright box:
   nothing tips over, nothing rolls, and the claw goes straight up and down. The 3D picture shows
   that match; it does not make it more real.
-- **The organiser's pieces are larger than their boxes.** For the physics a bucket is 40 mm
+- **The organiser's pieces do not fill their boxes exactly.** For the physics a bucket is 40 mm
   high and a person a box of 40 x 40 x 60 mm; the drawn bucket is 50 mm high with a rim 50 mm
   long, and the drawn person is 76 mm high with its head and 50 mm wide at its arms. The robot,
   the claw and the sensors meet the box, so the upper 10 mm of a bucket, its rim, and the head
-  and the arms of a person are seen but not touched.
+  and the arms of a person are seen but not touched. The drawn person is also thinner than its
+  box (30 mm on a 40 mm box): from its front or its back the robot and the claw stop 5 mm
+  before the figure.
 - **The model of the robot is drawn by hand** from photographs of the mBot2 with the Smart World
   gripper: it has the measures of the physics, not every screw of the real robot.
 - **A first visit shows the view from above**, as before (`DEFAULT_VIEW`): the 3D picture is one
   press on **3D view** away.
 - **One finger cannot turn the camera** on a touch screen: it scrolls the page, as on every
-  other part of the page. Two fingers or the buttons turn it.
+  other part of the page. Two fingers or the buttons turn it. Nothing on the screen says that
+  two fingers move the camera: the sentence is in the tooltip of the turn buttons, which a touch
+  screen does not show.
+- **No button tilts the camera.** A mouse drag or two fingers do; with the keyboard alone it can
+  be turned and moved closer, not tilted.
+- **The camera does not look for a free line of sight.** A game element, or a wall of the Fire
+  Chief maze, can stand between the camera and the robot; the turn buttons bring the robot back
+  into view.
 
 ### Where its files live
 

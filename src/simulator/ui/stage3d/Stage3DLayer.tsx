@@ -23,6 +23,12 @@
  * that picture with the last button of the column; the choice is remembered on the device
  * (./availability.ts).
  *
+ * When it goes wrong there are two cases. The browser cannot make the 3D picture at all (no
+ * renderer, or a frame that throws): the layer says so to StageCanvas, which takes it off the
+ * stage, and no stage of this visit tries again. The picture was there and went away (the
+ * graphics card took it back, or the 3D code could not be fetched): the tilted picture is shown,
+ * and the last button of the column makes a new 3D picture when the student presses it.
+ *
  * The words of the buttons come from the word table (../text): this file has none of its own.
  */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
@@ -32,7 +38,7 @@ import type { StageOptions } from '../render';
 import { useScreenText } from '../text/context';
 import type { Trail } from '../trail';
 import { loadStage3DChoice, prefersReducedMotion, report3DFailed, saveStage3DChoice, type Stage3DChoice } from './availability';
-import type { CameraMode } from './camera';
+import type { CameraMode } from './camera-modes';
 import type { World3D } from './world3d';
 
 /** What StageCanvas asks of the 3D view (all of it answers "no" while the 3D picture is not on the screen). */
@@ -41,8 +47,16 @@ export interface Stage3DHandle {
   shown(): boolean;
   /** the point of the floor under a point of the stage (pixels from its top-left corner), or null when it shows no floor */
   floorPoint(x: number, y: number): Vec2 | null;
-  /** is a robot that stands at `pose` under the pointer when it is over the point `point` of the floor? */
-  robotHit(pose: Pose, point: Vec2, tolerance: number): boolean;
+  /**
+   * Is a robot that stands at `pose` under a point of the stage (pixels from its top-left corner)?
+   * It is asked by the pixel, not by the point of the floor: seen from low down, the upper part
+   * of the robot stands against the sky, where the pointer has no floor under it.
+   */
+  robotAt(pose: Pose, x: number, y: number, tolerance: number): boolean;
+  /** the point of the stage (pixels) where a robot at `pose` stands on the floor; null when that place is not in front of the camera */
+  footPixel(pose: Pose): Vec2 | null;
+  /** from which side of the mat the camera looks, in quarter turns: 0 = its lower edge, 1 = its right edge, 2 = its upper edge, 3 = its left edge */
+  quarter(): number;
   /**
    * A mouse was pressed on the stage where there is nothing to take hold of: from now on it
    * turns the camera. Answers true when it does (the caller then keeps the pointer for it).
@@ -75,6 +89,8 @@ export interface Stage3DLayerProps {
   surface: RefObject<HTMLCanvasElement | null>;
   /** told whenever the 3D picture comes on the screen or leaves it */
   onShown: (shown: boolean) => void;
+  /** told when this browser turns out not to be able to make the 3D picture: the stage then takes the layer away for good */
+  onFailed: () => void;
   handle: Ref<Stage3DHandle>;
 }
 
@@ -120,6 +136,8 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
   const worldRef = useRef<World3D | null>(null);
   /** the pointer that turns the camera, with the place it was last seen */
   const turnRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  /** the robot is held by the pointer (kept here too: the 3D world may be made while it is held) */
+  const heldRef = useRef(false);
   /** true when a frame must be painted although the simulation did not change */
   const dirtyRef = useRef(true);
   const propsRef = useRef(props);
@@ -140,10 +158,18 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
   }, []);
   /** the 3D code is here and its world is made */
   const [ready, setReady] = useState(false);
-  /** the graphics card gave up, or the 3D code could not be fetched: the tilted picture stays */
+  /** this browser cannot make the 3D picture: the tilted picture stays, for the rest of the visit */
   const [failed, setFailed] = useState(false);
+  /** the 3D picture went away (the graphics card took it back, or its code could not be fetched): the tilted picture is shown until the student asks for a new one */
+  const [lost, setLost] = useState(false);
+  const fail = useCallback(() => {
+    // (no stage of this visit tries again: see ./availability.ts)
+    report3DFailed();
+    setFailed(true);
+    propsRef.current.onFailed();
+  }, []);
 
-  const wanted = choice.wanted && !failed;
+  const wanted = choice.wanted && !failed && !lost;
   const shown = wanted && ready && props.active;
 
   /** Paints a frame when there is something new to see (`changed`: the simulation is not what it was at the last frame). */
@@ -154,9 +180,15 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
       if (!world || !p.active) return;
       const dirty = dirtyRef.current;
       dirtyRef.current = false;
-      world.frame({ sim: simRef.current, options: p.options, overlays: p.overlays, trail, placing: p.placing, ghost: p.ghost, margin: p.margin }, changed || dirty);
+      try {
+        world.frame({ sim: simRef.current, options: p.options, overlays: p.overlays, trail, placing: p.placing, ghost: p.ghost, margin: p.margin }, changed || dirty);
+      } catch (error) {
+        // (a frame that cannot be painted would leave a frozen picture over a match that goes on: the tilted picture is shown instead)
+        console.error(error);
+        fail();
+      }
     },
-    [simRef, trail],
+    [fail, simRef, trail],
   );
 
   // ---- the 3D world: fetched and made when first wanted, let go of when no longer wanted
@@ -165,22 +197,27 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
     if (!wanted || !holder) return;
     let gone = false;
     let world: World3D | null = null;
-    const fail = () => {
-      if (gone) return;
-      // (for the rest of this visit the stage does not try again: see ./availability.ts)
-      report3DFailed();
-      setFailed(true);
+    const lose = () => {
+      if (!gone) setLost(true);
     };
-    import('./world3d')
-      .then(({ World3D: Make }) => {
-        if (gone) return;
-        world = new Make(holder, { mode: choiceRef.current.look, reducedMotion: prefersReducedMotion(), onLost: fail });
-        worldRef.current = world;
-        // (the first picture is painted before the layer is shown: the stage never shows an empty canvas)
-        paint(true);
-        setReady(true);
-      })
-      .catch(fail);
+    import('./world3d').then(({ World3D: Make }) => {
+      if (gone) return;
+      try {
+        world = new Make(holder, { mode: choiceRef.current.look, reducedMotion: prefersReducedMotion(), onLost: lose });
+      } catch (error) {
+        // (the browser said it can draw with the graphics card and then could not)
+        console.error(error);
+        fail();
+        return;
+      }
+      worldRef.current = world;
+      // (a robot that is held at this very moment keeps the camera still from the first picture on)
+      if (heldRef.current) world.hold(true);
+      // (the first picture is painted before the layer is shown: the stage never shows an empty canvas)
+      paint(true);
+      setReady(true);
+      // (the 3D code could not be fetched - the network, most likely: it can be asked for again)
+    }, lose);
     return () => {
       gone = true;
       worldRef.current = null;
@@ -188,7 +225,7 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
       world?.dispose();
       setReady(false);
     };
-  }, [wanted, paint]);
+  }, [wanted, paint, fail]);
 
   // ---- StageCanvas is told whether the 3D picture is on the screen
   useEffect(() => {
@@ -205,13 +242,15 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
     const canvas = surface.current;
     if (!canvas || !shown) return;
     let last: { x: number; y: number; spread: number } | null = null;
+    // (the fingers that are on the stage: one that rests elsewhere on the page does not count)
     const read = (event: TouchEvent) => {
-      const a = event.touches[0]!;
-      const b = event.touches[1]!;
+      const a = event.targetTouches[0]!;
+      const b = event.targetTouches[1]!;
       return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, spread: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) };
     };
     const onStart = (event: TouchEvent) => {
-      if (event.touches.length !== 2 || !worldRef.current) {
+      // (while one finger holds the robot, a second one does not move the camera: the floor would move under the first)
+      if (event.targetTouches.length !== 2 || !worldRef.current || heldRef.current) {
         last = null;
         return;
       }
@@ -220,7 +259,8 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
     };
     const onMove = (event: TouchEvent) => {
       const world = worldRef.current;
-      if (!last || !world || event.touches.length !== 2) return;
+      if (heldRef.current) last = null;
+      if (!last || !world || event.targetTouches.length !== 2) return;
       if (event.cancelable) event.preventDefault();
       const now = read(event);
       world.dragBy(now.x - last.x, now.y - last.y);
@@ -254,7 +294,9 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
       return {
         shown: () => world() !== null,
         floorPoint: (x, y) => world()?.floorPoint(x, y) ?? null,
-        robotHit: (pose, point, tolerance) => world()?.robotHit(simRef.current.robotConfig, pose, point, tolerance) ?? false,
+        robotAt: (pose, x, y, tolerance) => world()?.robotAt(simRef.current.robotConfig, pose, x, y, tolerance) ?? false,
+        footPixel: (pose) => world()?.footPixel(pose) ?? null,
+        quarter: () => world()?.quarter() ?? 0,
         turnStart: (pointerId, pointerType, clientX, clientY) => {
           // (a finger scrolls the page, a pen writes like a finger: only a mouse turns the camera by dragging)
           if (!world() || pointerType !== 'mouse') return false;
@@ -274,7 +316,10 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
           turnRef.current = null;
           return true;
         },
-        hold: (on) => worldRef.current?.hold(on),
+        hold: (on) => {
+          heldRef.current = on;
+          worldRef.current?.hold(on);
+        },
       };
     },
     [simRef],
@@ -289,7 +334,11 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
     const world = worldRef.current;
     if (world) act(world);
   };
-  const setWanted = (on: boolean) => () => choose({ wanted: on });
+  const setWanted = (on: boolean) => () => {
+    // (asking for the full picture also asks for a new one after the last one went away)
+    if (on) setLost(false);
+    choose({ wanted: on });
+  };
   const mode = choice.look;
   const modeName = mode === 'field' ? text.cameraWhole : mode === 'follow' ? text.cameraBehind : text.cameraNear;
 
@@ -333,7 +382,7 @@ export function Stage3DLayer(props: Stage3DLayerProps) {
               </button>
             </>
           )}
-          {choice.wanted ? (
+          {choice.wanted && !lost ? (
             <button type="button" className={CAMERA_BUTTON} onClick={setWanted(false)} aria-label={text.plainPicture} title={text.plainPicture}>
               <Icon>
                 <path d="M2.5 11.5 5 5h6l2.5 6.5z" />

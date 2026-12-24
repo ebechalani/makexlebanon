@@ -30,6 +30,9 @@ import {
   CLOSE_AHEAD,
   CLOSE_BACK,
   CLOSE_DISTANCE,
+  CLOSE_LOAD_ABOVE,
+  CLOSE_LOAD_BACK,
+  CLOSE_LOAD_LOOK,
   CLOSE_LOOK_HEIGHT,
   CLOSE_SIDE_DEG,
   CLOSE_TILT_DEG,
@@ -599,6 +602,45 @@ test("'close' is low and near, in front of the robot and a little to its left, a
     const follow = viewOf(startOf('follow'), stageOf(1250, 45, 600, 600, pose));
     const near = viewOf(startOf('close'), stageOf(1250, 45, 600, 600, pose));
     close(wrapDegrees(near.round - follow.round - 180 - CLOSE_SIDE_DEG), 0, 1e-9, 'half a turn and a little');
+  }
+});
+
+test("'close' with a load on the robot stands back and looks higher: the top of the load is in the picture, on every canvas, and a robot without a load is seen as before", () => {
+  // the Team Box of Locker Room: 90 x 110 mm on the deck of the robot, its top 170 mm above the mat, its middle 17.5 mm ahead of the axle
+  const TOP = 170;
+  for (const pose of POSES) {
+    for (const [width, height] of CANVASES) {
+      const bare = viewOf(startOf('close'), stageOf(2400, 45, width, height, pose, { robotConfig: WITH_CLAW }));
+      // a load that is no higher than the robot changes nothing: the very same question
+      assert.equal(viewOf(startOf('close'), stageOf(2400, 45, width, height, pose, { robotConfig: WITH_CLAW, load: 0 })), bare);
+      assert.deepEqual(viewOf(startOf('close'), stageOf(2400, 45, width, height, pose, { robotConfig: WITH_CLAW, load: CLOSE_LOAD_ABOVE })), bare);
+      const view = viewOf(startOf('close'), stageOf(2400, 45, width, height, pose, { robotConfig: WITH_CLAW, load: TOP }));
+      const extra = TOP - CLOSE_LOAD_ABOVE;
+      close(view.distance, CLOSE_DISTANCE * (1 + CLOSE_LOAD_BACK * extra), 1e-9, 'further away');
+      close(view.target[1], CLOSE_LOOK_HEIGHT + CLOSE_LOAD_LOOK * extra, 1e-9, 'looks higher');
+      assert.equal(view.round, bare.round);
+      assert.equal(view.tilt, bare.tilt);
+      // the four upper corners of the box are in the picture, with room above them for the buttons at the top of the stage
+      let top = Infinity;
+      for (const ahead of [17.5 - 55, 17.5 + 55]) {
+        for (const right of [-45, 45]) {
+          const corner = placeAhead(pose.x, pose.y, pose.heading, ahead, right, TOP);
+          const pixel = pixelOf(view, corner[0], corner[2], corner[1]) as Vec2;
+          assert.ok(pixel.x > 0 && pixel.x < width, `corner at x ${pixel.x} of ${width}`);
+          top = Math.min(top, pixel.y);
+        }
+      }
+      assert.ok(top > 0.08 * height, `the top of the load is ${top} pixels under the top edge of a canvas ${width} x ${height}`);
+      // without the rule the box is cut off, or touches the edge, on the square stage the simulator shows
+      if (width === height) {
+        const corner = placeAhead(pose.x, pose.y, pose.heading, 17.5 - 55, 45, TOP);
+        assert.ok((pixelOf(bare, corner[0], corner[2], corner[1]) as Vec2).y < 0.05 * height);
+      }
+    }
+  }
+  // 'field' and 'follow' do not ask about the load
+  for (const mode of ['field', 'follow'] as const) {
+    assert.equal(viewOf(startOf(mode), stageOf(2400, 45, 600, 600, POSES[1], { load: TOP })), viewOf(startOf(mode), stageOf(2400, 45, 600, 600, POSES[1])));
   }
 });
 

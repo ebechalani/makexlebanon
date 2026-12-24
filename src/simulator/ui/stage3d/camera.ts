@@ -27,7 +27,7 @@
  *      a point of the field, and "is the pointer on the robot".
  *   6. Dragging with the mouse: pixels moved become a turn and a tilt.
  *
- * Angles of the camera are DEGREES, because the student's steps are (15, 8) and three.js wants its
+ * Angles of the camera are DEGREES, because the student's turn step is (15) and three.js wants its
  * lens in degrees:
  *   - `round`: where the eye stands round the point it looks at. 0 = on the side of the mat's lower
  *     edge (it looks up the mat), 90 = on the side of the mat's right edge; it grows as the viewer
@@ -40,18 +40,16 @@
 import type { OBB, Vec2 } from '../../core/geometry';
 import { robotShapesAt } from '../../core/robot';
 import type { Pose, RobotConfig } from '../../core/types';
+import { CAMERA_MODES, DEFAULT_CAMERA_MODE, isCameraMode, type CameraMode } from './camera-modes';
 import { placeAhead, type Point3 } from './space';
+
+export { CAMERA_MODES, DEFAULT_CAMERA_MODE, isCameraMode, type CameraMode };
 
 // =============================================================================================
 // 1. The numbers
 // =============================================================================================
 
-/** The three ways of looking. */
-export type CameraMode = 'field' | 'follow' | 'close';
-/** ... in the order of their buttons. */
-export const CAMERA_MODES: readonly CameraMode[] = ['field', 'follow', 'close'];
-/** The way of looking a first visit starts with. */
-export const DEFAULT_CAMERA_MODE: CameraMode = 'field';
+// (the three ways of looking - 'field', 'follow', 'close' - have their names in ./camera-modes.ts, which every page can afford to load)
 
 // ---- the lens
 
@@ -120,12 +118,21 @@ export const CLOSE_TILT_MAX_DEG = 70;
 /** How far 'close' can be zoomed out and in: from 860 mm away to 240 mm, where one finger is a fifth of the picture. */
 export const CLOSE_ZOOM_MIN = 0.5;
 export const CLOSE_ZOOM_MAX = 1.8;
+/**
+ * 'close' with something riding on the robot (the Team Box of Locker Room): a load whose top is
+ * higher above the mat than this (mm) is higher than the robot itself ...
+ */
+export const CLOSE_LOAD_ABOVE = 90;
+/** ... and for every mm above it the camera looks this much higher (mm) ... */
+export const CLOSE_LOAD_LOOK = 0.3;
+/** ... and stands this share of CLOSE_DISTANCE further away: the top of the load stays in the picture. */
+export const CLOSE_LOAD_BACK = 0.0037;
 
 // ---- one press of a button
 
 /** One press of a "turn" button turns the camera this far round the point it looks at (degrees). */
 export const TURN_STEP_DEG = 15;
-/** One press of a "tilt" button (degrees). */
+/** One press of a "tilt" button (degrees). The stage has no such button yet: the camera is tilted by dragging. */
 export const TILT_STEP_DEG = 8;
 /** One press of "zoom in" brings the camera nearer by this factor; "zoom out" takes it as much further. */
 export const ZOOM_STEP = 1.25;
@@ -201,11 +208,6 @@ export function wrapDegrees(angle: number): number {
   if (wrapped <= -180) wrapped += 360;
   // (no "minus zero": a camera that was turned there and back is the camera that never turned)
   return wrapped === 0 ? 0 : wrapped;
-}
-
-/** Is this one of the three ways of looking? (For a value read back from the browser.) */
-export function isCameraMode(value: unknown): value is CameraMode {
-  return CAMERA_MODES.includes(value as CameraMode);
 }
 
 /** What a way of looking starts with and how far it can be changed (the numbers above, in one record). */
@@ -320,6 +322,12 @@ export interface StageNow {
    * only the floor is fitted, and what stands at the far edge has the margin above it.
    */
   tall?: number;
+  /**
+   * The height of the top of what rides on the robot (mm above the mat): 'close' then stands
+   * back and looks higher, so that the load is in the picture with the robot. Left out, or no
+   * higher than CLOSE_LOAD_ABOVE: the robot alone.
+   */
+  load?: number;
 }
 
 /** The camera at one moment: plain numbers in the frame of ./space.ts. Read it; make one only with viewOf, eased or viewFrom. */
@@ -506,8 +514,8 @@ function beyond(stage: StageNow, target: Point3): number {
 }
 
 /** The last question viewOf was asked (`asked`), the one it is being asked (`asking`), and the last answer. */
-const asked = new Float64Array(18);
-const asking = new Float64Array(18);
+const asked = new Float64Array(19);
+const asking = new Float64Array(19);
 let answer: ViewNow | null = null;
 
 /**
@@ -521,6 +529,7 @@ let answer: ViewNow | null = null;
  *   'close'   looks at the claw (the front of a robot without one) from low and near, from the
  *             front and a little from the robot's left, and turns with the robot too. The claw
  *             is nearly in the middle of the picture: the camera looks at a point just behind it.
+ *             With a load on the robot (StageNow.load) it stands back and looks higher.
  *
  * It is the camera WANTED now. A stage that wants it smooth shows eased(last, wanted, seconds).
  *
@@ -557,6 +566,7 @@ export function viewOf(state: CameraState, stage: StageNow): ViewNow {
   q[15] = field ? 0 : pose.y;
   q[16] = field ? 0 : pose.heading;
   q[17] = s.mode === 'close' ? reachOf(stage.robotConfig) : 0;
+  q[18] = s.mode === 'close' && stage.load !== undefined && stage.load > CLOSE_LOAD_ABOVE ? stage.load - CLOSE_LOAD_ABOVE : 0;
   if (answer) {
     let same = true;
     for (let i = 0; i < q.length && same; i++) same = q[i] === asked[i];
@@ -581,8 +591,9 @@ export function viewOf(state: CameraState, stage: StageNow): ViewNow {
   } else {
     // in front of the robot (half a turn from 'follow'), and CLOSE_SIDE_DEG towards its left-hand side
     round = wrapDegrees(180 - pose.heading / RAD + CLOSE_SIDE_DEG + s.turn);
-    target = placeAhead(pose.x, pose.y, pose.heading, q[17] - CLOSE_BACK, 0, CLOSE_LOOK_HEIGHT);
-    distance = CLOSE_DISTANCE / s.zoom;
+    // (q[18]: how far the load on the robot reaches above the robot itself)
+    target = placeAhead(pose.x, pose.y, pose.heading, q[17] - CLOSE_BACK, 0, CLOSE_LOOK_HEIGHT + CLOSE_LOAD_LOOK * q[18]);
+    distance = (CLOSE_DISTANCE * (1 + CLOSE_LOAD_BACK * q[18])) / s.zoom;
   }
   const near = clamp(distance * NEAR_SHARE, NEAR_MIN, NEAR_MAX);
   answer = viewFrom(target, round, tilt, distance, fov, near, distance + beyond(stage, target), width, height);
