@@ -522,6 +522,26 @@ export interface StageText {
   /** the same two while the stage is shown in the tilted 3D view (while the ruler is on, the field is always seen from above) */
   matReliefPlacing: string;
   matReliefWatching: string;
+  /** the same two while the stage is shown in the real 3D view, whose camera can be moved (../stage3d/Stage3DLayer.tsx) */
+  mat3dPlacing: string;
+  mat3dWatching: string;
+  /** the group of camera buttons on the mat in the real 3D view ... */
+  cameraTools: string;
+  /** ... its first button names where the camera stands now, and a press moves it to the next place ... */
+  cameraWhole: string;
+  cameraBehind: string;
+  cameraNear: string;
+  cameraNextHint: string;
+  /** ... two buttons turn the camera round what it looks at ... */
+  cameraLeft: string;
+  cameraRight: string;
+  cameraTurnHint: string;
+  /** ... two move it closer and further away ... */
+  cameraCloser: string;
+  cameraFurther: string;
+  /** ... and the last one changes between the real 3D picture and the simple, tilted one (for a slow device) */
+  plainPicture: string;
+  fullPicture: string;
 }
 
 // =============================================================================================
